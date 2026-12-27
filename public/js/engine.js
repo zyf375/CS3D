@@ -1,0 +1,194 @@
+// 渲染引擎：WebGL2 + HDR 后期（GTAO 环境光遮蔽 / Bloom 泛光 / ACES 色调映射 / SMAA 抗锯齿）+ 物理天空与 IBL 环境光
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { Sky } from 'three/addons/objects/Sky.js';
+
+export const QUALITY_PRESETS = {
+  low:    { label: '低（流畅）',   dpr: 1.0, shadows: false, post: false, ao: false, bloom: 0,    smaa: false, shadowSize: 1024 },
+  medium: { label: '中（均衡）',   dpr: 1.0, shadows: true,  post: true,  ao: false, bloom: 0.16, smaa: true,  shadowSize: 1024 },
+  high:   { label: '高（推荐）',   dpr: 1.5, shadows: true,  post: true,  ao: true,  bloom: 0.20, smaa: true,  shadowSize: 2048 },
+  ultra:  { label: '极致（发烧）', dpr: 2.0, shadows: true,  post: true,  ao: true,  bloom: 0.26, smaa: true,  shadowSize: 4096 },
+};
+
+export class Engine {
+  constructor(canvas, qualityKey = 'high') {
+    this.canvas = canvas;
+    this.qualityKey = QUALITY_PRESETS[qualityKey] ? qualityKey : 'high';
+    this.width = window.innerWidth;
+    this.height = window.innerHeight;
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas, antialias: true, powerPreference: 'high-performance', stencil: false, alpha: false,
+    });
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.95;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer = renderer;
+
+    this.scene = new THREE.Scene();
+    this.scene.fog = new THREE.FogExp2(0xc9b48e, 0.0021);   // v2.1：指数雾（大地图 720m 仍能看清 250~350m，远处自然淡出）
+    this._fogDensity = 0.0021;
+
+    this.camera = new THREE.PerspectiveCamera(75, this.width / this.height, 0.06, 1500);   // v2.1：远裁剪拉到 1500m（远景天际线）
+    this.camera.rotation.order = 'YXZ';
+    this.scene.add(this.camera);   // 第一人称武器模型挂在相机下面
+
+    /* ---------- 天空 + 太阳 ---------- */
+    const elevation = 34, azimuth = 155;
+    const phi = THREE.MathUtils.degToRad(90 - elevation);
+    const theta = THREE.MathUtils.degToRad(azimuth);
+    this.sunDir = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
+
+    const sky = new Sky();
+    sky.scale.setScalar(4500);
+    const u = sky.material.uniforms;
+    u.turbidity.value = 2.4;
+    u.rayleigh.value = 2.2;
+    u.mieCoefficient.value = 0.003;
+    u.mieDirectionalG.value = 0.82;
+    u.sunPosition.value.copy(this.sunDir);
+    // 压低天空 HDR 亮度，避免 ACES 色调映射后天空过曝成纯白（保留蓝天渐变）
+    sky.material.fragmentShader = sky.material.fragmentShader.replace(
+      'gl_FragColor = vec4( retColor, 1.0 );', 'gl_FragColor = vec4( retColor * 0.40, 1.0 );');
+    sky.material.needsUpdate = true;
+    this.scene.add(sky);
+    this.sky = sky;
+
+    // 从天空烘焙环境贴图（IBL），让 PBR 材质有真实的天光反射
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    pmrem.compileEquirectangularShader();
+    const envRT = pmrem.fromScene(this.scene, 0.02, 0.1, 10000);
+    this.scene.environment = envRT.texture;
+    this.scene.environmentIntensity = 0.55;
+    pmrem.dispose();
+
+    /* ---------- 光照 ---------- */
+    const sun = new THREE.DirectionalLight(0xfff0d8, 3.0);
+    sun.position.copy(this.sunDir).multiplyScalar(85);
+    sun.target.position.set(0, 0, 0);
+    sun.castShadow = true;
+    sun.shadow.camera.left = -48;
+    sun.shadow.camera.right = 48;
+    sun.shadow.camera.top = 48;
+    sun.shadow.camera.bottom = -48;
+    sun.shadow.camera.near = 5;
+    sun.shadow.camera.far = 220;
+    sun.shadow.bias = -0.00035;
+    sun.shadow.normalBias = 0.035;
+    sun.shadow.radius = 2.2;
+    this._shadowFocus = { x: 0, z: 0 };
+    this.scene.add(sun);
+    this.scene.add(sun.target);
+    this.sun = sun;
+
+    const hemi = new THREE.HemisphereLight(0xa8c8ff, 0x8a7452, 0.32);
+    this.scene.add(hemi);
+    this.hemi = hemi;
+
+    /* ---------- 后期 ---------- */
+    this.composer = null;
+    this.post = {};
+    this._buildComposer();
+    this._applyQuality();
+
+    window.addEventListener('resize', () => this.resize());
+  }
+
+  _buildComposer() {
+    if (this.composer) { try { this.composer.dispose(); } catch (e) {} }
+    const w = this.width, h = this.height;
+    const composer = new EffectComposer(this.renderer);
+    composer.setPixelRatio(this.renderer.getPixelRatio());
+    composer.setSize(w, h);
+    this.post.render = new RenderPass(this.scene, this.camera);
+    composer.addPass(this.post.render);
+
+    this.post.gtao = new GTAOPass(this.scene, this.camera, w, h);
+    this.post.gtao.output = GTAOPass.OUTPUT.Default;
+    this.post.gtao.blendIntensity = 0.9;
+    this.post.gtao.updateGtaoMaterial({ radius: 0.5, distanceExponent: 1.1, thickness: 1.4, scale: 1.0, samples: 16, distanceFallOff: 0.9 });
+    this.post.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, radiusExponent: 1, rings: 2, samples: 16 });
+    composer.addPass(this.post.gtao);
+
+    this.post.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.2, 0.5, 0.88);
+    composer.addPass(this.post.bloom);
+
+    this.post.output = new OutputPass();
+    composer.addPass(this.post.output);
+
+    this.post.smaa = new SMAAPass(w, h);
+    composer.addPass(this.post.smaa);
+
+    this.composer = composer;
+  }
+
+  _applyQuality() {
+    const q = QUALITY_PRESETS[this.qualityKey];
+    const dpr = Math.min(window.devicePixelRatio || 1, q.dpr);
+    this.renderer.setPixelRatio(dpr);
+    this.renderer.setSize(this.width, this.height, false);
+    this.camera.aspect = this.width / this.height;
+    this.camera.updateProjectionMatrix();
+
+    this.renderer.shadowMap.enabled = q.shadows;
+    const size = q.shadowSize;
+    if (this.sun.shadow.mapSize.x !== size) {
+      this.sun.shadow.mapSize.set(size, size);
+      if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
+      this.sun.castShadow = q.shadows;
+    }
+    this.sun.castShadow = q.shadows;
+    this.renderer.shadowMap.needsUpdate = true;
+
+    if (!this.composer) return;
+    this.post.gtao.enabled = q.ao;
+    this.post.bloom.enabled = q.bloom > 0;
+    this.post.bloom.strength = q.bloom || 0.2;
+    this.post.smaa.enabled = q.smaa;
+    this.composer.setPixelRatio(dpr);
+    this.composer.setSize(this.width, this.height);
+    this.usePost = q.post;
+  }
+
+  /* v2.1：阴影相机跟随玩家（阴影范围 ±48m 始终罩住玩家附近，否则离开原点后没有影子） */
+  setShadowFocus(x, z) {
+    const f = this._shadowFocus;
+    if (Math.abs(x - f.x) < 2.5 && Math.abs(z - f.z) < 2.5) return;
+    f.x = x; f.z = z;
+    this.sun.target.position.set(x, 0, z);
+    this.sun.position.set(x + this.sunDir.x * 85, this.sunDir.y * 85, z + this.sunDir.z * 85);
+    this.sun.target.updateMatrixWorld();
+  }
+
+  setQuality(key) {
+    if (!QUALITY_PRESETS[key]) return;
+    this.qualityKey = key;
+    this._applyQuality();
+  }
+
+  resize() {
+    this.width = window.innerWidth;
+    this.height = window.innerHeight;
+    this.renderer.setSize(this.width, this.height, false);
+    this.camera.aspect = this.width / this.height;
+    this.camera.updateProjectionMatrix();
+    if (this.composer) {
+      this.composer.setSize(this.width, this.height);
+      if (this.post.gtao) this.post.gtao.setSize(this.width, this.height);
+      if (this.post.smaa) this.post.smaa.setSize(this.width, this.height);
+      if (this.post.bloom) this.post.bloom.setSize(this.width, this.height);
+    }
+  }
+
+  render() {
+    if (this.usePost && this.composer) this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
+  }
+}

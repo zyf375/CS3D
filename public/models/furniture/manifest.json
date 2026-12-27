@@ -1,0 +1,157 @@
+{
+ "desk": {
+  "file": "desk.glb",
+  "kb": 14.7,
+  "tris": 594
+ },
+ "desk-corner": {
+  "file": "deskCorner.glb",
+  "kb": 17.6,
+  "tris": 750
+ },
+ "chair-desk": {
+  "file": "chairDesk.glb",
+  "kb": 38.1,
+  "tris": 1764
+ },
+ "chair-armrest": {
+  "file": "chair-armrest.glb",
+  "kb": 10.1,
+  "tris": 294
+ },
+ "computer": {
+  "file": "computer.glb",
+  "kb": 13.5,
+  "tris": 420
+ },
+ "computer-screen-furniture-kit": {
+  "file": "computerScreen.glb",
+  "kb": 6.3,
+  "tris": 216
+ },
+ "computer-keyboard": {
+  "file": "computerKeyboard.glb",
+  "kb": 3.4,
+  "tris": 96
+ },
+ "computer-mouse": {
+  "file": "computerMouse.glb",
+  "kb": 5.7,
+  "tris": 213
+ },
+ "laptop": {
+  "file": "laptop.glb",
+  "kb": 5.4,
+  "tris": 204
+ },
+ "bookcase-closed": {
+  "file": "bookcaseClosed.glb",
+  "kb": 22.6,
+  "tris": 1116
+ },
+ "bookcase-closed-wide": {
+  "file": "bookcaseClosedWide.glb",
+  "kb": 22.6,
+  "tris": 1116
+ },
+ "bookcase-open": {
+  "file": "bookcaseOpen.glb",
+  "kb": 17.6,
+  "tris": 960
+ },
+ "books": {
+  "file": "books.glb",
+  "kb": 6.7,
+  "tris": 186
+ },
+ "potted-plant": {
+  "file": "pottedPlant.glb",
+  "kb": 7.4,
+  "tris": 180
+ },
+ "plant-small1": {
+  "file": "plantSmall1.glb",
+  "kb": 8.0,
+  "tris": 306
+ },
+ "lounge-sofa": {
+  "file": "loungeSofa.glb",
+  "kb": 9.4,
+  "tris": 384
+ },
+ "chair-cushion-furniture-kit": {
+  "file": "chairCushion.glb",
+  "kb": 12.3,
+  "tris": 594
+ },
+ "kitchen-coffee-machine": {
+  "file": "kitchenCoffeeMachine.glb",
+  "kb": 13.0,
+  "tris": 498
+ },
+ "kitchen-fridge-small": {
+  "file": "kitchenFridgeSmall.glb",
+  "kb": 12.7,
+  "tris": 456
+ },
+ "side-table": {
+  "file": "sideTable.glb",
+  "kb": 8.6,
+  "tris": 354
+ },
+ "coat-rack-standing": {
+  "file": "coatRackStanding.glb",
+  "kb": 13.0,
+  "tris": 570
+ },
+ "cardboard-box-closed": {
+  "file": "cardboardBoxClosed.glb",
+  "kb": 5.3,
+  "tris": 180
+ },
+ "cardboard-box-open": {
+  "file": "cardboardBoxOpen.glb",
+  "kb": 5.3,
+  "tris": 180
+ },
+ "trashcan": {
+  "file": "trashcan.glb",
+  "kb": 6.3,
+  "tris": 204
+ },
+ "ceiling-fan": {
+  "file": "ceilingFan.glb",
+  "kb": 14.9,
+  "tris": 642
+ },
+ "rug-round": {
+  "file": "rugRound.glb",
+  "kb": 9.9,
+  "tris": 564
+ },
+ "lamp-round-table": {
+  "file": "lampRoundTable.glb",
+  "kb": 6.4,
+  "tris": 228
+ },
+ "lamp-square-table": {
+  "file": "lampSquareTable.glb",
+  "kb": 5.5,
+  "tris": 180
+ },
+ "television-modern": {
+  "file": "televisionModern.glb",
+  "kb": 6.2,
+  "tris": 216
+ },
+ "kitchen-microwave": {
+  "file": "kitchenMicrowave.glb",
+  "kb": 11.0,
+  "tris": 456
+ },
+ "radio": {
+  "file": "radio.glb",
+  "kb": 24.4,
+  "tris": 1296
+ }
+}
