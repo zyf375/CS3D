@@ -31,7 +31,7 @@ jobs:
           set -e
           cd /tmp/src
           rm -rf .git
-          rsync -a --delete --exclude '.github' ./ "$GITHUB_WORKSPACE"/
+          rsync -a --delete --exclude '.github' --exclude '.git' ./ "$GITHUB_WORKSPACE"/
 
       - name: Commit and push
         run: |
@@ -42,4 +42,4 @@ jobs:
           git add -A
           if git diff --cached --quiet; then echo 'nothing to commit'; else git commit -m "$COMMIT_MSG"; git push; fi
         env:
-          COMMIT_MSG: "Windows 适配：start.bat（CRLF + chcp 65001 + where node）/ start.ps1 / service.js 静态目录改用 path.relative 校验 / .gitattributes 行尾规则 / README Windows 说明"
+          COMMIT_MSG: "Windows 适配：start.bat（CRLF + chcp 65001 + where node）/ start.ps1 / server.js 静态目录改用 path.relative 校验 / .gitattributes 行尾规则 / README Windows 说明"
