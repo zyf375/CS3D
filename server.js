@@ -3,7 +3,7 @@
  * CS3D · 局域网对战 —— 游戏服务器
  *  - 静态文件服务（public/）
  *  - WebSocket 多人联机（房间 / 20Hz 状态同步 / 回合制 / 伤害与击杀裁决 / 购买 / 聊天 / 投掷物广播）
- * 运行： node server.js   （默认端口 8080，可用环境变量 PORT 覆盖）
+ * 运行： node server.js   （默认端口 8090，可用环境变量 PORT 覆盖；Windows 直接双击 start.bat / macOS·Linux 用 start.sh，会自动识别系统并打开浏览器）
  */
 const http = require('http');
 const fs = require('fs');
@@ -859,8 +859,10 @@ const server = http.createServer((req, res) => {
   let p;
   try { p = decodeURIComponent(u.pathname); } catch (e) { res.writeHead(400); return res.end(); }
   if (p === '/') p = '/index.html';
+  // 静态文件路径：v2.6 改成 path.relative 判定（Windows 下盘符大小写 / 反斜杠不会误判，也挡住 public2 这类同前缀目录越权）
   const file = path.normalize(path.join(PUBLIC_DIR, p));
-  if (!file.startsWith(PUBLIC_DIR)) { res.writeHead(403); return res.end('Forbidden'); }
+  const rel = path.relative(PUBLIC_DIR, file);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) { res.writeHead(403); return res.end('Forbidden'); }
 
   fs.stat(file, (err, st) => {
     if (err || !st.isFile()) {

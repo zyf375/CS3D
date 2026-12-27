@@ -98,7 +98,7 @@
 
 1. 把 `cs3d-lan` 文件夹（或解压出来的目录）放到主机电脑上任意位置，例如 `D:\cs3d-lan`。
 2. 启动服务器（三选一）：
-   - **Windows**：双击 `start.bat`
+   - **Windows**：双击 `start.bat`（或在 PowerShell 里执行 `.\start.ps1`；也可以在资源管理器地址栏输入 `cmd` 回车后敲 `npm start`）
    - **macOS / Linux**：终端里 `bash start.sh`（或 `chmod +x start.sh && ./start.sh`）
    - 或在本目录手动执行：`node server.js`
 3. 终端会打印访问地址，例如：
@@ -116,6 +116,8 @@
 > ⚠️ **Windows 防火墙**：第一次运行会弹「Windows Defender 防火墙已阻止 Node.js」→ 勾选「专用网络」→ 点「允许访问」。不点允许的话，别的设备会一直连不上。
 > 命令行换端口：Windows `set PORT=9000 && node server.js`；macOS/Linux `PORT=9000 node server.js`。
 > 连不上时先在主机上 `curl http://localhost:8090/api/info` 看服务是否活着，再用 `ipconfig`（Win）/ `ifconfig`（mac）核对局域网 IP；手机连的 Wi-Fi 不能是「访客网络 / 开了 AP 隔离」的那种。
+
+> **Windows 适配说明**：`start.bat` 是 CRLF 换行 + `chcp 65001`（UTF-8，中文提示不乱码）+ `cd /d "%~dp0"`（从任何位置双击都能定位到脚本目录）+ `where node` 检测；`start.ps1` 是给 PowerShell 用户的同款脚本；`.gitattributes` 固定了 `.bat / .ps1` 用 CRLF、`.sh / .command` 用 LF；`server.js` 的静态文件目录越权校验改为 `path.relative`（不依赖盘符大小写与反斜杠，Windows 下同样拦得住 `..`）；`package.json` 加了 `engines.node >= 18`，`npm start` = `node server.js`。浏览器端（three.js WebGL2）在 Windows 的 Chrome / Edge 上直接用，无需任何插件。
 
 ---
 
