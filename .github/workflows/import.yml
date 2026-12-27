@@ -24,7 +24,7 @@ jobs:
           mkdir -p /tmp/src && cd /tmp/src && unzip -q /tmp/cs3d.zip
           ls -la /tmp/src | head -30
         env:
-          ARCHIVE_URL: https://aka.doubaocdn.com/s/SgEvtRZcdk
+          ARCHIVE_URL: https://aka.doubaocdn.com/s/XSZm56YUqh
 
       - name: Sync into repository
         run: |
@@ -42,4 +42,4 @@ jobs:
           git add -A
           if git diff --cached --quiet; then echo 'nothing to commit'; else git commit -m "$COMMIT_MSG"; git push; fi
         env:
-          COMMIT_MSG: "Windows 适配：start.bat（CRLF + chcp 65001 + where node）/ start.ps1 / server.js 静态目录改用 path.relative 校验 / .gitattributes 行尾规则 / README Windows 说明"
+          COMMIT_MSG: "跨平台自动识别启动器：start.js（自动检测 Windows/macOS/Linux 并用默认浏览器打开游戏）/ start.command（macOS 双击）/ package.json 的 start 改为 start.js / README 一键启动说明更新"
