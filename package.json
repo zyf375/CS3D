@@ -4,8 +4,9 @@
   "description": "CS3D · 局域网 3D 反恐精英（three.js WebGL2 + Rapier3D 物理引擎，Node 服务器 + 原生 ESM 客户端）",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js",
-    "serve": "node server.js"
+    "start": "node start.js",
+    "serve": "node server.js",
+    "auto": "node start.js"
   },
   "keywords": [
     "cs3d",

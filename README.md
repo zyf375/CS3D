@@ -97,10 +97,19 @@
 > 只需要电脑上有 **Node.js 18 或更新**（推荐 22，下载：<https://nodejs.org/> 选 LTS）。项目已经自带依赖（`node_modules/ws`、`public/vendor/three`、`public/vendor/rapier` 物理引擎 WASM），**不需要联网、不需要 npm install**。
 
 1. 把 `cs3d-lan` 文件夹（或解压出来的目录）放到主机电脑上任意位置，例如 `D:\cs3d-lan`。
-2. 启动服务器（三选一）：
-   - **Windows**：双击 `start.bat`（或在 PowerShell 里执行 `.\start.ps1`；也可以在资源管理器地址栏输入 `cmd` 回车后敲 `npm start`）
-   - **macOS / Linux**：终端里 `bash start.sh`（或 `chmod +x start.sh && ./start.sh`）
-   - 或在本目录手动执行：`node server.js`
+2. **一键启动（推荐：自动识别系统 → 启动服务器 → 自动用默认浏览器打开游戏）**：
+
+| 你的系统 | 怎么启动 | 说明 |
+|---|---|---|
+| **Windows** | 双击 **`start.bat`** | 自动检测 Node.js → 调 `start.js` → 等端口就绪 → 用默认浏览器打开 `http://localhost:8090/`；关闭黑窗口 = 停止服务器 |
+| Windows（PowerShell） | `.\start.ps1` | 同上；也可以在 PowerShell 里 `npm start` |
+| **macOS** | 双击 **`start.command`**，或终端 `bash start.sh` | 「无法打开」时先 `chmod +x start.command start.sh` |
+| **Linux** | `bash start.sh` 或 `./start.sh` | 用 `xdg-open`（没有就用 `gio open` / `sensible-browser` / `$BROWSER`）打开浏览器 |
+| 任意系统 | `node start.js`（= `npm start`） | 跨平台启动器：`process.platform` 判断 Windows / macOS / Linux，分别用 `cmd /c start` / `open` / `xdg-open` 打开默认浏览器 |
+
+   - 启动器参数：`node start.js --no-open`（只开服务器不开浏览器）· `node start.js --port=9000`（换端口，也可设环境变量 `PORT`）· `CS3D_NO_OPEN=1` 同 `--no-open`。
+   - 也可以只开服务器（不自动开浏览器）：`node server.js`。
+   - 启动器会先检查 Node 版本（需要 18+）和 `node_modules/ws`（缺了会自动 `npm install ws`）；three.js / Rapier 物理引擎都在 `public/vendor/` 里随包自带，**不需要联网**。
 3. 终端会打印访问地址，例如：
 
 ```
@@ -114,10 +123,9 @@
 - 进了房间如果只有 1 个人，会提示「等待其他玩家加入**（需 T / CT 双方都有玩家）**」；加入后会自动平衡阵营，也可以在**聊天框输入 `/t` 或 `/ct`** 在准备阶段换阵营。
 
 > ⚠️ **Windows 防火墙**：第一次运行会弹「Windows Defender 防火墙已阻止 Node.js」→ 勾选「专用网络」→ 点「允许访问」。不点允许的话，别的设备会一直连不上。
-> 命令行换端口：Windows `set PORT=9000 && node server.js`；macOS/Linux `PORT=9000 node server.js`。
+> 命令行换端口：Windows `node start.js --port=9000`（或 `set PORT=9000 && node server.js`）；macOS/Linux `node start.js --port=9000`（或 `PORT=9000 node start.js`）。
+> **Windows 适配（v2.5-win）**：`start.bat` 用 CRLF 换行 + `chcp 65001`（UTF-8 中文不乱码）+ `cd /d "%~dp0"`（从任意位置双击都行）+ `where node` 检测；`start.ps1` 给 PowerShell 用户；`server.js` 的静态文件越权判断改成 `path.relative`（不依赖盘符大小写 / 反斜杠）；`package.json` 的 `npm start` 指向跨平台启动器 `start.js`（`npm run serve` 才是纯服务器）。
 > 连不上时先在主机上 `curl http://localhost:8090/api/info` 看服务是否活着，再用 `ipconfig`（Win）/ `ifconfig`（mac）核对局域网 IP；手机连的 Wi-Fi 不能是「访客网络 / 开了 AP 隔离」的那种。
-
-> **Windows 适配说明**：`start.bat` 是 CRLF 换行 + `chcp 65001`（UTF-8，中文提示不乱码）+ `cd /d "%~dp0"`（从任何位置双击都能定位到脚本目录）+ `where node` 检测；`start.ps1` 是给 PowerShell 用户的同款脚本；`.gitattributes` 固定了 `.bat / .ps1` 用 CRLF、`.sh / .command` 用 LF；`server.js` 的静态文件目录越权校验改为 `path.relative`（不依赖盘符大小写与反斜杠，Windows 下同样拦得住 `..`）；`package.json` 加了 `engines.node >= 18`，`npm start` = `node server.js`。浏览器端（three.js WebGL2）在 Windows 的 Chrome / Edge 上直接用，无需任何插件。
 
 ---
 
@@ -1005,7 +1013,8 @@ cs3d-lan/
 ├─ server.js              # 服务器：静态文件 + WebSocket 房间/经济/命中结算（v1.8：room.vehicles + veh；v1.9：START_MONEY=300、ROLE_WEAPONS 职业白名单、/role 转职；v2.0：room.builds / room.destroyed + build / destr；v2.3：命数制（LIVES_PER_PLAYER=5 / RESPAWN_TIME=30 / END_TIME=5，onPlayerDead / respawn / teamLives 团灭判定）+ room.loot（lootState 单调校验）/ room.boxes（boxDrop / boxTake）/ room.doors（door 白名单）；v2.4：ws.ip + room.ipSeats（同 IP 一局限入一次，err{code:'ip_taken'}；CS3D_ONE_IP=0 可关））
 ├─ public/js/underground.js  # v2.5 地下世界：四层地下城（B1 商业街 / B2 地铁 1·2 号线 / B3 研究所 + 下水道 / B4 遗迹）+ 6 个地面玻璃亭入口（井道 / 台阶 / 招牌）+ 22 个房间 / 596 碰撞体 / 182 NPC 点位 / 114 容器 / 35 条步行路线 + 19 盏点光源（合批 26 draw call）
 ├─ package.json           # 依赖：ws（运行时）；three 仅用于把 three 拷进 public/vendor
-├─ start.bat / start.sh   # 一键启动
+├─ start.js               # v2.5-win 跨平台启动器：自动识别 Windows / macOS / Linux → 启动服务器 → 打开默认浏览器（--no-open / --port=N）
+├─ start.bat / start.ps1 / start.sh / start.command   # 一键启动：Windows 双击 bat（CRLF）/ PowerShell / macOS·Linux sh / macOS 双击 command
 ├─ public/
 │  ├─ index.html          # 菜单 / HUD / 购买菜单 / 计分板 DOM + importmap
 │  ├─ css/style.css       # 赛博朋克 UI 样式
