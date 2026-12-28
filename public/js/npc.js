@@ -8,7 +8,10 @@ const OUTER_NAMES = ['工人', '工程师', '士兵', '水手', '货车司机', 
 // v2.2：不同区域的 NPC 身份（尸体搜刮时按身份给不同掉落）
 const REGION_ROLE = { space: '航天工程师', mil: '基地士兵', port: '港口工人', town: '城镇居民', farm: '农场主', power: '变电值守员', ruin: '拾荒者', inner: '',
   // v2.5 地下：mall 地下商业街 / subway 地铁 / sewer 下水道 / lab 黑箱研究所 / relic 远古遗迹
-  mall: '路人', subway: '地铁职员', sewer: '下水道工人', lab: '研究员', relic: '守墓人' };
+  mall: '路人', subway: '地铁职员', sewer: '下水道工人', lab: '研究员', relic: '守墓人',
+  // v2.7 外环新城区
+  airport: '机场地勤', cbd: '金融白领', bay: '游客', sport: '运动员',
+  wind: '风电场运维', marina: '渔民', wetland: '护林员', quarry: '采石工' };
 
 export class NpcSystem {
   constructor(remote, player, police, hud, sfx, map) {
@@ -51,7 +54,10 @@ export class NpcSystem {
     }
     // v2.2：外城街头行人（districts.js 给出的 walkPaths：厂区 / 港区 / 军区 / 西城 / 高速人行道 …）
     // v2.5：walkPaths 可带 y（地下：B1 商业街 -4 / B2 地铁 -10 / B3 下水道·研究所 -16 / B4 遗迹 -22）与 roleName
-    const WALK_NAMES = { subway: ['乘客', '地铁职员', '拾荒者'], mall: ['路人', '逛街的', '地下商贩'], sewer: ['下水道工人', '拾荒者'], lab: ['研究员', '保安'], relic: ['守墓人', '盗墓贼'] };
+    const WALK_NAMES = { subway: ['乘客', '地铁职员', '拾荒者'], mall: ['路人', '逛街的', '地下商贩'], sewer: ['下水道工人', '拾荒者'], lab: ['研究员', '保安'], relic: ['守墓人', '盗墓贼'],
+      // v2.7 外环新城区行人
+      airport: ['旅客', '机场地勤', '空管员', '飞行员'], cbd: ['金融白领', '银行职员', '办公职员', '路人'], bay: ['游客', '救生员', '冲浪教练', '渔民'],
+      sport: ['运动员', '体育教练', '路人', '球迷'], wind: ['风电场运维', '巡检员'], marina: ['渔民', '船工', '游客'], wetland: ['护林员', '游客', '摄影师'], quarry: ['采石工', '卡车司机'] };
     for (const wp of (this.map.walkPaths || [])) {
       const pts = wp.pts; if (!pts || pts.length < 2) continue;
       const start = Math.floor(Math.random() * pts.length);

@@ -90,7 +90,7 @@ export class Physics {
 
     // 静态世界：墙体 / 立柱 / 集装箱 / 路障（地图里 dyn=true 的交给动态刚体）
     for (const b of map.colliders) {
-      if (b.dyn) continue;
+      if (b.dyn || b.noRapier) continue;   // v2.8：高架楼梯踏步改由 rampCols 隐形斜坡承担物理碰撞
       const hx = (b.maxX - b.minX) / 2, hy = (b.maxY - b.minY) / 2, hz = (b.maxZ - b.minZ) / 2;
       const cd = RAPIER.ColliderDesc.cuboid(hx, hy, hz)
         .setTranslation((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, (b.minZ + b.maxZ) / 2)
@@ -98,6 +98,14 @@ export class Physics {
       const col = world.createCollider(cd);
       this.bodyOwner.set(col.handle, { kind: 'static', ref: b });
       b._rcol = col;      // v2.0：记住静态碰撞的 Rapier 句柄（可破坏墙体 / 掩体被摧毁时要移除）
+    }
+
+    // v2.8：旋转碰撞板（高架人行楼梯的隐形斜坡 · 胶囊角色控制器平滑上下 29.2° 斜面）
+    for (const rp of (map.rampCols || [])) {
+      const cd = RAPIER.ColliderDesc.cuboid(rp.hx, rp.hy, rp.hz).setTranslation(rp.x, rp.y, rp.z)
+        .setRotation({ x: rp.qx, y: rp.qy, z: rp.qz, w: rp.qw }).setFriction(0.92).setRestitution(0.0);
+      const col = world.createCollider(cd);
+      this.bodyOwner.set(col.handle, { kind: 'static' });
     }
 
     // 动态道具：木箱 / 高箱（木，可被推动、打飞）、油桶（钢，能滚）
@@ -148,14 +156,20 @@ export class Physics {
     ch.ctrl.computeColliderMovement(ch.col, { x: dx, y: dy, z: dz });
     const m = ch.ctrl.computedMovement();
     const t = ch.body.translation();
-    const nx = t.x + m.x, ny = t.y + m.y, nz = t.z + m.z;
+    let nx = t.x + m.x, ny = t.y + m.y, nz = t.z + m.z;
+    // v2.7 静止防抖：Rapier 角色控制器在个别 0.15m 薄楼板（如东岸国际银行 / 奥体媒体中心 / 野战医院）上静止时，
+    // 贴地吸附偶尔会把「地面」误判成楼板下方 15cm 的地面 → 脚底 0.17↔0.02 以 20Hz 来回抖。
+    // 判定：上一帧贴地 + 没有纵向意图 + 横向几乎没动，却被往下压了 >6cm → 当作误判，保持原高度。
+    if (dy <= 0.0005 && ch._grounded && (t.y - ny) > 0.06 && Math.hypot(m.x, m.z) < 0.02) ny = t.y;
     //  kinematic 刚体在 world.step 时会被 nextKinematicTranslation 覆盖，两个都要写
     ch.body.setTranslation({ x: nx, y: ny, z: nz }, true);
     ch.body.setNextKinematicTranslation({ x: nx, y: ny, z: nz });
+    const grounded = dy <= 0.0005 && ch.ctrl.computedGrounded();
+    ch._grounded = grounded;
     return {
       x: nx, y: ny - CHAR_CO, z: nz,
       // Rapier 在向上运动的第一步仍可能报告 grounded=true（起跳/被掀飞瞬间），这里按位移方向兜底
-      grounded: dy <= 0.0005 && ch.ctrl.computedGrounded(),
+      grounded,
       ceil: dy > 0 && m.y < dy - 1e-4,
     };
   }
@@ -306,6 +320,16 @@ export class Physics {
     const part = o.part || 'body';
     const vx = o.vx || 0, vz = o.vz || 0;
     const C = RAG_COLORS[team] || RAG_COLORS.T;
+    // v3.4：布娃娃的头部按人物变体来 —— 不戴头盔的 T（短乱发 / 棒球帽 / 冷帽）掉下来的就是露头发的头，不是头盔/头巾
+    const variant = String(o.variant || '');
+    const bareT = team === 'T' && /^t_(hair|cap|beanie)$/.test(variant);
+    const bareCT = team === 'CT' && !o.cop && /^ct_(cap|beanie)$/.test(variant);
+    const bareHead = bareT || bareCT || !!o.npc;
+    const helmCol = o.cop ? 0x1b3457
+      : team === 'T' ? (variant === 't_hair' ? 0x1a1410 : variant === 't_cap' ? 0x24262b : variant === 't_beanie' ? 0x2f3338 : variant === 't_shemagh' ? 0x9e2f27 : C.helm)
+      : (variant === 'ct_cap' ? 0x1e2c40 : variant === 'ct_beanie' ? 0x1c242f : C.helm);
+    const skinCol = (team === 'T' && (bareT || !!o.npc)) ? 0xc08a62 : (variant === 'ct_balaclava' ? 0x15161a : C.head);
+    const hairCol = bareT ? (variant === 't_cap' ? 0x24262b : variant === 't_beanie' ? 0x2f3338 : 0x1a1410) : (variant === 'ct_cap' ? 0x1e2c40 : variant === 'ct_beanie' ? 0x1c242f : 0x1b1512);
     const cy = Math.cos(yaw), sy = Math.sin(yaw);
     const qYaw = { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
     const toWorld = (p) => ({ x: x + p[0] * cy + p[2] * sy, y: y + p[1], z: z - p[0] * sy + p[2] * cy });
@@ -314,9 +338,10 @@ export class Physics {
     const matCache = {
       body: new THREE.MeshStandardMaterial({ color: C.body, roughness: 0.88 }),
       pants: new THREE.MeshStandardMaterial({ color: C.pants, roughness: 0.9 }),
-      head: new THREE.MeshStandardMaterial({ color: C.head, roughness: 0.8 }),
+      head: new THREE.MeshStandardMaterial({ color: skinCol, roughness: 0.8 }),
+      hair: new THREE.MeshStandardMaterial({ color: hairCol, roughness: 0.9 }),
       vest: new THREE.MeshStandardMaterial({ color: C.vest, roughness: 0.78, metalness: 0.12 }),
-      helm: new THREE.MeshStandardMaterial({ color: C.helm, roughness: 0.55, metalness: 0.25 }),
+      helm: new THREE.MeshStandardMaterial({ color: helmCol, roughness: bareHead ? 0.88 : 0.55, metalness: bareHead ? 0.0 : 0.25 }),
       accent: new THREE.MeshStandardMaterial({ color: C.accent, emissive: C.accent, emissiveIntensity: 0.45, roughness: 0.6 }),
       boot: new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.85 }),
     };
@@ -350,10 +375,18 @@ export class Physics {
       if (P.n === 'pelvis') {
         const belt = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.07, 0.25), matCache.boot); belt.position.y = 0.05; g.add(belt);
       }
-      if (P.n === 'head') {           // 头盔 / 头巾
-        const cap = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 9, 0, Math.PI * 2, 0, Math.PI * 0.52), team === 'CT' ? matCache.helm : matCache.helm);
-        cap.position.y = 0.015; g.add(cap);
-        if (team === 'CT') { const gog = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.055, 0.06), matCache.boot); gog.position.set(0, 0.02, -0.135); g.add(gog); }
+      if (P.n === 'head') {           // 头盔 / 头巾 / 头发（v3.4：按变体）
+        if (bareHead) {
+          const hair = new THREE.Mesh(new THREE.SphereGeometry(0.152, 14, 9, 0, Math.PI * 2, 0, Math.PI * 0.5), matCache.hair);
+          hair.position.set(0, 0.02, 0.012); hair.scale.set(0.95, 1.05, 1.03); g.add(hair);
+          const hairBack = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), matCache.hair); hairBack.position.set(0, -0.02, 0.055); hairBack.scale.set(0.98, 1.0, 0.8); g.add(hairBack);
+          const nose = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 6), matCache.head); nose.position.set(0, -0.005, -0.148); nose.scale.set(0.9, 1.1, 1.0); g.add(nose);
+        } else {
+          const cap = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 9, 0, Math.PI * 2, 0, Math.PI * 0.52), matCache.helm);
+          cap.position.y = 0.015; g.add(cap);
+          if (team === 'CT' && variant !== 'ct_balaclava' && !o.cop) { const gog = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.055, 0.06), matCache.boot); gog.position.set(0, 0.02, -0.135); g.add(gog); }
+          if (o.cop) { const brim = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.02, 0.12), matCache.boot); brim.position.set(0, 0.045, -0.135); g.add(brim); }
+        }
       }
       if (P.n === 'llegL' || P.n === 'llegR') {   // 靴子
         const boot = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.11, 0.28), matCache.boot); boot.position.set(0, -P.hh - 0.02, -0.04); g.add(boot);

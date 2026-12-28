@@ -7,7 +7,8 @@
  *  · 联机：本端破坏后广播 {t:'destr', id}，远端 onNet 复现；welcome 里补发已破坏清单
  * ═══════════════════════════════════════════════════════════════════════════ */
 import * as THREE from 'three';
-import { BLUEPRINTS, makeCoverMesh } from './build.js';
+import { BLUEPRINTS, TRENCH_BUILDS, makeCoverMesh, makeStructureMesh } from './build.js';
+import { TRENCH } from './modes.js';
 
 // 材质：抗性（越大越难打穿）、碎屑颜色、音效
 export const DMAT = {
@@ -16,6 +17,7 @@ export const DMAT = {
   wood:     { resist: 0.55, color: 0x9a7444, debris: 'wood' },
   metal:    { resist: 1.6,  color: 0x8d97a1, debris: 'metal' },
   sand:     { resist: 1.3,  color: 0xb8a878, debris: 'sand' },
+  wire:     { resist: 0.45, color: 0xaab4bc, debris: 'metal' },   // v3.0：铁丝网（子弹/爆炸都能快速撕开）
 };
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -27,6 +29,8 @@ export class DestructSystem {
     this.buildings = new Map();     // id → bld
     this.netSend = null;            // (msg) => void —— 联机时由 main.js 注入
     this.onCollapse = null;         // 塌楼回调（hud 通知）
+    this.onTbDamage = null;         // v2.6：阵地建筑受击 → 转发服务端权威结算（TrenchSystem 注入）
+    this.onTbDestroyed = null;      // v2.6：阵地建筑被毁回调
     this._fxT = 0;
     for (const p of map.destructibles || []) this._add(p);
     for (const b of map.buildings || []) this.buildings.set(b.id, b);
@@ -41,6 +45,13 @@ export class DestructSystem {
   /* ───────────── 子弹命中 ───────────── */
   bulletHit(piece, def) {
     if (!piece || piece.destroyed) return false;
+    if (piece.tb) {                 // v2.6：阵地建筑（指挥所 / 野战商店 / 前线复活点）—— 伤害走服务端权威 HP
+      const m = DMAT[piece.mat] || DMAT.brick;
+      const pen = def.pen != null ? def.pen : 0.6;
+      const k = clamp(pen / m.resist, 0.28, 2.4);
+      this.damage(piece, Math.max(3, (def.damage || 20) * 0.8 * k), { src: 'bullet' });
+      return false;
+    }
     const m = DMAT[piece.mat] || DMAT.brick;
     const pen = def.pen != null ? def.pen : 0.6;
     const k = clamp(pen / m.resist, 0.28, 2.4);
@@ -51,6 +62,19 @@ export class DestructSystem {
   /* ───────────── 单体伤害 ───────────── */
   damage(piece, dmg, opts = {}) {
     if (!piece || piece.destroyed) return false;
+    if (piece.tb) {                 // v2.6：阵地建筑 —— 本地只做受击特效/预览扣血，真正 HP 由服务端 tb hit 广播同步；摧毁由服务端判定
+      if (opts.hp != null) { piece.hp = opts.hp; return false; }
+      if (!opts.remote) {
+        piece.hp = Math.max(0, piece.hp - dmg);
+        const b = piece.box;
+        if (opts.src !== 'none' && this.physics && this.physics.spawnDebris && Math.random() < 0.5) {
+          const m = DMAT[piece.mat] || DMAT.brick;
+          this.physics.spawnDebris((b.minX + b.maxX) / 2 + (Math.random() - 0.5), (b.minY + b.maxY) / 2 + (Math.random() - 0.5), (b.minZ + b.maxZ) / 2 + (Math.random() - 0.5), 2, m.color, 2.2, m.debris);
+        }
+        if (this.onTbDamage) this.onTbDamage(piece, dmg);
+      }
+      return false;
+    }
     piece.hp -= dmg;
     // 受击特效：碎屑 + 烟尘（限频，避免扫射刷屏）
     if (!opts.remote && opts.src !== 'collapse') {
@@ -85,14 +109,15 @@ export class DestructSystem {
     // 4) 碎屑 + 音效 + 烟尘
     const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2, cz = (b.minZ + b.maxZ) / 2;
     const m = DMAT[piece.mat] || DMAT.brick;
-    const big = piece.kind === 'wall' || piece.kind === 'cover' || piece.kind === 'remnant';
+    const big = piece.kind === 'wall' || piece.kind === 'cover' || piece.kind === 'remnant' || (piece.tb && piece.tbKind !== 'spawn' && piece.tbKind !== 'wire');
     if (!opts.remote) {
       if (this.physics && this.physics.spawnDebris) this.physics.spawnDebris(cx, cy, cz, big ? 12 : 8, m.color, big ? 3.6 : 2.6, m.debris);
       if (this.effects && this.effects.smokeCloud && Math.random() < 0.7) this.effects.smokeCloud([cx, cy, cz], big ? 2.6 : 1.8, 5);
       if (this.sfx && this.sfx.spatial) this.sfx.spatial('land', cx, cy, cz, { vol: big ? 0.8 : 0.55, maxDist: 55 });
     }
-    // 5) 联机广播
-    if (!opts.remote && !opts.silentNet && this.netSend) this.netSend({ t: 'destr', id: piece.id, kind: piece.kind });
+    // 5) 联机广播（阵地建筑由服务端 tb destroy 广播，不走 destr）
+    if (!opts.remote && !opts.silentNet && this.netSend && !piece.tb) this.netSend({ t: 'destr', id: piece.id, kind: piece.kind });
+    if (piece.tb && this.onTbDestroyed) { try { this.onTbDestroyed(piece, opts); } catch (e) {} }
     // 6) 塌楼判定
     if (piece.bld && !piece.bld.collapsed) this._checkCollapse(piece.bld, opts);
   }
@@ -199,6 +224,43 @@ export class DestructSystem {
       if (this.effects && this.effects.smokeCloud) this.effects.smokeCloud([cfg.x, 0.5, cfg.z], 1.6, 4);
     }
     return piece;
+  }
+
+  /* ───────────── v2.6 / v3.0：阵地战工事 & 建筑（指挥所 / 10 种工事 / 野战商店 / 前线复活点）───────────── */
+  addStructure(rec, opts = {}) {
+    if (!rec || !rec.id) return null;
+    const id = String(rec.id);
+    if (this.pieces.has(id)) return this.pieces.get(id);
+    const kind = rec.kind;
+    let w, d, h, mat, mlen;
+    if (kind === 'hq') { w = 6.6; d = 6.6; h = 3.85; mat = 'concrete'; mlen = 6; }
+    else {
+      const def = TRENCH_BUILDS[kind]; if (!def) return null;
+      // v3.0：统一读 TRENCH_BUILDS 的碰撞盒尺寸（cw/cd/ch 可单独覆盖；复活点信标仍是小碰撞柱，周围可走）
+      w = def.cw != null ? def.cw : def.w; d = def.cd != null ? def.cd : def.d; h = def.ch != null ? def.ch : def.h;
+      mat = def.mat || 'metal'; mlen = def.cw != null ? 5 : 8;
+    }
+    const yaw = rec.yaw || 0, c = Math.abs(Math.cos(yaw)), s = Math.abs(Math.sin(yaw));
+    const hx = c * w / 2 + s * d / 2, hz = s * w / 2 + c * d / 2;
+    let mesh = null;
+    try { mesh = makeStructureMesh(kind, rec.team); mesh.position.set(rec.x, 0, rec.z); mesh.rotation.y = yaw; this.scene.add(mesh); } catch (e) { mesh = null; }
+    // 碰撞盒用轴对齐近似（旋转时取外接），够稳
+    const box = this.map.addBox(rec.x - hx, 0, rec.z - hz, rec.x + hx, h, rec.z + hz, mat);
+    const piece = this._add({ id, kind: kind === 'hq' ? 'hq' : kind, mat, hp: rec.hp != null ? rec.hp : (rec.max || 1000), maxHp: rec.max || (rec.hp || 1000), box, mesh, tb: true, team: rec.team, tbKind: kind, x: rec.x, z: rec.z, yaw, bump: mlen, name: rec.kind });
+    piece.bump = mlen;
+    box.destr = piece;
+    if (this.physics && this.physics.addStaticCollider) this.physics.addStaticCollider(box);
+    if (!opts.remote) {
+      if (this.effects && this.effects.smokeCloud) this.effects.smokeCloud([rec.x, 0.6, rec.z], 2.0, 5);
+    }
+    return piece;
+  }
+
+  // 从场景彻底移除一件阵地建筑（一局重置时清场用；已 destroyed 的也能安全调用）
+  removeStructure(id) {
+    const p = this.pieces.get(String(id)); if (!p) return;
+    if (!p.destroyed) this.destroy(p, { remote: true, silentNet: true });
+    this.pieces.delete(String(id));
   }
 
   /* ───────────── 联机 ───────────── */

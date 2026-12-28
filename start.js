@@ -1,27 +1,40 @@
 #!/usr/bin/env node
 'use strict';
 /*
- * CS3D · 跨平台一键启动器（Windows / macOS / Linux 通用）
- *   node start.js              → 自动识别系统 → 启动服务器 → 用默认浏览器打开游戏
- *   node start.js --no-open    → 只启动服务器，不打开浏览器
- *   node start.js --port=8091  → 换端口（也可以设环境变量 PORT）
+ * CS3D · 联机客户端启动器 —— v3.7「武器扩展」· v3.3 每台电脑装同一个客户端
+ *   node start.js                     → 自动识别系统 → 启动本机节点（服务器 + 局域网 UDP 广播）→ 用桌面窗口（App 模式）打开 CS3D
+ *   node start.js --no-open           → 只启动节点，不打开窗口（当纯主机 / 自动测试用）
+ *   node start.js --port=8091         → 换端口（也可以设环境变量 PORT）
+ *   node start.js --name=客厅台式机     → 本机节点在「局域网联机平台」里显示的名字（也可设环境变量 CS3D_NODE_NAME）
+ *   node start.js --browser           → 不用 App 窗口，改用系统默认浏览器打开
  *
- * Windows：双击 start.bat 就会调用本文件（不需要手动开浏览器）
- * macOS / Linux：./start.sh 或 node start.js
+ * 说明：每台电脑都解压运行同一份 CS3D 客户端。
+ *   - 每台都会启动一个「本机节点」（server.js）：本机可开房当主机，同时在局域网 UDP 45654 广播自己的房间；
+ *   - 打开主菜单后「局域网联机平台」会自动列出同一 Wi-Fi 下其他电脑的房间与延迟（ping），点「加入」直接连到对方主机开玩；
+ *   - 也支持在「手动连接」里填对方 IP:端口 直连；房间内玩家之间继续用 WebRTC P2P 直连同步状态。
+ *
+ * Windows：双击 start.bat 就会调用本文件；macOS：双击 start.command；Linux：./start.sh
  */
 const { spawn, spawnSync } = require('child_process');
 const http = require('http');
 const path = require('path');
+const fs = require('fs');
+const os = require('os');
 
 const args = process.argv.slice(2);
 const NO_OPEN = args.includes('--no-open') || process.env.CS3D_NO_OPEN === '1';
+const FORCE_BROWSER = args.includes('--browser') || process.env.CS3D_APP_WINDOW === '0';
 let port = parseInt(process.env.PORT || '8090', 10);
-for (const a of args) { const m = /^--port=(\d+)$/.exec(a); if (m) port = +m[1]; }
+let nodeName = process.env.CS3D_NODE_NAME || '';
+for (const a of args) {
+  const m = /^--port=(\d+)$/.exec(a); if (m) port = +m[1];
+  const n = /^--name=(.+)$/.exec(a); if (n) nodeName = n[1];
+}
 
 const PLAT = process.platform;   // 'win32' | 'darwin' | 'linux' | …
 const OS_NAME = PLAT === 'win32' ? 'Windows' : PLAT === 'darwin' ? 'macOS' : PLAT === 'linux' ? 'Linux' : PLAT;
 const ROOT = __dirname;
-const URL_LOCAL = `http://localhost:${port}/`;
+const URL_LOCAL = `http://localhost:${port}/?desktop=1`;
 
 // ① Node 版本检查（需要 18+）
 const major = +process.versions.node.split('.')[0];
@@ -42,13 +55,15 @@ catch (e) {
   }
 }
 
-console.log(`[CS3D] 检测到系统：${OS_NAME}（${PLAT} · Node ${process.version}）`);
-console.log(`[CS3D] 正在启动服务器…… 端口 ${port}（按 Ctrl+C 停止）`);
+console.log(`[CS3D 客户端] 检测到系统：${OS_NAME}（${PLAT} · Node ${process.version}）`);
+console.log(`[CS3D 客户端] 正在启动本机节点…… 端口 ${port}（关闭本窗口即停止本机节点）`);
 
-// ③ 子进程启动 server.js
+// ③ 子进程启动本机节点 server.js（含局域网发现 UDP 45654）
 let stopping = false;
+const childEnv = { ...process.env, PORT: String(port) };
+if (nodeName) childEnv.CS3D_NODE_NAME = nodeName;
 const child = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
-  cwd: ROOT, env: { ...process.env, PORT: String(port) }, stdio: 'inherit',
+  cwd: ROOT, env: childEnv, stdio: 'inherit',
 });
 child.on('exit', (code) => { if (!stopping) process.exit(code == null ? 0 : code); });
 
@@ -56,17 +71,69 @@ function stop() { stopping = true; try { child.kill(); } catch (e) {} setTimeout
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
 
-// ④ 等端口通了 → 自动识别系统、用默认浏览器打开
-function ping(cb) {
-  const req = http.get({ host: '127.0.0.1', port, path: '/api/info', timeout: 800 }, (res) => { res.resume(); cb(res.statusCode === 200); });
-  req.on('error', () => cb(false));
-  req.on('timeout', () => { req.destroy(); cb(false); });
+/* ④ 节点就绪检测 + 取本机节点信息（名字 / ID / 局域网地址 / 房间） */
+function httpGetJson(pathname, cb) {
+  const req = http.get({ host: '127.0.0.1', port, path: pathname, timeout: 800 }, (res) => {
+    let b = '';
+    res.setEncoding('utf8');
+    res.on('data', (c) => { if (b.length < 32768) b += c; });
+    res.on('end', () => { let j = null; try { j = JSON.parse(b); } catch (e) {} cb(res.statusCode === 200 ? j : null); });
+  });
+  req.on('error', () => cb(null));
+  req.on('timeout', () => { req.destroy(); cb(null); });
+}
+
+/* ⑤ 找一台 Chromium 内核浏览器，用「桌面应用窗口」（--app=，没有地址栏 / 标签页，像装了一个客户端）打开 */
+function findChromium() {
+  if (process.env.CS3D_BROWSER_BIN && fs.existsSync(process.env.CS3D_BROWSER_BIN)) return process.env.CS3D_BROWSER_BIN;
+  const cands = [];
+  if (PLAT === 'win32') {
+    const la = process.env.LOCALAPPDATA || '', pf = process.env.ProgramFiles || 'C:\\Program Files', pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+    cands.push(
+      path.join(pf86, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+      path.join(pf, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+      path.join(la, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      path.join(pf, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      path.join(pf86, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    );
+  } else if (PLAT === 'darwin') {
+    cands.push(
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+      '/Applications/Chromium.app/Contents/MacOS/Chromium',
+      '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+    );
+  } else {
+    for (const name of ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge', 'brave-browser']) {
+      try { const r = spawnSync('which', [name], { encoding: 'utf8' }); const p = r && r.stdout && r.stdout.trim(); if (p && fs.existsSync(p)) cands.push(p); } catch (e) {}
+    }
+  }
+  for (const c of cands) { try { if (c && fs.existsSync(c)) return c; } catch (e) {} }
+  return null;
+}
+
+function openAppWindow(u) {
+  const bin = findChromium();
+  if (!bin) return false;
+  try {
+    const p = spawn(bin, [`--app=${u}`, '--window-size=1440,920', '--class=CS3D'], { detached: true, stdio: 'ignore' });
+    p.on('error', () => {});
+    p.unref();
+    return true;
+  } catch (e) { return false; }
 }
 
 function openBrowser(u) {
-  if (NO_OPEN) { console.log(`[CS3D] 已跳过自动打开浏览器，请手动访问：${u}`); return; }
-  console.log(`[CS3D] 正在用默认浏览器打开 ${u}`);
-  const fail = () => console.log(`[CS3D] 没能自动打开浏览器，请手动访问：${u}`);
+  if (NO_OPEN) {
+    console.log(`[CS3D 客户端] 已跳过自动打开窗口（--no-open），请手动访问：http://localhost:${port}/`);
+    return;
+  }
+  if (!FORCE_BROWSER && openAppWindow(u)) {
+    console.log(`[CS3D 客户端] 已用桌面窗口（Chromium App 模式，无地址栏）打开 CS3D —— 本机就是一台联机节点`);
+    return;
+  }
+  console.log(`[CS3D 客户端] 正在用系统默认浏览器打开 ${u}`);
+  const fail = () => console.log(`[CS3D 客户端] 没能自动打开浏览器，请手动访问：http://localhost:${port}/`);
   try {
     if (PLAT === 'win32') {
       // Windows：cmd /c start "" <url>（第一个空引号是窗口标题，不能省）
@@ -96,13 +163,31 @@ function openBrowser(u) {
 
 let tries = 0;
 const timer = setInterval(() => {
-  ping((ok) => {
-    if (ok) {
+  httpGetJson('/api/info', (info) => {
+    if (info) {
       clearInterval(timer);
-      setTimeout(() => openBrowser(URL_LOCAL), 250);
+      httpGetJson('/api/lan', (lan) => {
+        const self = (lan && lan.self) || {};
+        const ips = (self.ips && self.ips.length ? self.ips : (info.ips || []));
+        const name = (info.lan && info.lan.name) || nodeName || os.hostname() || 'CS3D 电脑';
+        console.log('');
+        console.log('  ╔══════════════════════════════════════════════════════════════════╗');
+        console.log('  ║       CS3D · 联机客户端已就绪（每台电脑装同一个客户端）            ║');
+        console.log('  ╚══════════════════════════════════════════════════════════════════╝');
+        console.log(`  本机节点：${name}（ID ${(info.lan && info.lan.nodeId) || '-'} · v${info.version || '3.7'}）`);
+        console.log(`  本机地址：http://localhost:${port}/     （换端口：--port=8091；换节点名：--name=客厅台式机）`);
+        for (const ip of ips) console.log(`  局域网地址：http://${ip}:${port}/   ← 同一 Wi-Fi 下的其他电脑在「局域网联机平台」里会自动看到这台电脑`);
+        console.log(`  局域网发现：UDP ${(lan && lan.udpPort) || 45654} 广播中 ${lan && self.discovery ? '（正常）' : '（未广播，可用手动 IP:端口 连接）'}`);
+        console.log('  怎么联机：① 在本机「局域网联机平台」点「＋ 在本机开房并进入」当主机；');
+        console.log('            ② 同一 Wi-Fi 下的其他电脑也运行 CS3D → 主菜单会自动列出你的房间 → 点「加入」直接连到你的电脑开玩；');
+        console.log('            ③ 也可以在「手动连接」里填对方 IP:端口；房间内玩家之间自动用 WebRTC P2P 直连同步。');
+        console.log('            ④ 进房间后点「👁 以观战身份进入」可以只看不打（自由飞行 / 跟随玩家），不占队、不扣命。');
+        console.log('');
+        setTimeout(() => openBrowser(URL_LOCAL), 250);
+      });
     } else if (++tries > 60) {      // 最多等 18 秒
       clearInterval(timer);
-      console.log(`[CS3D] 等待服务器超时，请手动访问：${URL_LOCAL}`);
+      console.log(`[CS3D 客户端] 等待本机节点超时，请手动访问：http://localhost:${port}/`);
     }
   });
 }, 300);

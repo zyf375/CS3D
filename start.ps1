@@ -7,5 +7,5 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
   Read-Host '按回车退出'
   exit 1
 }
-Write-Host '正在启动 CS3D（Windows · PowerShell）……会自动打开默认浏览器'
+Write-Host '正在启动 CS3D 联机客户端（Windows · PowerShell）……会打开桌面窗口并在局域网广播本机房间'
 & node "$PSScriptRoot\start.js" @args

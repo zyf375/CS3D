@@ -8,6 +8,7 @@ import { RemoteManager } from './remote.js';
 import { Player } from './player.js';
 import { Hud } from './hud.js';
 import { Net } from './net.js';
+import { P2PManager } from './p2p.js';   // v3.2：P2P 直连网络层（WebRTC DataChannel · 房间信令）
 import { Physics } from './physics.js';
 import { WEAPONS, WEAPON_IDS } from './weapons.js';
 import { ItemSystem } from './items.js';
@@ -17,6 +18,15 @@ import { PoliceSystem } from './police.js';
 import { NpcSystem } from './npc.js';
 import { DestructSystem } from './destruct.js';   // v2.0：可破坏场景
 import { BuildSystem } from './build.js';        // v2.0：搭建掩体
+import { StorySystem } from './story.js';         // v2.6：故事模式《黑箱档案》
+import { TombSystem } from './tomb.js';           // v2.6：寻墓模式
+import { TrenchSystem } from './trench.js';       // v2.6：阵地战
+import { MODE_INFO, MP_MODES } from './modes.js'; // v2.6：玩法模式说明
+import { ServiceSystem } from './services.js';    // v2.8：功能性建筑办事交互
+import { InteriorLights } from './interiors.js';   // v2.9：室内灯光池（2 盏点光源跟随玩家所在楼栋）
+import { Spectator } from './spectator.js';       // v3.3：观战系统（自由飞行 / 跟随视角 / 观战面板）
+import { CHARM_MAP, MAX_CHARMS } from './charms.js';   // v3.5：徽章系统（技能即徽章）
+import { C4System } from './c4.js';                // v3.7：C4 爆破系统（埋设 / 拆除 / 倒计时 / 爆炸）
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('game');
@@ -31,6 +41,9 @@ const G = {
   engine: null, map: null, effects: null, sfx: null, physics: null, remote: null, player: null, hud: null, net: null,
   stateAcc: 0, last: 0, frames: 0, fpsAcc: 0,
   items: null, vehicles: null,
+  mode: 'classic', tomb: null, trench: null, story: null,   // v2.6：玩法模式（classic/tomb/trench/solo/story）
+  p2p: null, p2pWanted: true, netPanelOpen: false, netHudT: 0,   // v3.2：P2P 直连 / 网络面板
+  spec: false, spectator: null,                                   // v3.3：观战模式（spec 席位 + 观战相机）
 };
 
 /* ══════════════════════════ 启动 ══════════════════════════ */
@@ -64,7 +77,7 @@ async function boot() {
   };
   G.remote = new RemoteManager(engine.scene, G.map, G.effects, G.sfx, G.physics);
 
-  await step(90, '装配全部武器（24 种）· 城市载具（9 辆可驾驶）· 物品 / 背包 / 搜刮 / 商店 · 警力系统…');
+  await step(90, '装配全部武器（36 种）· 城市载具（58 辆可驾驶）· 物品 / 背包 / 搜刮 / 商店 · 警力系统…');
   G.player = new Player(engine, G.map, G.effects, G.sfx, G.remote, null, { team: 'T', physics: G.physics });
   G.hud = new Hud(G.player, G.remote, G.map, G.effects, G.sfx);
   G.player.hud = G.hud;
@@ -89,19 +102,41 @@ async function boot() {
   G.build = new BuildSystem(engine.scene, G.map, G.physics, G.destruct, G.player, G.items, G.hud, G.sfx);
   G.destruct.build = G.build;
   G.player.destruct = G.destruct; G.player.build = G.build;
+  // —— v2.6：玩法系统 —— 寻墓模式 / 阵地战 / 故事模式《黑箱档案》——
+  G.tomb = new TombSystem({ scene: engine.scene, hud: G.hud, sfx: G.sfx, player: G.player }); G.tomb.init();
+  G.trench = new TrenchSystem({ scene: engine.scene, destruct: G.destruct, physics: G.physics, hud: G.hud, sfx: G.sfx, player: G.player }); G.trench.init();
+  G.story = new StorySystem(); G.story.bind(G);
+  // —— v2.8：功能性建筑办事交互（诊所急救 / 派出所消星 / 银行取现 / 彩票 / 领补给 / 建材 / 修车 …）——
+  G.services = new ServiceSystem(G);
+  G.interiorLights = new InteriorLights(G);   // v2.9：室内电灯（动态点光源池）
+  G.build.trench = G.trench;
+  G.hud.tomb = G.tomb; G.hud.trench = G.trench; G.hud.story = G.story;
+  G.hud.build = G.build;
+  window.G = G;   // v3.5：调试 / 自动化测试句柄（控制台可直接查看 G.player / G.items 等）
+  // v2.6：门禁门的统一开关（故事模式第二章由剧情刷开金库门）
+  G.openDoor = (id) => {
+    const d = (G.map.lockedDoors || []).find(x => x.id === id);
+    if (d && !d.open) { openLockedDoor(d); d.k = 1; d.panel.position.x = d.x + d.slide; }
+  };
   G.remote.onCopHurt = (r, dmg) => G.police.onCopHurt(r, dmg);
-  G.remote.onCopKilled = (r, opts) => G.police.onCopKilled(r, opts);
+  G.remote.onCopKilled = (r, opts) => { if (G.player && G.player._charmKillHeal) G.player._charmKillHeal(); G.police.onCopKilled(r, opts); };
   G.remote.onKilled = (r, opts) => {   // 击杀假人 / NPC → 通缉
+    if (r.story && G.story && G.story.onKilled(r)) { if (G.player && G.player._charmKillHeal) G.player._charmKillHeal(); return; }     // v2.6：故事模式章节敌人 → 计入剧情击杀（不触发通缉 / 不复活）
+    if (G.player && G.player._charmKillHeal) G.player._charmKillHeal();   // v3.5：血玉徽章 —— 击杀回 25 血
     if (r.npc) {
       G.police.reportCrime('kill', r);            // v2.2：杀 NPC = 命案 → 自动 ★2 通缉 + 警车 / 增援立刻追捕
       G.npcs.onKilled(r);                         // v2.2：留下可搜刮的尸体（按身份 + 区域掉落）
       G.hud.notify(`击杀 ${r.info.name} · 市民报警，警察正赶来 · 尸体可搜刮（F）`, 'warn');
-      if (G.solo) G.player.earnMoney(180 + Math.floor(Math.random() * 120));
+      if (G.solo) G.player.earnKillMoney(180 + Math.floor(Math.random() * 120));   // v3.5：贪婪徽章 +15% 生效
     } else if (r.dummyHome) G.police.reportCrime('kill', r);
   };
   // —— v1.7：NPC 系统（办公室职员 / 前台 / 访客 + 街头行人；复用 remote 的市民便装模型）——
   G.npcs = new NpcSystem(G.remote, G.player, G.police, G.hud, G.sfx, G.map);
   G.npcs.items = G.items;   // v2.2：击杀 NPC → 生成可搜刮尸体
+  // —— v3.7：C4 爆破系统（按住左键埋设 3.2s → 35s 倒计时 → 爆炸；CT 按住 F 拆弹 5s）——
+  G.c4 = new C4System(G);
+  G.player.onPlantC4 = (pos) => { if (G.c4) G.c4.requestPlant(pos); };
+  G.hud.c4 = G.c4;
   G.vehicles.police = G.police;      // 撞人 → reportCrime('runover')
   // v1.6：联机时本地通缉等级变化 → 上报服务器（服务器再广播给全房间，所有客户端的警察都会追捕被通缉的玩家）
   G.police.onWanted = (w) => { if (!G.solo && G.net && G.net.connected) G.net.send({ t: 'wanted', w }); };
@@ -114,15 +149,21 @@ async function boot() {
   $('sens-input').value = G.player.sensitivity; $('sens-val').textContent = Number(G.player.sensitivity).toFixed(2);
   $('vol-input').value = G.sfx.volume; $('vol-val').textContent = Math.round(G.sfx.volume * 100) + '%';
 
-  const urlRoom = new URLSearchParams(location.search).get('room');
+  const urlParams = new URLSearchParams(location.search);
+  const urlRoom = urlParams.get('room');
   $('name-input').value = LS.get('name', '玩家' + Math.floor(Math.random() * 90 + 10));
   $('room-input').value = urlRoom || LS.get('room', 'main');
+  G.spectator = new Spectator(G);   // v3.3：观战相机
+  if (urlParams.get('spec') === '1') { const sc = $('spec-check'); if (sc) sc.checked = true; }
   const savedTeam = LS.get('team', 'auto');
   document.querySelectorAll('#team-btns button').forEach(b => b.classList.toggle('on', b.dataset.team === savedTeam));
   // v1.9：恢复上次选择的职业 + 刷新职业说明
   const savedRole = LS.get('role', DEFAULT_ROLE);
   document.querySelectorAll('#role-btns button').forEach(b => b.classList.toggle('on', b.dataset.role === savedRole));
   updateRoleDesc();
+  // v3.2：P2P 直连开关（默认开启；跨网段 / 浏览器禁用 WebRTC 时可关掉改走服务器中继）
+  G.p2pWanted = LS.get('p2p', true) !== false;
+  const p2pCk = $('p2p-check'); if (p2pCk) { p2pCk.checked = G.p2pWanted; p2pCk.addEventListener('change', () => { G.p2pWanted = p2pCk.checked; LS.set('p2p', G.p2pWanted); }); }
 
   bindMenu();
   bindPointer();
@@ -163,6 +204,9 @@ async function boot() {
   G.player.blocked = () => G.hud.buyOpen || G.hud.chatOpen || G.items.anyOpen();
 
   loadLanInfo();
+  bindLanPanel();                    // v3.3：局域网联机平台面板（本机房间 / 发现的其他电脑 / 一键加入 / 手动地址）
+  refreshLanPanel();
+  _lanTimer = setInterval(() => { const m = $('menu'); if (m && !m.classList.contains('hidden') && !G.active) refreshLanPanel(); }, 2500);
 
   await step(100, '准备就绪');
   await nextFrame();
@@ -172,6 +216,8 @@ async function boot() {
 
   G.last = performance.now();
   requestAnimationFrame(frame);
+  // v3.3：从「局域网联机平台」点加入跳转过来（/?room=xx&autojoin=1）→ 自动进入该房间
+  if (urlParams.get('autojoin') === '1') setTimeout(() => { if (!G.active) enterGame(false); }, 400);
 }
 
 async function loadLanInfo() {
@@ -233,7 +279,21 @@ function bindMenu() {
     const v = parseFloat(e.target.value);
     G.sfx.setVolume(v); LS.set('vol', v); $('vol-val').textContent = Math.round(v * 100) + '%';
   });
+  // v2.6：联机玩法模式按钮（经典团战 / 寻墓模式 / 阵地战）
+  const savedMode = LS.get('mode', 'classic');
+  const modeBtns = document.querySelectorAll('#mode-btns button');
+  const setModeUI = (id) => {
+    modeBtns.forEach(x => x.classList.toggle('on', x.dataset.mode === id));
+    const mi = MODE_INFO[id] || MODE_INFO.classic;
+    const el = $('mode-desc'); if (el) el.innerHTML = `<b style="color:${mi.color}">${mi.icon} ${mi.name}</b> · ${mi.desc}`;
+  };
+  modeBtns.forEach(b => { b.addEventListener('click', () => { LS.set('mode', b.dataset.mode); setModeUI(b.dataset.mode); }); });
+  setModeUI(MP_MODES.includes(savedMode) ? savedMode : 'classic');
+  // v2.6：故事模式入口 —— 可选已解锁章节
+  refreshStorySelect(0);
+  $('btn-story').addEventListener('click', () => { const sel = $('story-select'); enterStory(sel ? (parseInt(sel.value, 10) || 0) : 0); });
   $('btn-join').addEventListener('click', () => enterGame(false));
+  $('btn-spectate').addEventListener('click', () => { const sc = $('spec-check'); if (sc) sc.checked = true; enterGame(false); });   // v3.3：直接以观战身份进入
   $('btn-solo').addEventListener('click', () => enterGame(true));
   $('btn-leave').addEventListener('click', (e) => { e.stopPropagation(); location.reload(); });
 }
@@ -245,7 +305,8 @@ const lotAt = (x, z) => { const ls = (G.map && G.map.lots) || []; for (const L o
 function bindPointer() {
   document.addEventListener('pointerlockchange', () => {
     const locked = document.pointerLockElement === canvas;
-    if (G.player) G.player.enabled = locked && G.active;
+    if (G.player) G.player.enabled = locked && G.active && !G.spec;          // v3.3：观战时玩家不接管鼠标
+    if (G.spectator) G.spectator.enabled = locked && G.active && G.spec;
     if (locked) hidePause();
     else if (G.active && !overlayOpen()) showPause('已暂停', '点击屏幕继续游戏');
   });
@@ -268,6 +329,7 @@ function bindWorldInput() {
   const relock = () => { setTimeout(() => { tryLock(); }, 40); };
   window.addEventListener('keydown', (e) => {
     if (!G.active || !G.player) return;
+    if (e.code === 'F9') { e.preventDefault(); G.netPanelOpen = !G.netPanelOpen; G.netHudT = 0; return; }   // v3.2：F9 开关网络状态面板
     const inInput = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
     if (inInput) return;
     if (G.hud.chatOpen) return;
@@ -278,14 +340,25 @@ function bindWorldInput() {
       if (!G.items.anyOpen() && !document.pointerLockElement) relock();
       return;
     }
+    if (e.code === 'Space' && G.story && G.story.active && G.story.dialogue) { e.preventDefault(); G.story.interact(); return; }
     if (e.code === 'KeyH') {
       if (G.hud.buyOpen || G.items.anyOpen()) return;
       e.preventDefault();
       G.items.quickHeal();
       return;
     }
+    // v3.1：Z = 快捷使用功能道具（指南针 / 御空锁 / 抓钩 / 隐身 …；想用指定道具就在背包 I 里点它）
+    if (e.code === 'KeyZ') {
+      if (G.hud.buyOpen || G.items.anyOpen() || G.hud.chatOpen) return;
+      e.preventDefault();
+      G.items.quickFunc();
+      return;
+    }
     if (e.code === 'KeyF') {
       if (G.hud.buyOpen) return;
+      // v2.6：故事模式对话 / 任务交互；寻墓模式圣物拾取 / 祭坛交付
+      if (G.story && G.story.active && G.story.interact()) return;
+      if (G.tomb && G.tomb.active && G.tomb.interact()) return;
       if (G.items.search) { G.items.cancelSearch('已取消搜索'); return; }      // v1.7：搜索中再按 F = 打断
       if (G.items.lootOpen) { G.items.closeLoot(false); if (!G.items.anyOpen() && !document.pointerLockElement) relock(); return; }
       if (G.items.invOpen) return;
@@ -295,6 +368,7 @@ function bindWorldInput() {
       const c = G.items.nearContainer;
       if (c) { G.items.startSearch(c); return; }                                // v1.7：搜索需要时间（进度条 + 双手翻找）
       const dr = nearLockedDoor(G.player.pos);                                  // v2.3：门禁卡刷开锁着的门
+      if (G.services && G.services.tryUse()) return;                            // v2.8：在功能建筑柜台前办事（F）
       if (dr) { tryUseLockedDoor(dr); return; }
       return;
     }
@@ -342,19 +416,31 @@ function tryUseLockedDoor(d) {
 let _lastPrompt = '';
 function updatePrompt() {
   const el = G.items && G.items.elPrompt; if (!el) return;
+  if (G.spec) { if (_lastPrompt !== '') { _lastPrompt = ''; el.classList.add('hidden'); } return; }   // v3.3：观战不显示交互提示
   const p = G.player; let txt = '';
   if (G.hud.buyOpen || G.hud.chatOpen || G.items.anyOpen()) txt = '';
   else if (G.vehicles.active) txt = G.vehicles.promptText ? G.vehicles.promptText() : `${G.vehicles.active.name} · 下车`;
   else if (!p.alive) txt = '';
   else if (G.items.search) txt = '';
+  else if (G.story && G.story.active && G.story.promptText()) txt = G.story.promptText();
+  else if (G.tomb && G.tomb.active && G.tomb.prompt()) txt = G.tomb.prompt();
   else if (G.items.nearContainer) { const mc = G.items.nearContainer; txt = `搜索 ${mc.meta.name}（约 ${(mc.meta.searchT || 1.4).toFixed(1)} 秒）`; }
   else if (G.build && G.build.active) txt = '';
   else {
     const dr = nearLockedDoor(p.pos);
     const v = G.vehicles.findNear(p);
-    if (dr) txt = G.items.inv.count('keycard') ? `刷门禁卡打开「${dr.name}」（F · 消耗 1 张门禁卡）` : `${dr.name} · 已上锁 —— 需要「门禁卡」（保险柜 / 军需箱 / 尸体里能找到）`;
+    if (G.services && G.services.near) txt = G.services.promptText();       // v2.8：功能建筑柜台提示
+    else if (dr) txt = G.items.inv.count('keycard') ? `刷门禁卡打开「${dr.name}」（F · 消耗 1 张门禁卡）` : `${dr.name} · 已上锁 —— 需要「门禁卡」（保险柜 / 军需箱 / 尸体里能找到）`;
     else if (v) txt = `驾驶 ${v.name}`;
-    else { const lot = lotAt(p.pos.x, p.pos.z); if (lot) txt = `空地 · ${lot.name || '废弃工地'}：按 V 打开搭建菜单（建筑材料 ×2 可搭掩体）`; }
+    else if (G.mode === 'trench' && G.trench && G.trench.active) {
+      if (G.trench.inZone(p.team, p.pos.x, p.pos.z)) txt = (G.trench._ammoR ? '📦 弹药补给箱补给中… · ' : G.trench._medNear ? '✚ 野战急救站回血中… · ' : '') + '己方阵地：按 V 修筑工事（16 种蓝图 · 1-9 / [ ] 选）· 按 B 购物';
+      else if (G.trench.nearShop(p.team, p.pos.x, p.pos.z)) txt = '己方「野战商店」9m 内：按 B 购买装备 / 道具';
+      else { const lot = lotAt(p.pos.x, p.pos.z); if (lot) txt = `空地 · ${lot.name || '废弃工地'}：按 V 打开搭建菜单（建筑材料 ×2 可搭掩体）`; }
+    } else { const lot = lotAt(p.pos.x, p.pos.z); if (lot) txt = `空地 · ${lot.name || '废弃工地'}：按 V 打开搭建菜单（建筑材料 ×2 可搭掩体）`; }
+  }
+  // v3.1：有功能道具且当前无其他交互提示 → 提示 Z 键快捷使用
+  if (!txt && p.alive && !G.hud.buyOpen && !G.hud.chatOpen && !G.items.anyOpen() && !G.items.search && G.items.quickFuncName) {
+    const fn = G.items.quickFuncName(); if (fn) txt = `按 Z 使用功能道具：${fn}（背包 I 可选用其他道具）`;
   }
   if (txt === _lastPrompt) return;
   _lastPrompt = txt;
@@ -380,6 +466,9 @@ function hidePause() { $('pause-overlay').classList.add('hidden'); }
 // v2.4：没能进入房间（如「同一个 IP 一局只能进一次」）→ 收回 HUD、回主菜单并显示原因
 function backToMenu(msg) {
   G.active = false; G.net = null; G.solo = false; G.myId = '';
+  G.spec = false; document.body.classList.remove('spec-mode');
+  if (G.spectator) { try { G.spectator.stop(); } catch (e) {} }
+  if (G.p2p) { try { G.p2p.closeAll(); G.p2p.setEnabled(false); } catch (e) {} G.p2p = null; }
   try { G.hud.hide(); } catch (e) {}
   $('hud').classList.add('hidden'); $('pause-overlay').classList.add('hidden');
   $('menu').classList.remove('hidden');
@@ -396,11 +485,22 @@ async function enterGame(solo) {
   const roleSel = selectedRole();   // v1.9：职业（兵种）
   LS.set('name', name); LS.set('room', room); LS.set('team', teamSel); LS.set('role', roleSel);
 
+  const modeSelEl = document.querySelector('#mode-btns button.on');
+  const modeSel = modeSelEl && MP_MODES.includes(modeSelEl.dataset.mode) ? modeSelEl.dataset.mode : 'classic';
   G.sfx.resume(); G.sfx.startAmbient();
   $('menu').classList.add('hidden');
   $('menu-error').textContent = '';
   $('hud').classList.remove('hidden');
   G.active = true; G.solo = solo; G.phase = 'waiting'; G.myId = '';
+  const specWanted = !solo && !!($('spec-check') && $('spec-check').checked);   // v3.3：观战进入（只看不打）
+  G.spec = false; document.body.classList.remove('spec-mode');
+  if (G.spectator) G.spectator.stop();
+  // v2.6：清掉上一轮的模式状态
+  if (G.story) G.story.stop();
+  if (G.tomb) G.tomb.setActive(false);
+  if (G.trench) G.trench.setActive(false);
+  if (G.build) { G.build.trench = null; G.build.setMode('classic'); }
+  G.mode = solo ? 'solo' : modeSel; G.storyMode = false;
   G.items.enabled = true; G.items.closeAll();
   G.hud.myId = ''; G.hud.visibleEnemies = new Set();
 
@@ -411,6 +511,7 @@ async function enterGame(solo) {
     G.remote.setSolo(true); G.remote.setLocalTeam(team); G.remote.clear();
     G.vehicles.setNet(null, ''); G.vehicles.netReset();   // v1.8：单机 → 关掉载具联机同步，全部载具本机模拟
     G.items.setNet(null, '');                              // v2.3：单机 → 关闭共享容器同步（本地随机掉落）
+    if (G.p2p) { G.p2p.closeAll(); G.p2p.setEnabled(false); G.p2p = null; }   // v3.2：单机不用 P2P
     G.npcs.init();              // v1.7：办公室职员 + 街头行人
     G.player.solo = true; G.player.team = team; G.player.armor = 0; G.player.helmet = false; G.player.money = 1000;   // v1.9：单机初始金币 16000 → 1000
     G.player.netSend = null;
@@ -421,6 +522,7 @@ async function enterGame(solo) {
     for (const [x, z, yaw] of G.map.dummySpawns) G.remote.addDummy('d' + (++i), x, z, yaw);
     G.police.setSoloMode();
     G.police.enable();          // 部署 2 辆巡逻警车（各 2 名警员）+ 4 名徒步巡警（通缉清零）
+    if (G.c4) G.c4.setSolo();   // v3.7：单机 → C4 本地爆炸判定
     G.player.spawnAt(0, 0, 23.5, 0, true);
     G.player.setMoney(1000);
     G.player.setVital(100, 0, false);
@@ -437,6 +539,7 @@ async function enterGame(solo) {
 
   // 联机
   G.player.solo = false;
+  if (G.c4) { G.c4.solo = false; G.c4.reset(); }
   const net = new Net(); G.net = net; wireNet(net);
   G.hud.setHint('正在连接服务器…', 5);
   try {
@@ -449,17 +552,126 @@ async function enterGame(solo) {
   }
   G.player.netSend = (m) => net.send(m);
   G.player.setRole(roleSel);
-  net.send({ t: 'join', name, room, team: teamSel, role: roleSel });   // v1.9：带上职业
+  // v3.2：P2P 直连管理器 —— 收到对等端状态 → remote.applyP2PState；建连 / 断开状态变化 → 写系统消息
+  G.p2p = new P2PManager({
+    onState: (from, msg) => { if (G.remote) G.remote.applyP2PState((msg && msg.id) || from, msg, performance.now()); },
+    onStatus: (id, state) => {
+      if (state === 'open') { const r = G.remote && G.remote.players.get(id); G.hud.addChat(null, `⇄ P2P 直连已建立：${r ? r.info.name : id.slice(0, 6)}`, 'sys'); }
+      else if (state === 'lost' && G.net && G.net.connected) { const r = G.remote && G.remote.players.get(id); G.hud.addChat(null, `⇄ P2P 断开（自动回退服务器中继）：${r ? r.info.name : id.slice(0, 6)}`, 'sys'); }
+    },
+  });
+  if (specWanted) { try { G.p2p.closeAll(); G.p2p.setEnabled(false); } catch (e) {} G.p2p = null; G.hud.setHint('正在以观战身份进入房间…', 5); }   // v3.3：观战不需要 P2P 状态通道
+  else { G.p2p.setNet(net); G.p2p.setEnabled(G.p2pWanted); }
+  const joinMsg = { t: 'join', name, room, team: teamSel, role: roleSel, mode: modeSel, spec: specWanted || undefined };   // v1.9：职业 · v2.6：玩法模式 · v3.3：观战席位
+  net.rejoin(joinMsg);   // v3.2：记住 join —— 断线自动重连后自动重发，服务端按 IP 席位续接原命数
+  net.send(joinMsg);
 }
+
+/* ══════════════════════════ v2.6：故事模式入口 ══════════════════════════ */
+
+function refreshStorySelect(selIdx) {
+  const sel = $('story-select'); if (!sel || !G.story) return;
+  const un = Math.max(1, G.story.unlocked());            // 至少解锁第一章
+  let html = '';
+  for (let i = 0; i < STORY_TITLES.length; i++) html += `<option value="${i}" ${i >= un ? 'disabled' : ''}>${STORY_TITLES[i]}${i >= un ? '（未解锁）' : ''}</option>`;
+  sel.innerHTML = html;
+  sel.value = String(Math.min(Math.max(0, selIdx), un - 1));
+  const btn = $('btn-story');
+  if (btn) btn.textContent = G.story.unlocked() >= STORY_TITLES.length ? '📖 故事模式 · 重温剧情战役（已通关）' : '📖 故事模式 · 开启剧情战役';
+}
+const STORY_TITLES = ['第一章 · 失踪的线人', '第二章 · 1314 的房卡', '第三章 · 黑箱研究所', '第四章 · 地铁惊魂', '第五章 · 远古遗迹', '终章 · 黑箱核心'];
+
+async function enterStory(chapterIdx) {
+  if (G.active) return;
+  const name = (($('name-input').value || '').trim() || '夜枭').slice(0, 12);
+  G.sfx.resume(); G.sfx.startAmbient();
+  $('menu').classList.add('hidden'); $('menu-error').textContent = ''; $('hud').classList.remove('hidden');
+  G.active = true; G.solo = true; G.storyMode = true; G.phase = 'live'; G.myId = '';
+  G.mode = 'story'; G.team = 'T';
+  G.items.enabled = true; G.items.closeAll();
+  G.hud.myId = 'me'; G.hud.myTeam = 'T'; G.hud.roomId = ''; G.hud.visibleEnemies = new Set();
+  G.tomb.setActive(false); G.trench.setActive(false);
+  G.build.trench = null; G.build.setMode('classic');
+  G.remote.setSolo(true); G.remote.setLocalTeam('T'); G.remote.clear();
+  G.police.disable();
+  if (G.c4) G.c4.setSolo();   // v3.7：故事模式同样支持 C4
+  G.vehicles.setNet(null, ''); G.vehicles.netReset();
+  G.items.setNet(null, '');
+  G.npcs.init();
+  G.player.solo = true; G.player.team = 'T'; G.player.armor = 0; G.player.helmet = false; G.player.money = 600;
+  G.player.netSend = null;
+  G.destruct.netSend = null; G.build.netSend = null;
+  G.player.lives = 5;
+  G.hud.handleRound({ phase: 'live', timer: 0, round: 0, score: { T: 0, CT: 0 }, lastWin: null });
+  // 故事模式：回合栏改成剧情标签（放在 handleRound 之后，避免被它覆盖成「团战 · 战斗中」）
+  $('round-no').textContent = `故事模式 · ${STORY_TITLES[clampInt(chapterIdx, 0, STORY_TITLES.length - 1)]}`;
+  $('round-phase').textContent = '剧情战役'; $('timer').textContent = '📖';
+  G.story.start(chapterIdx);
+  showPause('故事模式 · 点击屏幕锁定鼠标', `《黑箱档案》${STORY_TITLES[G.story.ch]} · 跟随右侧任务目标与金色光柱 · 按 F 交互 / 推进对话 · 阵亡后在本章起点重新部署`);
+}
+function clampInt(v, a, b) { v = parseInt(v, 10) || 0; return v < a ? a : v > b ? b : v; }
 
 /* ══════════════════════════ 联机事件 ══════════════════════════ */
 
 function wireNet(net) {
+  if (G.c4) G.c4.bindNet(net);   // v3.7：C4 网络消息（c4）
   net.on('welcome', (m) => {
+    // v3.3：观战席位 welcome（spec:true）—— 只接收房间现状 + 播放画面，不接管玩家、不进战绩、不开警力 / P2P
+    if (m.spec) {
+      G.spec = true; G.solo = false;
+      G.myId = m.id; G.myName = m.name; G.team = 'SPEC'; G.phase = (m.round && m.round.phase) || 'waiting';
+      G.hud.roomId = m.room; G.hud.myId = m.id; G.hud.myTeam = 'SPEC';
+      if (G.p2p) { try { G.p2p.closeAll(); G.p2p.setEnabled(false); } catch (e) {} G.p2p = null; }
+      G.player.solo = false; G.player.team = 'SPEC'; G.player.netSend = null;
+      G.player.setRole(m.role || DEFAULT_ROLE); G.player.resetLoadout();
+      G.remote.setSolo(false); G.remote.setLocalTeam('SPEC'); G.remote.clear();
+      G.vehicles.setNet((msg) => { if (G.net && G.net.connected) G.net.send(msg); }, m.id);
+      G.vehicles.applyWelcome(m.vehicles || []);
+      G.destruct.netSend = null; G.build.netSend = null;
+      G.build.applyWelcome(m.builds || []);
+      G.destruct.applyWelcome(m);
+      G.items.setNet((msg) => { if (G.net && G.net.connected) G.net.send(msg); }, m.room, m.lootRound || 0);
+      G.items.applyLootWelcome(m.loot || {});
+      for (const dm of (m.doors || [])) { const dd = (G.map.lockedDoors || []).find(x => x.id === dm); if (dd) { openLockedDoor(dd); dd.k = 1; dd.panel.position.x = dd.x + dd.slide; } }
+      for (const bm of (m.boxes || [])) G.items.addNetBox(bm);
+      G.npcs.init();
+      const mode = MP_MODES.includes(m.mode) ? m.mode : 'classic';
+      G.mode = mode; G.storyMode = false; G.build.team = 'SPEC';
+      G.tomb.setActive(false); G.trench.setActive(false);
+      G.build.trench = null; G.build.setMode('classic');
+      G.police.disable();
+      if (G.c4) { G.c4.solo = false; G.c4.applyWelcome(m.c4); }
+      for (const p of m.players) if (p.id !== m.id) G.remote.upsert(p.id, p);
+      G.hud.setRoster(m.players);
+      G.hud.handleRound(m.round);
+      G.spectator.start();
+      G.sfx.resume(); G.sfx.startAmbient();
+      const mInfo = MODE_INFO[mode] || MODE_INFO.classic;
+      G.hud.addChat(null, `👁 已以观战身份进入房间「${m.room}」（${mInfo.name} · 场上 ${m.players.length} 人 · 观战 ${(m.specs || []).length} 人）—— 自由飞行看全图，左键 / [ ] 切换跟随玩家，F 自由 ↔ 跟随`, 'sys');
+      showPause('👁 观战模式 · 已进入房间 ' + m.room, `当前玩法：${mInfo.icon} ${mInfo.name} · 不占队 / 不消耗命数 / 不进战绩表 · 自由视角 WASD 飞行 + 空格/CTRL 升降 + 鼠标看 · 左键 / [ ] 切换跟随目标 · F 切自由视角 · 点击屏幕锁定鼠标`);
+      return;
+    }
+    G.spec = false; document.body.classList.remove('spec-mode'); if (G.spectator) G.spectator.stop();
     G.myId = m.id; G.team = m.team; G.phase = (m.round && m.round.phase) || 'waiting';
+    G.hud.roomId = m.room; G.myName = m.name;
+    // v3.2：P2P 直连 —— 用房间当信令聊天室；向服务器宣告自己支持 P2P，按 roster 建立 mesh
+    if (G.p2p) {
+      G.p2p.setNet(net); G.p2p.setMyId(m.id);
+      const p2pOn = G.p2p.setEnabled(G.p2pWanted);
+      G.p2p.updateRoster(m.players || []);
+      if (p2pOn) net.send({ t: 'p2p', on: true });
+    }
+    // v3.2：续接席位提示（同 IP 重进 / 刷新 / 断线重连 → 按原命数、金钱、击杀继续）
+    if (m.resumed && m.seat) {
+      G.hud.addChat(null, `↻ 服务器按 IP 记住了你的席位：第 ${m.seat.round} 局 · 剩余 ${m.seat.lives} 条命 · $${m.seat.money} · 击杀 ${m.seat.kills} · 阵亡 ${m.seat.deaths} —— 按原来的命数继续`, 'sys');
+      G.hud.notify(`已续接原席位：剩余 ${m.seat.lives} 条命 · $${m.seat.money}`, 'kill');
+    }
     G.hud.myId = m.id; G.hud.myTeam = m.team; G.hud.roomId = m.room;
     G.player.team = m.team; G.player.armor = 0; G.player.helmet = false;
     G.player.setRole(m.role || selectedRole());   // v1.9：服务器确认的职业
+    // v3.5：恢复服务器记住的徽章（重进 / 续接按原佩戴继续）
+    G.player.charms = Array.isArray(m.charms) ? m.charms.filter((id) => CHARM_MAP[id]).slice(0, MAX_CHARMS) : [];
+    G.player.recomputeCharms();
     G.player.resetLoadout();
     G.remote.setSolo(false); G.remote.setLocalTeam(m.team); G.remote.clear();
     G.vehicles.setNet((msg) => { if (G.net && G.net.connected) G.net.send(msg); }, m.id);   // v1.8：载具位置联机同步
@@ -475,20 +687,49 @@ function wireNet(net) {
     for (const dm of (m.doors || [])) { const dd = (G.map.lockedDoors || []).find(x => x.id === dm); if (dd) { openLockedDoor(dd); dd.k = 1; dd.panel.position.x = dd.x + dd.slide; } }
     for (const bm of (m.boxes || [])) G.items.addNetBox(bm);
     G.npcs.init();              // v1.7：每台客户端本地生成同样的 NPC（点位固定，行人路线随机）
-    // v1.6：联机模式同样启用警力（各客户端本地模拟警车 / 巡警；通缉等级经服务器广播；警察伤害走 police_hit 服务器结算）
-    G.police.setNetMode(m.id);
-    G.police.enable();
-    G._policeHintShown = false;
+    // v2.6：玩法模式（房间模式由第一个进房的人决定）—— 寻墓 / 阵地战：不启用警力，按模式装配系统
+    const mode = MP_MODES.includes(m.mode) ? m.mode : 'classic';
+    G.mode = mode; G.storyMode = false;
+    G.build.team = m.team;
+    G.player.netSend = (msg) => { if (G.net && G.net.connected) G.net.send(msg); };
+    if (mode === 'tomb') {
+      G.build.setMode('classic');
+      G.trench.setActive(false);
+      G.tomb.myId = m.id; G.tomb.netSend = G.player.netSend;
+      G.tomb.setActive(true); G.tomb.applyWelcome(m.tomb);
+    } else if (mode === 'trench') {
+      G.tomb.setActive(false);
+      G.trench.myTeam = m.team; G.trench.netSend = G.player.netSend;
+      G.trench.setActive(true, m.team); G.trench.applyWelcome(m.trench);
+      G.build.trench = G.trench; G.build.team = m.team; G.build.setMode('trench', m.team);
+      for (const mid of ['sandbag', 'wood_plank', 'concrete_block', 'steel_plate']) G.items.inv.add(mid, 4);   // 阵地战初始建材（每种 4 件 = 可搭 2 个同型掩体）
+    } else {
+      G.tomb.setActive(false); G.trench.setActive(false);
+      G.build.trench = null; G.build.setMode('classic');
+    }
+    if (mode === 'classic') {
+      // v1.6：联机模式同样启用警力（各客户端本地模拟警车 / 巡警；通缉等级经服务器广播；警察伤害走 police_hit 服务器结算）
+      G.police.setNetMode(m.id);
+      G.police.enable();
+      G._policeHintShown = false;
+    } else {
+      G.police.disable(); G._policeHintShown = true;
+      G.hud.notify(`${MODE_INFO[mode].icon} 本房间玩法：${MODE_INFO[mode].name}`, 'info');
+      if (mode === 'tomb') G.hud.setHint('寻墓模式：下到地下 B4「远古遗迹」，按 F 拾取圣物并送回中央祭坛 —— 先交 5 件（或打光对方命数）获胜 · 按 F 下楼梯 / 进地下口', 9);
+      if (mode === 'trench') G.hud.setHint('阵地战：在己方阵地光圈内按 V 修筑 16 种蓝图 —— 4 种掩体 + 铁丝网 / HESCO / 钢铁路障 / 龙牙 / 碉堡 / 哨卡 / 哨塔 / 雷达站 / 弹药补给箱 / 急救站 + 野战商店 / 前线复活点 · 全部可被摧毁 · 拆掉敌方指挥所获胜', 9);
+    }
     for (const p of m.players) if (p.id !== m.id) G.police.setRemoteWanted(p.id, p.wanted || 0);
     for (const p of m.players) if (p.id !== m.id) G.remote.upsert(p.id, p);
     G.hud.setRoster(m.players);
     G.hud.handleRound(m.round);
+    if (G.c4) G.c4.applyWelcome(m.c4);   // v3.7：恢复房间当前 C4 状态
     G.player.setFrozen(G.phase === 'freeze' || G.phase === 'waiting');
     G.sfx.resume(); G.sfx.startAmbient();
     showPause('已加入房间：' + m.room, `你的阵营：${m.team === 'T' ? '恐怖分子 · T' : '反恐精英 · CT'} · 职业：${G.player.roleDef().icon} ${G.player.roleDef().name}（X 技能：${G.player.roleDef().skill.name}）· 点击屏幕锁定鼠标开始`);
   });
   net.on('roster', (m) => {
     G.hud.setRoster(m.players);
+    if (G.p2p) G.p2p.updateRoster(m.players);   // v3.2：玩家进出 → 建立 / 关闭 P2P 直连
     const ids = new Set(m.players.map(p => p.id));
     for (const p of m.players) if (p.id !== G.myId) G.remote.upsert(p.id, p);
     for (const id of [...G.remote.players.keys()]) {
@@ -506,6 +747,24 @@ function wireNet(net) {
   // v2.0：可破坏场景 / 搭建掩体同步
   net.on('destr', (m) => { G.destruct.onNet(m); });
   net.on('build', (m) => { G.build.onNet(m); G.hud.notify(`${m.name || '玩家'} 搭建了掩体`, ''); });
+  // v2.6：寻墓模式圣物 / 阵地战建筑 广播
+  net.on('relic', (m) => { if (G.tomb) G.tomb.onNet(m); });
+  net.on('tb', (m) => { if (G.trench) G.trench.onNet(m); });
+  net.on('fx', (m) => { G.remote.onFx(m); });   // v3.1：功能道具状态同步（光学迷彩等）
+  net.on('rtc', (m) => { if (G.p2p) G.p2p.handleSignal(m); });   // v3.2：房间信令（offer / answer / ICE）
+  // v3.2：服务器改房间 —— 收到 roomchange 后清掉旧房间的房间级状态，随后新房间的 welcome 会重建一切
+  net.on('roomchange', (m) => {
+    G.hud.notify(`服务器把你移到了房间「${m.room}」（${m.by || '服务器'}）`, 'warn');
+    G.hud.addChat(null, `➜ 正在切换到房间「${m.room}」（${m.by || '服务器'}）…`, 'sys');
+    LS.set('room', m.room); const ri = $('room-input'); if (ri) ri.value = m.room;
+    try { G.remote.clear(); } catch (e) {}
+    try { G.vehicles.netReset(); } catch (e) {}
+    try { G.items.onNetBox({ act: 'clear' }); } catch (e) {}
+    try { G.trench.setActive(false); G.tomb.setActive(false); } catch (e) {}
+    G.phase = 'waiting';
+    if (G.p2p) G.p2p.closeAll();
+    try { net.rejoin({ t: 'join', name: G.myName || (($('name-input') || {}).value || '玩家'), room: m.room, team: 'auto', role: G.player.role, mode: G.mode, spec: G.spec || undefined }); } catch (e) {}
+  });
   net.on('snap', (m) => G.remote.applySnapshot(m.p, performance.now()));
   // v1.8：载具位置联机同步
   net.on('veh', (m) => G.vehicles.onNetVeh(m));
@@ -520,6 +779,7 @@ function wireNet(net) {
     if (m.lives !== undefined) { G.player.lives = m.lives; G.hud.setRespawn(null); }
     G.police.resetWanted();              // v1.6：新回合 / 重新部署 → 通缉清零
     if (m.respawn) G.hud.notify('已在出生点重生', 'kill');
+    if (m.resumed) G.hud.notify(`已回到战场（续接席位 · 剩余 ${m.lives} 条命 · 护甲 ${m.armor || 0}）`, 'kill');
     if (m.phase === 'freeze') G.hud.setHint('按 B 打开购买菜单 · 1/2/3/4 切换武器 · 右键开镜', 4.5);
   });
   // v2.3：阵亡通知（30 秒重生倒计时 + 剩余命数）
@@ -586,10 +846,30 @@ function wireNet(net) {
     } else if (kind === 'smoke') {
       G.effects.smokeCloud([x, 0, z], 4.8, 16);
       G.sfx.spatial('smoke', x, y, z, { vol: 0.9, maxDist: 55 });
-    } else if (kind === 'molotov') {
+    } else if (kind === 'molotov' || kind === 'incendiary') {
       G.sfx.spatial('glass', x, y, z, { vol: 0.9, maxDist: 45 });
-      G.effects.fireArea([x, 0, z], 3.4, 7);
+      G.effects.fireArea([x, 0, z], kind === 'incendiary' ? 3.8 : 3.4, kind === 'incendiary' ? 8 : 7);
       G.sfx.spatial('fire', x, y, z, { vol: 0.9, maxDist: 45 });
+    } else if (kind === 'frag') {
+      // v3.7：破片手雷 —— 大范围高伤爆炸
+      G.effects.explosion([x, y, z], 10.5);
+      G.sfx.spatial('explosion', x, y, z, { vol: 1.1, maxDist: 120 });
+      if (dist < 32) G.effects.shake = Math.max(G.effects.shake, 0.85 * (1 - dist / 32));
+      G.physics && G.physics.applyExplosion(x, y, z, 12.5, 8.2);
+      if (G.destruct) G.destruct.damageArea(x, y, z, 11.5, 680);
+      G.player.applyBlast(x, y, z, 20.5, 8.2);
+      try { G.physics.spawnDebris(x, y + 0.2, z, 14, 0x5a5f66, 6.5, 'metal'); } catch (e) {}
+    } else if (kind === 'stun') {
+      // v3.7：震撼弹 —— 范围减速 50% + 耳鸣
+      G.effects.flashBurst([x, y, z]);
+      G.sfx.spatial('flash', x, y, z, { vol: 1.0, maxDist: 70, rate: 0.6 });
+      G.player.applyFlash(x, y, z, 9, 3.4);
+      G.player.applyStun(x, y, z, 9, 2.8);
+      if (dist < 22) { G.effects.shake = Math.max(G.effects.shake, 0.5 * (1 - dist / 22)); }
+    } else if (kind === 'decoy') {
+      // v3.7：诱饵手雷 —— 模拟枪声把警察 / 对手吸引过去
+      G.sfx.spatial('pistol', x, y, z, { vol: 1.0, maxDist: 95 });
+      try { if (G.police && dist < 60) G.police.reportCrime('decoy', { x, z }); } catch (e) {}
     }
   });
   net.on('chat', (m) => G.hud.addChat(m.name, m.text, m.from === G.myId ? 'mine' : ''));
@@ -597,25 +877,115 @@ function wireNet(net) {
   net.on('round', (m) => {
     if (m.phase === 'waiting' && G.phase !== 'waiting') G.hud.setHint('等待其他玩家加入（需 T / CT 双方都有玩家）…', 4);
     G.phase = m.phase;
+    if (m.mode && MP_MODES.includes(m.mode)) G.mode = m.mode;
     G.hud.handleRound(m);
+    if (G.c4) { if (m.phase === 'waiting' || m.phase === 'freeze') G.c4.onRound(null); else G.c4.onRound(m.c4); }
     G.player.setFrozen(m.phase === 'freeze' || m.phase === 'waiting');
-    G.police.setRoundLive(m.phase === 'live');          // v1.6：联机警力只在回合进行中（live）追捕 / 开火 / 被通缉
+    G.police.setRoundLive(m.phase === 'live' && G.mode === 'classic');   // v1.6：联机警力只在经典团战的回合进行中追捕 / 开火 / 被通缉
     if (m.phase === 'freeze') G.police.resetWanted();
     if (m.phase === 'live' && !G.player.alive && m.resp && m.resp[G.myId] !== undefined) {
       G._deadRespawnIn = m.resp[G.myId];
       G.hud.setRespawn(m.resp[G.myId], G._deadLives !== undefined ? G._deadLives : G.player.lives);
     }
-    if (m.phase === 'live' && !G._policeHintShown) {
+    if (m.phase === 'live' && !G._policeHintShown && G.mode === 'classic') {
       G._policeHintShown = true;
       G.hud.setHint('警力已上线：当街开火 / 撞人 / 击杀会累积通缉（★）—— 警车与巡警会追捕，队友也能看到通缉 · 甩掉视线 9 秒通缉才下降 · 被击倒则通缉清零', 6);
     }
   });
   net.on('roundReward', (m) => G.hud.roundReward(m.win, m.reward, m.streak));
-  net.on('close', () => { if (G.active && !G.solo) G.hud.setHint('与服务器的连接已断开，正在重连…', 8); });
+  net.on('close', () => {
+    if (G.active && !G.solo) G.hud.setHint('与服务器的连接已断开，正在自动重连（重连后按 IP 席位续接命数）…', 8);
+    // v3.2：P2P 直连不跟着断 —— WebSocket 重连期间对等端仍能互相收到位置；重连后如果席位复用同一个玩家 id，P2P 连接原样续用
+  });
   // v2.4：服务器拒绝入场（同一个 IP 在本局已经进过一次）→ 断开、回主菜单，把原因显示在菜单里
   net.on('err', (m) => {
     try { net.close(); } catch (e) {}
     backToMenu(m.msg || '无法加入房间');
+  });
+}
+
+/* ══════════════════════════ v3.3：局域网联机平台面板 ══════════════════════════ */
+const LAN_MODE_INFO = { classic: ['⚔', '经典团战'], tomb: ['⚰', '寻墓模式'], trench: ['🛡', '阵地战'] };
+let _lanTimer = null, _lanBusy = false, _lanData = null;
+function escHtml(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function lanHostOf(n) { return (n.ip || (n.ips && n.ips[0]) || '127.0.0.1') + ':' + n.port; }
+function lanRoomRow(r, btnAttr) {
+  const mi = LAN_MODE_INFO[r.mode] || LAN_MODE_INFO.classic; const live = r.phase === 'live';
+  const stTxt = live ? '战斗中' : r.phase === 'end' ? '结算中' : '等待中';
+  return `<div class="lan-room"><span class="lr-name">${escHtml(r.id)}</span><span class="lr-mode ${live ? 'live' : ''}">${mi[0]} ${mi[1]} · ${stTxt}</span><span class="lr-meta">${r.players} 人${r.specs ? ' · 👁' + r.specs : ''}${r.round ? ' · 第 ' + r.round + ' 局' : ''}</span>${btnAttr}</div>`;
+}
+async function refreshLanPanel() {
+  if (_lanBusy) return;
+  _lanBusy = true;
+  try {
+    const j = await (await fetch('/api/lan', { cache: 'no-store' })).json();
+    _lanData = j; renderLanPanel(j);
+  } catch (e) {
+    const el = $('lan-self'); if (el) el.innerHTML = `<span class="ls-warn">本机节点接口不可用（当前页面不是由 CS3D 客户端启动的？）</span>`;
+  } finally { _lanBusy = false; }
+}
+function renderLanPanel(j) {
+  const self = j.self || {}, nodes = j.nodes || [];
+  const addr = `${(self.ips && self.ips[0]) || location.hostname || '127.0.0.1'}:${self.port || location.port || 8090}`;
+  const codeEl = $('lan-code'); if (codeEl) codeEl.textContent = addr;
+  const selfEl = $('lan-self');
+  if (selfEl) {
+    const disc = self.discovery ? `<b>● 正在广播</b>（UDP ${self.udpPort || 45654} · 每 2 秒一次）` : `<span class="ls-warn">○ 未广播</span>（局域网发现套接字未启动，可用手动 IP:端口 连接）`;
+    selfEl.innerHTML = `🖥 本机节点：<b>${escHtml(self.name || 'CS3D 电脑')}</b> · <span class="ls-id">节点 ID ${escHtml(self.nodeId || '-')}</span> · ${disc} · 版本 v${escHtml(j.version || '3.3')}<br>联机地址：<span class="ls-id">http://${escHtml(addr)}/</span> · 同一 Wi-Fi 下的其他电脑打开 CS3D 后会在右侧自动看到这台电脑和它的房间；也可以把上面的房间码 / 地址发给对方手动连接`;
+  }
+  const lr = $('lan-local-rooms');
+  if (lr) {
+    const rooms = self.rooms || [];
+    lr.innerHTML = rooms.length ? rooms.map((r) => lanRoomRow(r, `<button type="button" class="btn tiny primary" data-lan-local="${escHtml(r.id)}">加入本机</button>`)).join('')
+      : `<div class="lan-empty">本机还没有房间 —— 输入房间名点下面「＋ 在本机开房并进入」当主机；或者直接让同一 Wi-Fi 的伙伴加入你这台电脑（他们加入时会在你这台电脑上自动建房）</div>`;
+  }
+  const nd = $('lan-nodes');
+  if (nd) {
+    if (!nodes.length) nd.innerHTML = `<div class="lan-empty">还没有发现其他电脑 —— 确认其他电脑也运行了同一个 CS3D 客户端（Windows 双击 start.bat），并在同一个 Wi-Fi / 网段下；或者把本机房间码发给对方，在下面「手动连接」里直连。</div>`;
+    else nd.innerHTML = nodes.map((n) => {
+      const host = lanHostOf(n); const ping = n.ping || 0;
+      const pc = ping < 12 ? 'good' : ping < 45 ? 'mid' : 'bad';
+      const rooms = (n.rooms || []).map((r) => lanRoomRow(r, `<button type="button" class="btn tiny primary" data-lan-join="${escHtml(host)}|${escHtml(r.id)}">加入</button>`)).join('')
+        || '<div class="ln-none">这台电脑在线，当前没有房间 —— 点右上角「直接连这台主机」在它上面开一个</div>';
+      return `<div class="lan-node">
+        <div class="ln-head"><span class="ln-name">🖥 ${escHtml(n.name || 'CS3D 电脑')}</span><span class="ln-addr">${escHtml(host)}</span><span class="ln-ping ${pc}">${n.ping ? n.ping + ' ms' : '探测中…'}</span>${n.ver ? `<span class="ln-addr">v${escHtml(n.ver)}</span>` : ''}<button type="button" class="btn tiny" data-lan-join="${escHtml(host)}|main" style="margin-left:auto">直接连这台主机</button></div>
+        <div class="ln-rooms">${rooms}</div></div>`;
+    }).join('');
+  }
+  const tip = $('lan-scan-tip'); if (tip) tip.textContent = `已发现 ${nodes.length} 台 · ${new Date().toLocaleTimeString('zh-CN', { hour12: false })}`;
+}
+function bindLanPanel() {
+  const panel = $('lan-panel'); if (!panel) return;
+  panel.addEventListener('click', (e) => {
+    const t = e.target.closest('button'); if (!t) return;
+    if (t.id === 'btn-lan-refresh') { refreshLanPanel(); return; }
+    if (t.id === 'btn-lan-copy') {
+      const txt = ($('lan-code') && $('lan-code').textContent) || location.host;
+      try { navigator.clipboard.writeText(txt); } catch (err) {}
+      t.textContent = '已复制'; setTimeout(() => { t.textContent = '复制'; }, 1200);
+      return;
+    }
+    if (t.dataset.lanLocal) { const ri = $('room-input'); if (ri) ri.value = t.dataset.lanLocal; const sc = $('spec-check'); if (sc) sc.checked = false; enterGame(false); return; }
+    if (t.dataset.lanJoin) {
+      const [host, room] = t.dataset.lanJoin.split('|');
+      const wantSpec = ($('spec-check') && $('spec-check').checked) ? '&spec=1' : '';
+      location.href = `http://${host}/?room=${encodeURIComponent(room || 'main')}&autojoin=1${wantSpec}`;   // v3.3：直连对方主机（对方电脑就是主机）
+    }
+  });
+  const hostBtn = $('btn-lan-host');
+  if (hostBtn) hostBtn.addEventListener('click', () => {
+    const nm = (($('lan-new-room').value || '').trim() || 'lan1').slice(0, 16);
+    const ri = $('room-input'); if (ri) ri.value = nm; const sc = $('spec-check'); if (sc) sc.checked = false;
+    enterGame(false);
+  });
+  const manBtn = $('btn-lan-manual');
+  if (manBtn) manBtn.addEventListener('click', () => {
+    let a = (($('lan-manual-addr').value || '').trim());
+    if (!a) { G.hud.notify('请输入对方的 IP:端口（例：192.168.1.23:8090）', 'warn'); return; }
+    a = a.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+    if (!/:\d+$/.test(a)) a += ':8090';
+    const wantSpec = ($('spec-check') && $('spec-check').checked) ? '&spec=1' : '';
+    location.href = `http://${a}/?autojoin=1${wantSpec}`;
   });
 }
 
@@ -624,15 +994,60 @@ function wireNet(net) {
 let stateSent = 0;
 
 function sendState() {
-  if (!G.net || !G.net.connected) return;
+  if (G.spec) return;   // v3.3：观战者不上报战斗状态
   const p = G.player;
   const f = (p.crouch ? 1 : 0) | (p.keys.has('ShiftLeft') ? 2 : 0) | (p.onGround ? 4 : 0) | (p.speedH > 1.2 ? 8 : 0) | (p.inVehicle ? 16 : 0);   // v1.8：bit4=在车内（其他人隐藏你的步行模型，车由载具同步驱动）
-  G.net.send({
-    t: 'state',
-    x: +p.pos.x.toFixed(2), y: +p.pos.y.toFixed(2), z: +p.pos.z.toFixed(2),
-    yaw: +p.yaw.toFixed(2), pitch: +p.pitch.toFixed(2), f,
-    w: Math.max(0, WEAPON_IDS.indexOf(p.wstate.id)),
-  });
+  const w = Math.max(0, WEAPON_IDS.indexOf(p.wstate.id));
+  const x = +p.pos.x.toFixed(2), y = +p.pos.y.toFixed(2), z = +p.pos.z.toFixed(2), yaw = +p.yaw.toFixed(2), pitch = +p.pitch.toFixed(2);
+  if (G.net && G.net.connected) G.net.send({ t: 'state', x, y, z, yaw, pitch, f, w });   // 服务器：命中校验 / 快照兜底 / 新玩家欢迎
+  // v3.2：P2P 直连 —— 同一份状态走 WebRTC 不可靠无序通道直接发给每个对等端（延迟更低）
+  if (G.p2p && G.p2p.enabled) G.p2p.sendState({ x, y, z, yaw, pitch, f, w, hp: Math.round(p.hp), armor: Math.round(p.armor || 0), helmet: p.helmet ? 1 : 0, alive: p.alive ? 1 : 0, team: G.team });
+}
+
+/* v3.2：网络状态 HUD（#net-chip 常驻小徽标 + F9 详细面板） */
+function updateNetHud(now) {
+  const chip = $('net-chip'), panel = $('net-panel');
+  if (!chip) return;
+  const net = G.net;
+  if (G.solo || !net || !G.active) {
+    chip.classList.add('hidden'); if (panel) panel.classList.add('hidden');
+    return;
+  }
+  const ps = G.p2p ? G.p2p.statsSummary() : null;
+  chip.classList.remove('hidden');
+  const open = ps && ps.enabled ? ps.open : 0, total = ps && ps.enabled ? Math.max(ps.total, 0) : 0;
+  const mode = ps && ps.enabled ? (open > 0 ? 'P2P' : 'P2P…') : '中继';
+  const dot = !net.connected ? 'bad' : (open > 0 ? 'ok' : 'mid');
+  const chipHtml = `<b class="nc-dot ${dot}"></b><span class="nc-mode">${mode}</span>${ps && ps.enabled ? `<span class="nc-peers">${open}/${total}</span>` : ''}<span class="nc-rtt">${net.rtt}ms</span>`;
+  if (chip._h !== chipHtml) { chip.innerHTML = chipHtml; chip._h = chipHtml; }
+  if (!panel) return;
+  if (!G.netPanelOpen) { panel.classList.add('hidden'); return; }
+  panel.classList.remove('hidden');
+  const st = net.st;
+  let peerRows = '';
+  if (ps) {
+    for (const pr of ps.peers) {
+      const r = G.remote && G.remote.players.get(pr.id);
+      const stTxt = pr.state === 'open' ? '<i class="np-ok">直连</i>' : pr.state === 'connecting' ? '<i class="np-mid">连接中…</i>' : '<i class="np-bad">' + pr.state + '</i>';
+      peerRows += `<tr><td>${(r && r.info.name) || pr.name || pr.id.slice(0, 6)}</td><td>${stTxt}</td><td>${pr.rtt || '—'}${pr.rtt ? ' ms' : ''}</td><td>${pr.sent}/${pr.recv}</td><td>${r && G.remote.isP2P(pr.id, now) ? '状态直连' : '等待数据'}</td></tr>`;
+    }
+  }
+  if (!peerRows) peerRows = '<tr><td colspan="5" style="opacity:.6">没有对等端（单人或对方未开启 P2P）</td></tr>';
+  const protoTxt = net.connected ? '已连接' : '重连中…';
+  panel.innerHTML = `
+    <div class="np-head">📡 网络状态 <span>F9 关闭</span></div>
+    <div class="np-grid">
+      <div><b>链路</b><span>${protoTxt} · ${ps && ps.enabled ? 'P2P 直连' : '服务器中继'}</span></div>
+      <div><b>房间</b><span>${(G.hud.roomId || '-')}${G.mode && !G.solo ? ' · ' + G.mode : ''}</span></div>
+      <div><b>延迟 RTT</b><span>${net.rtt} ms（上次 ${net.rttLast}）</span></div>
+      <div><b>抖动</b><span>${net.jitter} ms</span></div>
+      <div><b>丢包</b><span>${(net.loss * 100).toFixed(1)}%（${st.lost} / ${st.pongRecv + st.lost}）</span></div>
+      <div><b>速率</b><span>↓ ${st.inRate} msg/s · ${st.kbpsIn} KB/s ｜ ↑ ${st.outRate} msg/s · ${st.kbpsOut} KB/s</span></div>
+      <div><b>累计</b><span>↓ ${st.rx} 条 / ${(st.rxBytes / 1024).toFixed(1)} KB ｜ ↑ ${st.tx} 条 / ${(st.txBytes / 1024).toFixed(1)} KB</span></div>
+      <div><b>重连</b><span>${st.reconnects} 次（断线自动重连 + 自动续接席位）</span></div>
+      <div><b>P2P 通道</b><span>不可靠无序 20Hz 状态直发 · 就绪 ${ps ? ps.open + '/' + ps.total : '0/0'} · 发 ${ps ? ps.stats.sent : 0} · 收 ${ps ? ps.stats.recv : 0} · ${ps ? ps.stats.txBytes + ps.stats.rxBytes : 0} B</span></div>
+    </div>
+    <table class="np-tbl"><thead><tr><th>对等端</th><th>直连</th><th>RTT</th><th>发/收</th><th>状态来源</th></tr></thead><tbody>${peerRows}</tbody></table>`;
 }
 
 function frame(now) {
@@ -642,8 +1057,11 @@ function frame(now) {
   const t = now / 1000;
 
   if (G.active) {
-    G.player.update(dt, t);
-    if (G.solo) {
+    if (!G.spec) G.player.update(dt, t);   // v3.3：观战时不跑玩家逻辑（镜头交给 spectator.update），避免玩家倒地镜头每帧重置相机
+    if (G.story && G.story.active) {
+      // v2.6：故事模式 —— 章节逻辑 / 对话 / 目标 / 敌人 AI / 阵亡后在章节起点重新部署
+      G.story.update(dt);
+    } else if (G.solo) {
       // 单机训练场：阵亡 2.2 秒后自动在南侧出生点重新部署（不清空背包 / 金钱）
       if (!G.player.alive) { G.soloDeadT = (G.soloDeadT || 0) + dt; if (G.soloDeadT > 2.2) { G.soloDeadT = 0; G.player.spawnAt(0, 0, 23.5, 0, false, true); } }
       else G.soloDeadT = 0;
@@ -657,19 +1075,37 @@ function frame(now) {
     if (G.npcs) G.npcs.update(dt, t, G.player.pos);   // v1.7：NPC（职员坐姿打字 / 行人绕街区步行 / 被击杀后布娃娃 + 重生）；v2.5 传入玩家坐标做距离 LOD
     G.physics.update(dt);          // Rapier 固定步长 1/60 求解：动态道具 / 投掷物 / 弹壳 / 碎屑 / 布娃娃 / 载具
     G.items.update(dt, t);         // 搜刮容器标记旋转 + 最近容器检测 + 单人容器刷新
+    if (G.services) G.services.update(dt);   // v2.8：功能区最近柜台检测
+    G.interiorLights.update(dt, t);           // v2.9：室内灯光池随玩家进入的楼栋切换
+    if (G.map.subway) G.map.subway.update(dt);   // v2.9：地铁列车运行（1 号线 / 2 号线 往返停靠）
     if (G.map.lockedDoors) for (const d of G.map.lockedDoors) {          // v2.3：门禁门滑开动画
       if (d.open && d.k < 1) { d.k = Math.min(1, d.k + dt * 1.7); const e = d.k * d.k * (3 - 2 * d.k); d.panel.position.x = d.x + d.slide * e; }
     }
     if (G.destruct) G.destruct.update(dt);
     if (G.build) G.build.update(dt);   // v2.0：建造模式预览 / 施工进度
-    updatePrompt();
+    if (G.tomb) G.tomb.update(dt);     // v2.6：寻墓模式圣物动画 / 拾取交付进度
+    if (G.trench) G.trench.update(dt); // v2.6：阵地战建筑动画 / 受击上送 / HP 面板
+    if (G.c4) G.c4.update(dt, t);       // v3.7：C4 倒计时 / 蜂鸣 / 拆弹进度 / 爆炸
+    if (!G.spec) updatePrompt();
     G.effects.update(dt, t);
     G.hud.update(dt, t);
-    G.sfx.setListener(G.player.pos.x, G.player.pos.y + G.player.eyeH, G.player.pos.z, G.player.yaw);
-    G.engine.setShadowFocus(G.player.pos.x, G.player.pos.z);   // v2.1：阴影相机跟随玩家（720m 大地图处处有影子）
+    if (G.p2p) G.p2p.tick(now);   // v3.2：P2P 保活 / 对等端 RTT / 失败重试
+    if (now - G.netHudT > 250) { G.netHudT = now; updateNetHud(now); }   // v3.2：网络 HUD 4Hz 刷新
+    if (G.spec && G.spectator) {
+      // v3.3：观战相机（覆盖 player.update 写入的玩家镜头）
+      G.spectator.update(dt, t);
+      const cp = G.engine.camera.position;
+      G.sfx.setListener(cp.x, cp.y, cp.z, G.spectator.mode === 'free' ? G.spectator.yaw : G.player.yaw);
+      G.engine.setShadowFocus(cp.x, cp.z);
+    } else {
+      G.sfx.setListener(G.player.pos.x, G.player.pos.y + G.player.eyeH, G.player.pos.z, G.player.yaw);
+      G.engine.setShadowFocus(G.player.pos.x, G.player.pos.z);   // v2.1：阴影相机跟随玩家（720m 大地图处处有影子）
+    }
   }
   G.engine.render();
 }
+// 调试/自动化测试钩子：手动推进一帧（无头浏览器里 rAF 可能不触发）
+G._tick = () => { try { frame(performance.now()); } catch (e) { console.error(e); } };
 
 boot().catch((e) => {
   console.error(e);

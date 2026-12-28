@@ -5,6 +5,7 @@
 //   B4 (-22m) 远古遗迹（主厅 + 墓室 + 祭坛 + 深渊裂缝 + 发光晶簇）
 // 全部几何用「按材质合批的盒子」渲染（~20 个 draw call），碰撞全部走 map.colliders 的 AABB（与 collideXZ / floorHeight / Rapier 完全兼容）
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const UG_Y = { B1: -4.0, B2: -10.0, B2T: -10.3, B3: -16.0, B4: -22.0 };
 export const UG_C = { B1: -0.55, B2: -4.6, B3: -10.9, B4: -16.6 };
@@ -492,31 +493,227 @@ export function buildUnderground(m) {
     const s3 = m._signPlane('2 号线 · 西 ← 西站 / 西终点站', '#ffb648', 5.2, 0.8, ''); s3.position.set(-15.2, B2 + 2.9, 0); s3.rotation.y = Math.PI / 2; g.add(s3);
     const s4 = m._signPlane('2 号线 · 东 → 东站 / 东终点站', '#ffb648', 5.2, 0.8, ''); s4.position.set(15.2, B2 + 2.9, 0); s4.rotation.y = -Math.PI / 2; g.add(s4);
   }
-  // —— 停靠列车（2 列：南站 & 东终点站；车体有碰撞，能挡子弹）——
-  const parkTrain = (axis, cx, cz, len) => {
-    const w = 1.38, y0 = B2T, h = 3.1;
-    const x0 = axis === 'z' ? cx - w : cx - len / 2, x1 = axis === 'z' ? cx + w : cx + len / 2, z0 = axis === 'z' ? cz - len / 2 : cz - w, z1 = axis === 'z' ? cz + len / 2 : cz + w;
-    solid('train', x0, y0 + 0.16, z0, x1, y0 + h, z1, true, 'metal');
-    solid('dark', x0 + 0.06, y0, z0 + 0.4, x1 - 0.06, y0 + 0.16, z1 - 0.4, false);
-    // 车窗 + 灯带 + 车头灯
-    if (axis === 'z') {
-      for (const wx of [x0 - 0.02, x1 + 0.01]) {
-        for (let z = z0 + 1.2; z < z1 - 1.2; z += 2.4) strip('eCyan', wx, y0 + 1.85, z, wx + 0.02, z + 1.5);
-        strip('eAmber', wx, y0 + 0.95, z0 + 0.3, wx + 0.02, z1 - 0.3);
+  /* ══════════════════════════════════════════════════════════════════════════
+   *  v2.9：地铁「运行列车」系统 —— 1 号线（南北 · 青）/ 2 号线（东西 · 橙）各 1 列在线路上往返运行：
+   *        北/西终点站 ⇄ 北/西站 ⇄ 中央站 ⇄ 南/东站 ⇄ 南/东终点站，进站减速、停靠 5 秒再发车（纯视觉，不设碰撞）
+   *        每列 3 节车厢程序化建模（车身 / 车窗灯 / 色带 / 车门 / 转向架 / 车顶空调 / 车头灯 / 尾灯），按材质合批 ≈ 8 mesh
+   * ══════════════════════════════════════════════════════════════════════════ */
+  const TR_LEN = 14.6, TR_CAR_LEN = 4.6, TR_CAR_GAP = 0.2, TR_W = 2.7;
+  const makeTrain = (hexLine) => {
+    const grp = new THREE.Group();
+    const mats = {
+      body: new THREE.MeshStandardMaterial({ color: 0xcdd6de, roughness: 0.34, metalness: 0.62 }),
+      roof: new THREE.MeshStandardMaterial({ color: 0x808b96, roughness: 0.5, metalness: 0.55 }),
+      under: new THREE.MeshStandardMaterial({ color: 0x22262c, roughness: 0.78, metalness: 0.42 }),
+      dark: new THREE.MeshStandardMaterial({ color: 0x15191f, roughness: 0.7, metalness: 0.3 }),
+      line: new THREE.MeshBasicMaterial({ color: new THREE.Color(hexLine) }),
+      win: new THREE.MeshBasicMaterial({ color: 0xe9f6ff }),
+      winDim: new THREE.MeshBasicMaterial({ color: 0x93bccf }),
+      red: new THREE.MeshBasicMaterial({ color: 0xff2e2e }),
+      lamp: new THREE.MeshBasicMaterial({ color: 0xfff6d6 }),
+    };
+    const parts = new Map();
+    const put = (k, w, h, d, x, y, z) => { const gg = new THREE.BoxGeometry(w, h, d); gg.translate(x, y, z); let a = parts.get(k); if (!a) parts.set(k, a = []); a.push(gg); };
+    const half = TR_CAR_LEN / 2, hw = TR_W / 2;
+    for (let c = -1; c <= 1; c++) {
+      const zc = c * (TR_CAR_LEN + TR_CAR_GAP);
+      put('body', TR_W, 2.52, TR_CAR_LEN, 0, 1.75, zc);                    // 车体（0.49 → 3.01）
+      put('under', TR_W - 0.14, 0.36, TR_CAR_LEN - 0.08, 0, 0.3, zc);      // 底裙
+      put('roof', TR_W - 0.3, 0.16, TR_CAR_LEN - 0.06, 0, 3.08, zc);       // 车顶
+      put('roof', 1.45, 0.16, 0.95, 0, 3.22, zc - 1.25);                   // 空调机组 1
+      put('roof', 1.45, 0.16, 0.95, 0, 3.22, zc + 1.25);                   // 空调机组 2
+      for (const sx of [-1, 1]) {
+        put('line', 0.025, 0.2, TR_CAR_LEN - 0.04, sx * (hw + 0.008), 1.28, zc);         // 腰线色带
+        put('win', 0.03, 0.64, 0.98, sx * (hw + 0.006), 2.02, zc - 1.55);                 // 车窗 ×2
+        put('win', 0.03, 0.64, 0.98, sx * (hw + 0.006), 2.02, zc + 1.55);
+        put('dark', 0.03, 1.92, 0.62, sx * (hw + 0.004), 1.44, zc - 0.42);                // 车门 ×2
+        put('dark', 0.03, 1.92, 0.62, sx * (hw + 0.004), 1.44, zc + 0.42);
+        put('winDim', 0.032, 0.55, 0.2, sx * (hw + 0.006), 2.02, zc - 0.42);              // 车门玻璃
+        put('winDim', 0.032, 0.55, 0.2, sx * (hw + 0.006), 2.02, zc + 0.42);
       }
-      strip('eWhite', x0 + 0.25, y0 + 1.2, z1, x1 - 0.25, z1 + 0.04); strip('eRed', x0 + 0.25, y0 + 1.2, z0 - 0.04, x1 - 0.25, z0);
-      strip('eWhite', x0 + 0.3, y0 + 0.55, z1 + 0.01, x0 + 0.75, z1 + 0.05); strip('eWhite', x1 - 0.75, y0 + 0.55, z1 + 0.01, x1 - 0.3, z1 + 0.05);
-    } else {
-      for (const wz of [z0 - 0.02, z1 + 0.01]) {
-        for (let x = x0 + 1.2; x < x1 - 1.2; x += 2.4) strip('eCyan', x, y0 + 1.85, wz, x + 1.5, wz + 0.02);
-        strip('eAmber', x0 + 0.3, y0 + 0.95, wz, x1 - 0.3, wz + 0.02);
-      }
-      strip('eWhite', x1, y0 + 1.2, z0 + 0.25, x1 + 0.04, z1 - 0.25); strip('eRed', x0 - 0.04, y0 + 1.2, z0 + 0.25, x0, z1 - 0.25);
-      strip('eWhite', x1 + 0.01, y0 + 0.55, z0 + 0.3, x1 + 0.05, z0 + 0.75); strip('eWhite', x1 + 0.01, y0 + 0.55, z1 - 0.75, x1 + 0.05, z1 - 0.3);
+      put('under', TR_W - 0.55, 0.3, 0.9, 0, 0.16, zc - 1.5);              // 转向架
+      put('under', TR_W - 0.55, 0.3, 0.9, 0, 0.16, zc + 1.5);
+      if (c < 1) put('dark', 1.95, 2.25, 0.24, 0, 1.72, zc + half + 0.1);  // 车厢连接风挡
+    }
+    // 车头（+z 端）
+    const zf = 1.5 * TR_CAR_LEN + TR_CAR_GAP + 0.02;
+    put('winDim', 1.95, 0.78, 0.05, 0, 2.2, zf);
+    put('line', 2.2, 0.16, 0.05, 0, 1.28, zf);
+    put('lamp', 0.3, 0.16, 0.05, -0.86, 0.92, zf + 0.01); put('lamp', 0.3, 0.16, 0.05, 0.86, 0.92, zf + 0.01);
+    put('dark', 2.5, 0.34, 0.2, 0, 0.34, zf);
+    put('lamp', 0.9, 0.2, 0.04, 0, 2.82, zf + 0.01);                       // 车头方向灯板
+    // 车尾（-z 端）尾灯
+    const zr = -zf;
+    put('winDim', 1.8, 0.66, 0.05, 0, 2.2, zr);
+    put('red', 0.3, 0.16, 0.05, -0.86, 0.92, zr - 0.01); put('red', 0.3, 0.16, 0.05, 0.86, 0.92, zr - 0.01);
+    put('dark', 2.5, 0.34, 0.2, 0, 0.34, zr);
+    for (const [k, geos] of parts) {
+      const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
+      const mesh = new THREE.Mesh(merged, mats[k]);
+      mesh.matrixAutoUpdate = false; mesh.frustumCulled = false;
+      grp.add(mesh);
+    }
+    grp.userData.mats = mats;
+    return grp;
+  };
+  const subway = { trains: [] };
+  const makeRun = (axis, hex, stops, startIdx, dir, dwell) => {
+    const grp = makeTrain(hex); g.add(grp);
+    grp.rotation.y = axis === 'x' ? Math.PI / 2 : 0;
+    const tr = { axis, grp, stops, i: startIdx, next: startIdx, dir, s: stops[startIdx], dwell, moving: false, v: 0 };
+    if (axis === 'x') grp.position.set(tr.s, B2T, 0); else grp.position.set(0, B2T, tr.s);
+    subway.trains.push(tr);
+  };
+  makeRun('z', '#3ee6ff', [-138, -60, 0, 60, 138], 1, 1, 1.5);    // 1 号线：北站 → 中央站 → 南站 …
+  makeRun('x', '#ffb648', [-138, -60, 0, 60, 138], 1, 1, 7.5);    // 2 号线：西站 → 中央站 → 东站 …（错开换乘时间）
+  const SW_VMAX = 13.0, SW_ACC = 4.6, SW_DWELL = 5.0;
+  subway.update = (dt) => {
+    for (const tr of subway.trains) {
+      if (tr.dwell > 0) { tr.dwell -= dt; if (tr.dwell > 0) continue; }
+      if (!tr.moving) { let ni = tr.i + tr.dir; if (ni < 0 || ni >= tr.stops.length) { tr.dir = -tr.dir; ni = tr.i + tr.dir; } tr.next = ni; tr.moving = true; }
+      const target = tr.stops[tr.next], dist = target - tr.s, sg = Math.sign(dist) || 1, ad = Math.abs(dist);
+      const v = Math.min(SW_VMAX, Math.sqrt(2 * SW_ACC * ad) + 1.0);
+      tr.v = v;
+      const step = Math.min(ad, v * dt);
+      tr.s += sg * step;
+      if (ad - step < 0.03) { tr.s = target; tr.i = tr.next; tr.moving = false; tr.dwell = SW_DWELL; tr.v = 0; }
+      if (tr.axis === 'x') tr.grp.position.x = tr.s; else tr.grp.position.z = tr.s;
     }
   };
-  parkTrain('z', 0, 56, 15);      // 南站 1 号线列车（停在轨道上）
-  parkTrain('x', 132, 0, 15);     // 东终点站 2 号线列车
+  m.subway = subway;
+  m.subway.info = () => subway.trains.map(t => ({ axis: t.axis, s: +t.s.toFixed(2), moving: t.moving, dwell: +t.dwell.toFixed(2), next: t.next, dir: t.dir }));
+  // 中央站十字交叉：补画 2 号线（东西向）钢轨 + 站台黄线（原来是 1 号线南北向的）
+  for (const rz of [-1.05, 1.05]) solid('metal', -14, B2, rz - 0.07, 14, B2 + 0.1, rz + 0.07, false);
+  strip('eAmber', -13.8, B2 + 0.03, -3.1, 13.8, -2.9); strip('eAmber', -13.8, B2 + 0.03, 2.9, 13.8, 3.1);
+
+  /* ══════════════════════════════════════════════════════════════════════════
+   *  v2.9：B2 站厅装饰 —— 自动售票机 TVM / 售货机 / 垃圾桶 / 消火栓箱 / 墙裙色带 / 广告灯箱 / 出发信息屏 / 站台大钟 / 问询台
+   *  （全部并入原有合批桶 → 几乎零额外 draw call；TVM/售货机/问询台带碰撞）
+   * ══════════════════════════════════════════════════════════════════════════ */
+  const clockFaceTex = ctex(256, (x, S) => {
+    x.fillStyle = '#0e141b'; x.fillRect(0, 0, S, S);
+    x.fillStyle = '#f2f6fa'; x.beginPath(); x.arc(S / 2, S / 2, S * 0.44, 0, 7); x.fill();
+    x.strokeStyle = '#0e141b'; x.lineWidth = 10; x.beginPath(); x.arc(S / 2, S / 2, S * 0.44, 0, 7); x.stroke();
+    for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; x.lineWidth = i % 3 === 0 ? 9 : 4; x.beginPath(); x.moveTo(S / 2 + Math.cos(a) * S * 0.33, S / 2 + Math.sin(a) * S * 0.33); x.lineTo(S / 2 + Math.cos(a) * S * 0.41, S / 2 + Math.sin(a) * S * 0.41); x.stroke(); }
+    x.lineCap = 'round'; x.lineWidth = 11; x.beginPath(); x.moveTo(S / 2, S / 2); x.lineTo(S / 2 + Math.cos(-Math.PI * 0.66) * S * 0.22, S / 2 + Math.sin(-Math.PI * 0.66) * S * 0.22); x.stroke();
+    x.lineWidth = 7; x.beginPath(); x.moveTo(S / 2, S / 2); x.lineTo(S / 2 + Math.cos(-Math.PI * 0.08) * S * 0.32, S / 2 + Math.sin(-Math.PI * 0.08) * S * 0.32); x.stroke();
+    x.fillStyle = '#ff3b30'; x.beginPath(); x.arc(S / 2, S / 2, S * 0.035, 0, 7); x.fill();
+  });
+  const clockFaceMat = new THREE.MeshBasicMaterial({ map: clockFaceTex });
+  const clockRimMat = new THREE.MeshStandardMaterial({ color: 0x1a1e24, roughness: 0.5, metalness: 0.7 });
+  const hangClock = (x, y, z, s = 1.2) => {
+    const grp = new THREE.Group();
+    const face = new THREE.Mesh(new THREE.CircleGeometry(s * 0.5, 28), clockFaceMat); face.position.z = 0.076;
+    const back = new THREE.Mesh(new THREE.CircleGeometry(s * 0.5, 28), clockFaceMat); back.rotation.y = Math.PI; back.position.z = -0.076;
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(s * 0.55, s * 0.55, 0.14, 28), clockRimMat); rim.rotation.x = Math.PI / 2;
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.6, 8), clockRimMat); rod.position.y = s * 0.55 + 0.3;
+    grp.add(face, back, rim, rod); grp.position.set(x, y, z); g.add(grp);
+  };
+  // face = 墙/机器朝外的方向：'e' 朝 +x · 'w' 朝 -x · 's' 朝 +z · 'n' 朝 -z；wallCoord = 墙面坐标，along = 沿墙坐标
+  const faceBox = (key, face, wallCoord, along, o0, o1, y0, y1, half) => {
+    if (face === 'e') boxGeo(key, wallCoord + o0, y0, along - half, wallCoord + o1, y1, along + half);
+    else if (face === 'w') boxGeo(key, wallCoord - o1, y0, along - half, wallCoord - o0, y1, along + half);
+    else if (face === 's') boxGeo(key, along - half, y0, wallCoord + o0, along + half, y1, wallCoord + o1);
+    else boxGeo(key, along - half, y0, wallCoord - o1, along + half, y1, wallCoord - o0);
+  };
+  const faceCol = (face, wallCoord, along, o0, o1, y0, y1, half) => {
+    if (face === 'e') m.addBox(wallCoord + o0, y0, along - half, wallCoord + o1, y1, along + half, 'metal');
+    else if (face === 'w') m.addBox(wallCoord - o1, y0, along - half, wallCoord - o0, y1, along + half, 'metal');
+    else if (face === 's') m.addBox(along - half, y0, wallCoord + o0, along + half, y1, wallCoord + o1, 'metal');
+    else m.addBox(along - half, y0, wallCoord - o1, along + half, y1, wallCoord - o0, 'metal');
+  };
+  const tvmAt = (face, wallCoord, along, y) => {
+    faceCol(face, wallCoord, along, 0, 0.62, y, y + 1.84, 0.39);
+    faceBox('metal', face, wallCoord, along, 0.004, 0.62, y, y + 1.84, 0.39);
+    faceBox('dark', face, wallCoord, along, 0.62, 0.645, y + 1.0, y + 1.74, 0.34);
+    faceBox('eCyan', face, wallCoord, along, 0.645, 0.66, y + 1.2, y + 1.62, 0.28);
+    faceBox('eWhite', face, wallCoord, along, 0.645, 0.665, y + 1.0, y + 1.08, 0.25);
+    faceBox('eAmber', face, wallCoord, along, 0.645, 0.665, y + 0.8, y + 0.87, 0.15);
+    faceBox('dark', face, wallCoord, along, 0.645, 0.675, y + 0.44, y + 0.54, 0.2);
+    faceBox('eGreen', face, wallCoord, along, 0.6, 0.68, y + 1.84, y + 1.96, 0.34);
+  };
+  const vendingAt = (face, wallCoord, along, y, glow = 'eCyan') => {
+    faceCol(face, wallCoord, along, 0, 0.78, y, y + 1.96, 0.47);
+    faceBox('dark', face, wallCoord, along, 0.004, 0.78, y, y + 1.96, 0.47);
+    faceBox(glow, face, wallCoord, along, 0.78, 0.80, y + 0.96, y + 1.8, 0.38);       // 发光橱窗
+    faceBox('eWhite', face, wallCoord, along, 0.78, 0.81, y + 0.86, y + 0.92, 0.32);
+    faceBox('eGreen', face, wallCoord, along, 0.78, 0.81, y + 0.66, y + 0.74, 0.12);
+    faceBox('dark', face, wallCoord, along, 0.78, 0.82, y + 0.26, y + 0.42, 0.3);   // 取货口
+  };
+  const trashAt = (x, z, y) => { boxGeo('dark', x - 0.2, y, z - 0.2, x + 0.2, y + 0.8, z + 0.2); boxGeo('metal', x - 0.22, y + 0.8, z - 0.22, x + 0.22, y + 0.87, z + 0.22); };
+  const fireBoxAt = (face, wallCoord, along, y) => {
+    faceBox('eRed', face, wallCoord, along, 0.005, 0.13, y + 0.65, y + 1.45, 0.3);
+    faceBox('eWhite', face, wallCoord, along, 0.13, 0.15, y + 1.02, y + 1.34, 0.22);
+  };
+  const wallBand = (key, x0b, y0b, z0b, x1b, y1b, z1b) => boxGeo(key, x0b, y0b, z0b, x1b, y1b, z1b);
+
+  // —— 4 座中途站 ——
+  for (const st of STATIONS) {
+    const wx0 = st.x0 + 0.075, wx1 = st.x1 - 0.075, wz0 = st.z0 + 0.075, wz1 = st.z1 - 0.075;
+    const c = st.axis === 'z' ? '#3ee6ff' : '#ffb648', ck = st.axis === 'z' ? 'eCyan' : 'eAmber', ck2 = st.axis === 'z' ? 'eAmber' : 'eCyan';
+    if (st.axis === 'z') {
+      tvmAt('e', wx0, st.cz + 3.0, B2); tvmAt('e', wx0, st.cz + 3.9, B2);
+      vendingAt('e', wx0, st.cz - 1.3, B2, 'ePink');
+      trashAt(wx0 + 0.42, st.cz + 5.6, B2);
+      fireBoxAt('w', wx1, st.cz + 1.2, B2);
+      wallBand(ck, wx0 + 0.004, B2 + 0.96, wz0 + 1.2, wx0 + 0.02, B2 + 1.14, wz1 - 1.2);
+      wallBand(ck2, wx1 - 0.02, B2 + 0.96, wz0 + 1.2, wx1 - 0.004, B2 + 1.14, wz1 - 1.2);
+      const ad1 = m._signPlane('安全出行 · 文明乘车', c, 2.6, 1.05, 'METRO SAFETY'); ad1.position.set(wx1 - 0.03, B2 + 2.15, st.cz + 6.2); ad1.rotation.y = -Math.PI / 2; g.add(ad1);
+      const ad2 = m._signPlane('霓虹城地铁', c, 2.6, 1.05, 'NEON CITY METRO · B2'); ad2.position.set(wx0 + 0.03, B2 + 2.15, st.cz - 6.0); ad2.rotation.y = Math.PI / 2; g.add(ad2);
+      const ex1 = m._signPlane(st.name + ' · 出口', c, 3.0, 0.7, 'EXIT ↑ · 1 号线站台'); ex1.position.set(st.cx, B2 + 4.1, st.cz - 7.0); ex1.rotation.y = 0; g.add(ex1);
+    } else {
+      tvmAt('s', wz0, st.cx - 2.6, B2); tvmAt('s', wz0, st.cx - 1.75, B2);
+      vendingAt('s', wz0, st.cx + 0.7, B2, 'ePink');
+      trashAt(st.cx + 7.2, wz0 + 0.42, B2);
+      fireBoxAt('n', wz1, st.cx + 1.6, B2);
+      wallBand(ck, wx0 + 1.2, B2 + 0.96, wz0 + 0.004, wx1 - 1.2, B2 + 1.14, wz0 + 0.02);
+      wallBand(ck2, wx0 + 1.2, B2 + 0.96, wz1 - 0.02, wx1 - 1.2, B2 + 1.14, wz1 - 0.004);
+      const ad1 = m._signPlane('安全出行 · 文明乘车', c, 2.6, 1.05, 'METRO SAFETY'); ad1.position.set(st.cx + 2.6, B2 + 2.15, wz1 - 0.03); ad1.rotation.y = Math.PI; g.add(ad1);
+      const ad2 = m._signPlane('霓虹城地铁', c, 2.6, 1.05, 'NEON CITY METRO · B2'); ad2.position.set(st.cx - 2.2, B2 + 2.15, wz0 + 0.03); ad2.rotation.y = 0; g.add(ad2);
+      const ex1 = m._signPlane(st.name + ' · 出口', c, 3.0, 0.7, 'EXIT ↑ · 2 号线站台'); ex1.position.set(st.cx - 7.0, B2 + 4.1, st.cz); ex1.rotation.y = Math.PI / 2; g.add(ex1);
+    }
+    hangClock(st.cx, B2 + 3.95, st.cz, 1.2);
+  }
+
+  // —— 中央换乘站（x∈[-14,14] · z∈[-16,16]）——
+  {
+    const wx0 = -14 + 0.075, wx1 = 14 - 0.075, wz0 = -16 + 0.075, wz1 = 16 - 0.075;
+    tvmAt('e', wx0, 3.4, B2); tvmAt('e', wx0, 4.3, B2);
+    tvmAt('w', wx1, 3.4, B2); tvmAt('w', wx1, 4.3, B2);
+    vendingAt('e', wx0, -10.2, B2, 'eCyan');
+    vendingAt('w', wx1, 8.4, B2, 'ePink');
+    trashAt(12.9, 13.6, B2); trashAt(-12.7, -8.6, B2);
+    fireBoxAt('n', wz1, 5.6, B2); fireBoxAt('n', wz1, -9.8, B2);
+    // 墙裙色带：南北墙青色（1 号线）· 东西墙橙色（2 号线）—— 避开门洞分段
+    const bY0 = B2 + 0.96, bY1 = B2 + 1.14;
+    for (const [a, b] of [[-12.7, -3.6], [3.6, 12.7]]) wallBand('eCyan', a, bY0, wz1 - 0.02, b, bY1, wz1 - 0.004);       // 南墙（z=16，门洞 x∈[-3.2,3.2]）
+    for (const [a, b] of [[-12.7, -8.6], [3.6, 12.7]]) wallBand('eCyan', a, bY0, wz0 + 0.004, b, bY1, wz0 + 0.02);       // 北墙（z=-16，门洞 x∈[-3.2,3.2]∪[-8.2,-5.0]）
+    for (const [a, b] of [[-14.7, -3.6], [8.6, 14.7]]) wallBand('eAmber', wx0 + 0.004, bY0, a, wx0 + 0.02, bY1, b);       // 西墙（x=-14，门洞 z∈[-3.2,3.2]∪[5.0,8.2]）
+    for (const [a, b] of [[-14.7, -8.6], [3.6, 14.7]]) wallBand('eAmber', wx1 - 0.02, bY0, a, wx1 - 0.004, bY1, b);       // 东墙（x=14，门洞 z∈[-3.2,3.2]∪[-8.2,-5.0]）
+    // 问询台（左南角）
+    solid('dark', -9.9, B2, 13.4, -7.5, B2 + 1.02, 14.25, true);
+    solid('metal', -10.0, B2 + 1.02, 13.32, -7.4, B2 + 1.09, 14.33, false);
+    strip('eCyan', -9.6, B2 + 1.12, 13.42, -7.8, 14.2);
+    const info = m._signPlane('问询处', '#3ee6ff', 1.9, 0.5, 'INFORMATION'); info.position.set(-8.7, B2 + 1.62, 13.37); info.rotation.y = Math.PI; g.add(info);
+    // 广告灯箱
+    const a1 = m._signPlane('霓虹城地铁 · 中央换乘站', '#3ee6ff', 3.4, 1.2, 'CENTRAL INTERCHANGE · LINE 1 ⇄ LINE 2'); a1.position.set(7.6, B2 + 2.2, wz0 + 0.03); a1.rotation.y = 0; g.add(a1);
+    const a2 = m._signPlane('文明乘车 · 先下后上', '#ffb648', 3.2, 1.15, 'MIND THE GAP'); a2.position.set(9.2, B2 + 2.2, wz1 - 0.03); a2.rotation.y = Math.PI; g.add(a2);
+    // 吊挂发车信息屏（南门口上方）
+    const dep = m._signPlane('1 号线 往南终点站 · 即将进站 ｜ 2 号线 往东终点站 · 约 3 分钟', '#7dffb0', 6.6, 0.72, 'DEPARTURES'); dep.position.set(0, B2 + 2.55, wz1 - 0.06); dep.rotation.y = Math.PI; g.add(dep);
+    // 吊挂大钟 ×2
+    hangClock(0, B2 + 3.95, 11.0, 1.35);
+    hangClock(0, B2 + 3.95, -11.4, 1.35);
+  }
+
+  /* —— v2.9：B1 商业街补充装饰（导向牌 / 垃圾桶 / 消火栓箱 / 线路总览）—— */
+  {
+    trashAt(-18.4, -6.6, B1); trashAt(18.4, 6.6, B1);
+    fireBoxAt('n', 9 - 0.075, -20, B1); fireBoxAt('s', -9 + 0.075, 18.5, B1);
+    const s1 = m._signPlane('↓ 地铁 1 号线 / 2 号线 · 中央站', '#3ee6ff', 4.2, 0.8, 'METRO LINE 1 / 2 · B2'); s1.position.set(0, B1 + 2.95, -3.6); s1.rotation.y = 0; g.add(s1);
+    const s2 = m._signPlane('↓ 地铁 1 号线 / 2 号线 · 中央站', '#3ee6ff', 4.2, 0.8, 'METRO LINE 1 / 2 · B2'); s2.position.set(0, B1 + 2.95, 3.6); s2.rotation.y = Math.PI; g.add(s2);
+    // 商业街中段悬挂彩灯串（暖光小球）
+    for (let x = -32; x <= 32; x += 8) { strip('eAmber', x - 1.6, B1C + 0.02, 0, x + 1.6, 0.4); }
+  }
 
   /* ══════════════════════════════════════════════════════════════════════════
    *  B3（y = -16）：下水道环线 + 黑箱研究所 + 泵房
@@ -709,8 +906,8 @@ export function buildUnderground(m) {
   addNpc(0, 3.6, B1, Math.PI, 'mall', '前台接待');
   addNpc(-21.8, 10.2, B1, Math.PI, 'mall', '路人'); addNpc(17.8, 10.2, B1, Math.PI, 'mall', '路人');
   addNpc(-21.8, -12.2, B1, 0, 'mall', '路人'); addNpc(19.8, -12.2, B1, 0, 'mall', '路人');
-  for (const [lx, lz, k2, yaw, nm] of [[-33, 7.2, 'toolbox', 0, 'mall_tool1'], [-24.5, 7.2, 'safe', Math.PI, 'mall_safe1'], [-8, -7.2, 'trash', 0, 'mall_trash1'], [8, 7.2, 'military', Math.PI, 'mall_mil1'],
-  [25, -7.2, 'medcab', 0, 'mall_med1'], [33, 7.2, 'safe', Math.PI, 'mall_safe2'], [-36, -7.2, 'filecab', 0, 'mall_file1'], [36, -7.2, 'toolbox', 0, 'mall_tool2'], [0, 6.9, 'vaultsafe', Math.PI, 'mall_vault1'], [-12, 2.6, 'trash', 0, 'mall_trash2'], [20, -3.0, 'drawer', 0, 'mall_draw1']])
+  for (const [lx, lz, k2, yaw, nm] of [[-33, 7.2, 'toolbox', 0, 'ug_tool1'], [-24.5, 7.2, 'safe', Math.PI, 'ug_safe1'], [-8, -7.2, 'trash', 0, 'ug_trash1'], [8, 7.2, 'military', Math.PI, 'ug_mil1'],
+  [25, -7.2, 'medcab', 0, 'ug_med1'], [33, 7.2, 'safe', Math.PI, 'ug_safe2'], [-36, -7.2, 'filecab', 0, 'ug_file1'], [36, -7.2, 'toolbox', 0, 'ug_tool2'], [0, 6.9, 'vaultsafe', Math.PI, 'ug_vault1'], [-12, 2.6, 'trash', 0, 'ug_trash2'], [20, -3.0, 'drawer', 0, 'ug_draw1']])
     addLoot(nm, k2, lx, lz, B1, yaw, 'mall');
   addPath('B1 商业街 A', B1, 'mall', [[-36, 3.6], [36, 3.6]]);
   addPath('B1 商业街 B', B1, 'mall', [[36, -3.6], [-36, -3.6]]);

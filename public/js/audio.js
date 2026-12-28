@@ -72,6 +72,7 @@ export class Sfx {
     const rate = opts.rate || 1;
     switch (name) {
       case 'rifle': this._noise(t, 0.16, { freq: 1500, freqEnd: 300, gain: 0.85 * v, q: 0.9, pan }); this._noise(t, 0.35, { freq: 500, gain: 0.35 * v, pan }); this._tone(t, { freq: 190 * rate, freqEnd: 52, dur: 0.13, gain: 0.75 * v, pan }); break;
+      case 'rifle_sd': this._noise(t, 0.09, { type: 'bandpass', freq: 1600, q: 1.4, gain: 0.5 * v, pan }); this._tone(t, { freq: 200 * rate, freqEnd: 70, dur: 0.08, gain: 0.35 * v, pan }); break;
       case 'mg': this._noise(t, 0.14, { freq: 1100, freqEnd: 240, gain: 0.85 * v, q: 0.8, pan }); this._noise(t, 0.3, { freq: 380, gain: 0.35 * v, pan }); this._tone(t, { freq: 150 * rate, freqEnd: 45, dur: 0.12, gain: 0.7 * v, pan }); break;
       case 'smg': this._noise(t, 0.11, { freq: 2000, freqEnd: 500, gain: 0.7 * v, q: 0.9, pan }); this._tone(t, { freq: 230 * rate, freqEnd: 80, dur: 0.07, gain: 0.5 * v, pan }); break;
       case 'pistol': this._noise(t, 0.10, { freq: 2400, freqEnd: 700, gain: 0.7 * v, q: 0.8, pan }); this._noise(t, 0.22, { freq: 700, gain: 0.22 * v, pan }); this._tone(t, { freq: 260 * rate, freqEnd: 90, dur: 0.07, gain: 0.55 * v, pan }); break;
@@ -116,6 +117,16 @@ export class Sfx {
       case 'search': this._noise(t, 0.16 + Math.random() * 0.08, { type: 'bandpass', freq: 1700 + Math.random() * 900, freqEnd: 1200, q: 1.4, gain: 0.3 * v, pan }); this._tone(t + 0.05, { freq: 300 + Math.random() * 140, dur: 0.05, type: 'triangle', gain: 0.08 * v, pan }); break;
       case 'unlock': this._tone(t, { freq: 1900, dur: 0.02, type: 'square', gain: 0.14 * v, pan }); this._tone(t + 0.07, { freq: 2300, dur: 0.02, type: 'square', gain: 0.14 * v, pan }); this._tone(t + 0.14, { freq: 1500, dur: 0.03, type: 'square', gain: 0.18 * v, pan }); this._tone(t + 0.2, { freq: 420, freqEnd: 240, dur: 0.16, type: 'triangle', gain: 0.26 * v, pan }); break;
       case 'door': this._noise(t, 0.42, { type: 'bandpass', freq: 520 + Math.random() * 160, freqEnd: 260, q: 3.2, gain: 0.3 * v, attack: 0.05, pan }); this._tone(t + 0.05, { freq: 150, freqEnd: 82, dur: 0.3, type: 'sawtooth', gain: 0.1 * v, pan }); this._tone(t + 0.4, { freq: 210, dur: 0.05, type: 'triangle', gain: 0.2 * v, pan }); break;
+      // ── v3.5：徽章技能（蓄力 / 震地 / 疾影 / 圣盾 / 贯日炮 / 血怒）──
+      case 'charge': this._tone(t, { freq: 220 * rate, freqEnd: 440 * rate, dur: 0.22, type: 'triangle', gain: 0.22 * v, attack: 0.04 }); break;
+      case 'charge_tick': this._tone(t, { freq: 520 * rate, dur: 0.04, type: 'triangle', gain: 0.16 * v }); this._tone(t, { freq: 780 * rate, dur: 0.03, type: 'sine', gain: 0.08 * v }); break;
+      case 'charge_full': this._tone(t, { freq: 880, dur: 0.07, type: 'triangle', gain: 0.26 * v }); this._tone(t + 0.07, { freq: 1320, dur: 0.12, type: 'triangle', gain: 0.26 * v }); break;
+      case 'charm_quake': this._noise(t, 0.7, { freq: 480, freqEnd: 60, gain: 1.0 * v, q: 0.5, pan }); this._tone(t, { freq: 110 * rate, freqEnd: 28, dur: 0.55, type: 'sine', gain: 0.95 * v, pan }); this._noise(t + 0.02, 0.3, { freq: 1800, freqEnd: 300, gain: 0.4 * v, pan }); break;
+      case 'charm_blitz': this._noise(t, 0.22, { type: 'bandpass', freq: 900, freqEnd: 3200, q: 1.6, gain: 0.55 * v, pan }); this._tone(t, { freq: 300 * rate, freqEnd: 900 * rate, dur: 0.16, type: 'sawtooth', gain: 0.22 * v, pan }); break;
+      case 'charm_ward': [523, 659, 784, 1046].forEach((f, i) => this._tone(t + i * 0.05, { freq: f, dur: 0.22, type: 'sine', gain: 0.2 * v, pan })); this._noise(t, 0.3, { type: 'highpass', freq: 2400, gain: 0.24 * v, pan }); break;
+      case 'charm_rail': this._tone(t, { freq: 1800 * rate, freqEnd: 120, dur: 0.42, type: 'sawtooth', gain: 0.42 * v, pan }); this._noise(t, 0.5, { freq: 2200, freqEnd: 160, gain: 0.8 * v, q: 0.7, pan }); this._tone(t + 0.05, { freq: 70, freqEnd: 30, dur: 0.4, type: 'sine', gain: 0.7 * v, pan }); break;
+      case 'charm_fury': this._tone(t, { freq: 130 * rate, freqEnd: 260 * rate, dur: 0.45, type: 'sawtooth', gain: 0.32 * v, attack: 0.06, pan }); this._noise(t, 0.35, { freq: 380, gain: 0.4 * v, pan }); this._tone(t + 0.18, { freq: 390 * rate, dur: 0.16, type: 'square', gain: 0.14 * v, pan }); break;
+      case 'charm_pick': [660, 880, 1320].forEach((f, i) => this._tone(t + i * 0.06, { freq: f, dur: 0.18, type: 'triangle', gain: 0.22 * v })); break;
       default: this._tone(t, { freq: 700, dur: 0.04, gain: 0.15 * v });
     }
   }

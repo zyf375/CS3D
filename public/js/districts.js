@@ -10,8 +10,12 @@
 //   · 输出 m.roadNet = { nodes:[{x,z}], adj }（前 25 个节点与 police.js 原 5×5 内城网格完全一致）
 // ═══════════════════════════════════════════════════════════════════════════
 import * as THREE from 'three';
+import { buildExpansion } from './expansion.js';
+import { buildElevated } from './elevated.js';   // v2.8：十字高架快速路
+import { buildServices } from './services.js';   // v2.8：功能性建筑群（32 栋）
+import { buildSkyline36 } from './skyline.js';   // v3.6：屋顶精修 + 高楼天桥网络 + 星耀广场购物中心
 
-export const WORLD = 360;
+export const WORLD = 480;   // v2.7：世界半径（960m × 960m 岛屿）
 const ROADS = [-60, -30, 0, 30, 60];    // 内城道路中心线（与 map.js 一致）
 
 export function buildOuterWorld(m) {
@@ -652,7 +656,7 @@ export function buildOuterWorld(m) {
         { type: 'counter', x: 113, z: 127.1, w: 5, d: 0.8, color: 0x4a4034, top: 0xc9a25a },
       ],
     });
-    L('gas_safe1', 'safe', 113.2, 131.0, Math.PI); L('gas_drawer1', 'drawer', 111.4, 128.0, 0); L('gas_file1', 'filecab', 108.8, 131.0, Math.PI);
+    L('gas_safe1', 'safe', 115.6, 131.0, Math.PI);   // v2.8：保险柜原在门洞正后方挡住入口，挪到货架旁 L('gas_drawer1', 'drawer', 111.4, 128.0, 0); L('gas_file1', 'filecab', 108.8, 131.0, Math.PI);
     N(114.2, 128.8, 0); N(112.0, 129.8, 0.7);
     L('gas_trash1', 'trash', 112.5, 133.5, 0.3); L('gas_tool1', 'toolbox', 100.2, 141.5, Math.PI / 2); L('gas_mil1', 'military', 120.5, 133.2, -0.4);
   }
@@ -894,7 +898,7 @@ export function buildOuterWorld(m) {
     };
     let placed = 0;
     for (let i = 0; i < 260 && placed < 64; i++) {
-      const x = (rnd() * 2 - 1) * 352, z = (rnd() * 2 - 1) * 352;
+      const x = (rnd() * 2 - 1) * 300, z = (rnd() * 2 - 1) * 300;   // v2.7：旧外城点缀收进 ±300（新城带由 expansion.js 负责）
       if (occupied(x, z)) continue;
       const r = rnd();
       if (r < 0.45) rock(x, z, 2 + rnd() * 4); else tree(x, z, 0.9 + rnd() * 0.6, r > 0.78);
@@ -965,11 +969,41 @@ export function buildOuterWorld(m) {
   }
 
   /* ═══════════════════════════════════════════════════════════════════════
+     v2.7 第 ⑩ 阶段：外环新城区（expansion.js）—— 三环高速 ±420 + 临空经济区 / 东岸金融新城 /
+       南湾滨海度假区 / 奥体新城 + 四角（风电场 / 渔人码头 / 生态湿地 / 旧采石场）
+       必须在 roadNet 建好之后、区域归属之前调用
+     ═══════════════════════════════════════════════════════════════════════ */
+  buildExpansion(m, {
+    g, T, rnd, V3, matS, box, cyl, cone, ball, plane, pad, road, block, EB, L, N,
+    tree, rock, bench, lamp, crate, tank, radarDish, watchtower, heli, fireTruck, crane, transformer, containerYard, ROAD_C: null, ROADS,
+  });
+
+  /* ═════════════════════════════════════════════════════════════════
+     v2.8 第 ⑪ 阶段：十字高架快速路（elevated.js） + 功能性建筑群（services.js · 32 栋）
+       必须在 buildExpansion 之后、区域归属（regionOf 打标 / 空地 / 行人路线合并）之前调用
+     ═════════════════════════════════════════════════════════════════ */
+  buildElevated(m, { g, T, rnd, matS, box, cyl, pad, road, lamp, EB, L, N });
+  buildServices(m, { g, T, rnd, matS, box, cyl, pad, road, lamp, EB, L, N });
+  buildSkyline36(m, { g, T, rnd, matS, box, cyl, pad, road, lamp, EB, L, N });   // v3.6：天际线升级
+
+  /* ═══════════════════════════════════════════════════════════════════════
      v2.2 第 3 阶段：区域归属 · 错落空地 · 外城行人/更多 NPC · 直升机停机位 · 粗粝杂物污渍
      ═══════════════════════════════════════════════════════════════════════ */
 
   // ① 区域归属（象限划分）：给所有还没标 region 的搜刮点 / NPC 点位打标签（内城 = inner）
   const regionOf = (x, z) => {
+    // v2.7：新城区优先（±306..432 环带：四角 → 北临空 / 南南湾 / 东岸 CBD / 西奥体）
+    { const ax = Math.abs(x), az = Math.abs(z);
+      if (ax <= 432 && az <= 432 && (ax > 306 || az > 306)) {
+        if (x > 306 && z < -306) return 'wind';
+        if (x > 306 && z > 306) return 'marina';
+        if (x < -306 && z > 306) return 'wetland';
+        if (x < -306 && z < -306) return 'quarry';
+        if (z < -306) return 'airport';
+        if (z > 306) return 'bay';
+        if (x > 306) return 'cbd';
+        return 'sport';
+      } }
     if (Math.abs(x) < 82 && Math.abs(z) < 82) return 'inner';
     if (z < -118 && x > -160 && x < 150) return 'space';
     if ((x > 118 && z > -150 && z < 150) || (x > 180 && z < -200)) return 'mil';
@@ -1030,6 +1064,7 @@ export function buildOuterWorld(m) {
   {
     const A = 10.5, R = 290;
     m.walkPaths = [
+      ...(m._expWalkPaths || []),   // v2.7：新城区（三环内外四区 + 四角）行人路线
       // 北环
       { pts: [[12, -R], [140, -R], [270, -R]], region: 'space' },
       { pts: [[-270, -R], [-140, -R], [-12, -R]], region: 'ruin' },
@@ -1077,7 +1112,7 @@ export function buildOuterWorld(m) {
     const stainGeo = new THREE.CircleGeometry(1, 14);
     let nStain = 0, guard = 0;
     while (nStain < 120 && guard++ < 1400) {
-      const x = (rnd() - 0.5) * 640, z = (rnd() - 0.5) * 640;
+      const x = (rnd() - 0.5) * 600, z = (rnd() - 0.5) * 600;   // v2.7：±300（新城污渍由 expansion.js 撒）
       if (Math.abs(x) < 112 && Math.abs(z) < 112) continue;                 // 内城不撒
       if (!m.inIsland || !m.inIsland(x, z, 6)) continue;
       let hit0 = false; for (const c of m.colliders) { if (x > c.minX && x < c.maxX && z > c.minZ && z < c.maxZ && c.maxY > 0.05) { hit0 = true; break; } }
@@ -1090,7 +1125,7 @@ export function buildOuterWorld(m) {
     const rubA = matS(0x77726a, { rough: 1 }), rubB = matS(0x5f5a52, { rough: 1 }), weed = matS(0x4c5a34, { rough: 1 });
     let nRub = 0; guard = 0;
     while (nRub < 90 && guard++ < 1600) {
-      const x = (rnd() - 0.5) * 620, z = (rnd() - 0.5) * 620;
+      const x = (rnd() - 0.5) * 600, z = (rnd() - 0.5) * 600;   // v2.7：±300
       if (!m.inIsland || !m.inIsland(x, z, 10)) continue;
       {   // 落点已在碰撞体里（楼 / 墙 / 货柜 / 车）→ 重摇
         let hit = false; for (const c of m.colliders) { if (x > c.minX - 0.8 && x < c.maxX + 0.8 && z > c.minZ - 0.8 && z < c.maxZ + 0.8 && c.maxY > 0.05) { hit = true; break; } }
@@ -1113,5 +1148,6 @@ export function buildOuterWorld(m) {
     vehicleSpawns: m.vehicleSpawns.length, staticCars: m.staticCars.length,
     roadNodes: m.roadNet.nodes.length, buildings: m.buildings.length,
     lots: m.lots.length, walkPaths: m.walkPaths.length,
+    expansion: m.expansionStats || null,
   };
 }

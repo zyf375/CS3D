@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { WEAPONS } from './weapons.js';
+import { CHARM_LIST, CHARM_MAP, MAX_CHARMS, badgeIdForCase } from './charms.js';   // v3.5：徽章系统（技能即徽章）
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -19,10 +20,10 @@ export const RARITY = {
 
 // 弹药盒 → 可补充备弹的武器
 export const AMMO_WEAPONS = {
-  rifle556: ['galil', 'famas', 'm4a4', 'm249', 'negev'],
-  rifle762: ['ak47', 'ssg08', 'awp'],
-  pistol9: ['glock', 'usp', 'p250', 'deagle', 'tec9', 'mp9', 'mac10', 'mp5', 'p90'],
-  shotgun12: ['nova', 'mag7', 'xm1014'],
+  rifle556: ['galil', 'famas', 'm4a4', 'm249', 'negev', 'sg553', 'aug', 'm4a1s', 'scar20'],
+  rifle762: ['ak47', 'ssg08', 'awp', 'g3sg1'],
+  pistol9: ['glock', 'usp', 'p250', 'deagle', 'tec9', 'mp9', 'mac10', 'mp5', 'p90', 'cz75', 'fiveseven', 'r8', 'ump45', 'mp7', 'bizon'],
+  shotgun12: ['nova', 'mag7', 'xm1014', 'aa12'],
 };
 
 export const ITEMS = {
@@ -67,7 +68,38 @@ export const ITEMS = {
   sandbag:       { name: '沙袋', rarity: 'common', cat: 'mat', price: 70, value: 35, stack: 10, ico: '▭', desc: '搭建掩体材料：沙袋掩体（×2）' },
   concrete_block:{ name: '混凝土块', rarity: 'uncommon', cat: 'mat', price: 110, value: 55, stack: 6, ico: '■', desc: '搭建掩体材料：混凝土路障（×2）' },
   steel_plate:   { name: '钢板', rarity: 'uncommon', cat: 'mat', price: 150, value: 75, stack: 6, ico: '▤', desc: '搭建掩体材料：钢板掩体（×2）' },
+  // ── v3.1：功能道具（战术道具：按 Z 快捷使用，或在背包里点击使用 · 每人可囤多种）──
+  compass:    { name: '猎犬指南针', rarity: 'epic', cat: 'func', price: 380, value: 190, stack: 2, ico: '◎', dur: 30,
+    desc: '30 秒锁定一名敌方人员：屏幕罗盘指针指引方向 + 距离，雷达金色菱形标记（隔墙也看得到）；目标阵亡自动换下一个' },
+  sky_lock:   { name: '御空锁', rarity: 'epic', cat: 'func', price: 360, value: 180, stack: 2, ico: '⇪', dur: 1.0,
+    desc: '在空中悬浮 1 秒：重力失效、减速停住、可微调落点；站在地面用会先轻轻跃起再悬停（缺口 / 矮墙 / 空中架枪）' },
+  glider:     { name: '滑翔翼', rarity: 'rare', cat: 'func', price: 220, value: 110, stack: 2, ico: '⌃', dur: 12,
+    desc: '12 秒内从高处缓降：下落速度封顶 1.6m/s，跳楼不摔、空中还能变向' },
+  grapple:    { name: '磁力抓钩', rarity: 'epic', cat: 'func', price: 420, value: 210, stack: 2, ico: '↗',
+    desc: '向准星方向射出钩爪（28m）：命中后约 0.5 秒把自己拽到落点 —— 可上高楼 / 屋顶 / 高架桥' },
+  cloak:      { name: '光学迷彩', rarity: 'legendary', cat: 'func', price: 620, value: 310, stack: 1, ico: '◌', dur: 10,
+    desc: '10 秒隐身：敌方看不到你的模型和雷达点位（联机同步）；开火会立刻现形' },
+  pulse_radar:{ name: '脉冲雷达', rarity: 'rare', cat: 'func', price: 300, value: 150, stack: 2, ico: '◉', dur: 10,
+    desc: '10 秒内 50m 内所有敌人（隔墙 / 烟雾也扫得到）在雷达上显形，并画出扫描范围圈' },
+  lockpick:   { name: '电子开锁器', rarity: 'uncommon', cat: 'func', price: 180, value: 90, stack: 2, ico: '⚿', dur: 60,
+    desc: '60 秒内搜刮速度翻倍：搜箱子 / 保险箱 / 金库的读条时间减半' },
+  stim:       { name: '强心针', rarity: 'rare', cat: 'func', price: 260, value: 130, stack: 2, ico: '↯',
+    desc: '立即恢复 35 点生命，并在 8 秒内移动速度 +25%' },
+  spring_boots:{ name: '弹簧战靴', rarity: 'rare', cat: 'func', price: 240, value: 120, stack: 2, ico: '⤒', dur: 15,
+    desc: '15 秒内跳跃高度 +45%（跳上矮墙、集装箱、窗台更轻松）' },
+  aegis:      { name: '应急护盾发生器', rarity: 'epic', cat: 'func', price: 480, value: 240, stack: 2, ico: '⬡', dur: 6,
+    desc: '立刻展开能量护盾：+70 护甲，且 6 秒内受到的伤害 -35%' },
 };
+
+// ── v3.5：徽章（Charm）—— 技能即徽章、徽章即护符；「主动技能」按住对应键蓄力松开释放，「被动属性」佩戴即生效；每人最多佩戴 3 枚 ──
+//    只能从「重要武器箱」（全图一局固定 6 个）里摸到，不能购买、不可出售
+for (const c of CHARM_LIST) {
+  ITEMS[c.id] = {
+    name: c.name, rarity: c.rarity, cat: 'badge', value: 0, stack: 1, ico: c.ico, charm: true,
+    kindLabel: c.kind === 'active' ? `主动技能 · 按 ${c.keyLabel} 蓄力` : '被动属性',
+    desc: '【' + (c.kind === 'active' ? `主动技能 · 按住 ${c.keyLabel} 蓄力 / 松开释放` : '被动属性') + '】' + c.desc,
+  };
+}
 
 export const CONTAINER_META = {
   military: { name: '军需物资箱', hint: '弹药 / 医疗 / 装备', mark: 0x3ee6ff, searchT: 2.0 },
@@ -76,6 +108,8 @@ export const CONTAINER_META = {
   safe:     { name: '保险箱', hint: '贵重物品', mark: 0xffc23d, searchT: 2.6 },
   trash:    { name: '垃圾桶', hint: '什么都有可能有', mark: 0xb8c4cc, searchT: 0.8 },
   vaultsafe:{ name: '金库大保险柜', hint: '金条 / 名表 / 机密档案', mark: 0xffd34a, searchT: 3.6 },
+  // v3.5：重要武器箱（金边军械箱）—— 全图每局固定 6 个，每个必出 1 枚徽章（互不重复，全服统一，先到先得）
+  weaponcase:{ name: '重要武器箱', hint: '稀有补给 · 必出 1 枚徽章（一局全图仅 6 枚）', mark: 0xffc23d, searchT: 2.4 },
   // v1.7：办公类容器（搜寻耗时 + 可见的抽屉 / 柜门动作）
   drawer:   { name: '办公桌抽屉', hint: '办公用品 / 电子设备', mark: 0x9fe8ff, searchT: 1.2 },
   filecab:  { name: '文件柜', hint: '文件 / 情报 / 办公物资', mark: 0x9fe8ff, searchT: 1.8 },
@@ -100,11 +134,23 @@ export const REGION_BONUS = {
   sewer:  [['wood_plank', 7, 1, 3], ['sandbag', 6, 1, 3], ['battery', 6, 1, 2], ['burner_phone', 4, 1, 1], ['bandage', 5, 1, 2], ['keycard', 4, 1, 1], ['camera', 3, 1, 1], ['coffee', 5, 1, 2]],
   lab:    [['cpu', 7, 1, 2], ['ssd', 7, 1, 2], ['gpu', 4, 1, 1], ['sdoc', 5, 1, 1], ['intel_usb', 5, 1, 1], ['keycard', 5, 1, 1], ['armor_plate', 4, 1, 1], ['medkit', 4, 1, 1], ['laptop', 4, 1, 1]],
   relic:  [['gold_bar', 5, 1, 2], ['vase', 6, 1, 1], ['ring', 5, 1, 1], ['rolex', 4, 1, 1], ['gold_pen', 5, 1, 1], ['intel_usb', 4, 1, 1], ['sdoc', 4, 1, 1], ['keycard', 4, 1, 1]],
+  // ── v2.7 外环新城区（临空经济区 / 东岸金融新城 / 南湾滨海度假区 / 奥体新城 / 四角）──
+  airport: [['laptop', 5, 1, 1], ['doc_folder', 6, 1, 2], ['keycard', 5, 1, 1], ['coffee', 7, 1, 2], ['sandwich', 5, 1, 2], ['battery', 5, 1, 2], ['cpu', 4, 1, 1], ['armor_plate', 3, 1, 1], ['ammo_9mm', 4, 1, 2]],
+  cbd:    [['gold_bar', 4, 1, 1], ['rolex', 5, 1, 1], ['gold_pen', 6, 1, 2], ['sdoc', 6, 1, 2], ['doc_folder', 8, 1, 2], ['laptop', 4, 1, 1], ['ssd', 6, 1, 2], ['intel_usb', 4, 1, 1], ['wine', 4, 1, 1], ['keycard', 6, 1, 1]],
+  bay:    [['wine', 6, 1, 1], ['camera', 5, 1, 1], ['rolex', 4, 1, 1], ['sandwich', 6, 1, 2], ['coffee', 6, 1, 2], ['energy_drink', 5, 1, 1], ['bandage', 5, 1, 2], ['keycard', 4, 1, 1]],
+  sport:  [['energy_drink', 8, 1, 2], ['bandage', 7, 1, 2], ['medkit', 5, 1, 1], ['painkiller', 6, 1, 2], ['adrenaline', 5, 1, 1], ['coffee', 5, 1, 2], ['armor_plate', 4, 1, 1], ['keycard', 4, 1, 1]],
+  wind:   [['battery', 9, 1, 2], ['steel_plate', 7, 1, 2], ['cpu', 5, 1, 1], ['ssd', 5, 1, 1], ['concrete_block', 4, 1, 2], ['wood_plank', 5, 1, 2], ['keycard', 3, 1, 1], ['coffee', 5, 1, 2]],
+  marina: [['wine', 5, 1, 1], ['sandwich', 7, 1, 2], ['coffee', 5, 1, 2], ['wood_plank', 6, 1, 2], ['steel_plate', 4, 1, 1], ['camera', 4, 1, 1], ['keycard', 4, 1, 1], ['ammo_12g', 4, 1, 2]],
+  wetland:[['bandage', 7, 1, 2], ['camera', 5, 1, 1], ['sandwich', 5, 1, 1], ['coffee', 5, 1, 2], ['wood_plank', 6, 1, 2], ['sandbag', 5, 1, 2], ['keycard', 3, 1, 1], ['burner_phone', 4, 1, 1]],
+  quarry: [['steel_plate', 8, 1, 2], ['concrete_block', 8, 1, 3], ['sandbag', 6, 1, 3], ['wood_plank', 7, 1, 2], ['battery', 5, 1, 2], ['energy_drink', 4, 1, 1], ['gold_pen', 3, 1, 1], ['keycard', 3, 1, 1]],
 };
 // 区域显示名（搜刮面板标题后缀 / 尸体名牌）
 export const REGION_LABEL = { inner: '内城', space: '航天基地', mil: '军事区', port: '港务区', town: '山脊新城', farm: '西郊农场', power: '变电站', ruin: '荒原遗迹',
   // v2.5 地下
-  mall: '地下商业街', subway: '地铁站台', sewer: '下水道', lab: '黑箱研究所', relic: '远古遗迹' };
+  mall: '地下商业街', subway: '地铁站台', sewer: '下水道', lab: '黑箱研究所', relic: '远古遗迹',
+  // v2.7 外环新城区
+  airport: '临空经济区', cbd: '东岸金融新城', bay: '南湾滨海度假区', sport: '奥体新城',
+  wind: '风力发电场', marina: '渔人码头', wetland: '生态湿地', quarry: '旧采石场' };
 // 不同身份 NPC 的随身物品（叠加区域加成）
 const ROLE_TABLES = {
   '航天工程师': [['cpu', 7, 1, 1], ['ssd', 6, 1, 1], ['battery', 6, 1, 1], ['sdoc', 4, 1, 1], ['coffee', 6, 1, 1], ['keycard', 4, 1, 1], ['gold_pen', 3, 1, 1]],
@@ -128,26 +174,45 @@ const ROLE_TABLES = {
   '下水道工人': [['wood_plank', 7, 1, 2], ['battery', 6, 1, 2], ['sandwich', 5, 1, 1], ['coffee', 5, 1, 1], ['bandage', 5, 1, 1], ['keycard', 4, 1, 1], ['burner_phone', 4, 1, 1]],
   '游客':       [['coffee', 6, 1, 1], ['sandwich', 6, 1, 1], ['camera', 4, 1, 1], ['burner_phone', 4, 1, 1], ['keycard', 4, 1, 1]],
   '地下商贩':   [['sandwich', 6, 1, 2], ['coffee', 6, 1, 2], ['gold_pen', 4, 1, 1], ['keycard', 5, 1, 1], ['burner_phone', 4, 1, 1], ['doc_folder', 4, 1, 1]],
+  // ── v2.7 外环新城区身份 ──
+  '机场地勤':   [['coffee', 6, 1, 1], ['sandwich', 5, 1, 1], ['keycard', 7, 1, 1], ['doc_folder', 5, 1, 1], ['burner_phone', 4, 1, 1], ['battery', 5, 1, 1]],
+  '空管员':     [['sdoc', 5, 1, 1], ['cpu', 6, 1, 1], ['ssd', 5, 1, 1], ['coffee', 7, 1, 1], ['keycard', 7, 1, 1], ['laptop', 3, 1, 1]],
+  '旅客':       [['camera', 5, 1, 1], ['sandwich', 6, 1, 1], ['coffee', 6, 1, 1], ['wine', 3, 1, 1], ['keycard', 4, 1, 1], ['rolex', 2, 1, 1]],
+  '飞行员':     [['sdoc', 5, 1, 1], ['rolex', 4, 1, 1], ['keycard', 7, 1, 1], ['coffee', 6, 1, 1], ['laptop', 3, 1, 1], ['gold_pen', 4, 1, 1]],
+  '银行职员':   [['gold_pen', 6, 1, 1], ['doc_folder', 7, 1, 1], ['ssd', 6, 1, 1], ['keycard', 7, 1, 1], ['coffee', 6, 1, 1], ['gold_bar', 2, 1, 1]],
+  '金融白领':   [['laptop', 4, 1, 1], ['ssd', 6, 1, 1], ['doc_folder', 7, 1, 1], ['rolex', 3, 1, 1], ['coffee', 7, 1, 1], ['gold_pen', 4, 1, 1]],
+  '救生员':     [['bandage', 7, 1, 2], ['energy_drink', 6, 1, 1], ['camera', 4, 1, 1], ['keycard', 4, 1, 1], ['coffee', 5, 1, 1]],
+  '冲浪教练':   [['energy_drink', 6, 1, 1], ['bandage', 6, 1, 1], ['camera', 4, 1, 1], ['keycard', 4, 1, 1], ['sandwich', 5, 1, 1]],
+  '运动员':     [['energy_drink', 8, 1, 1], ['bandage', 6, 1, 2], ['painkiller', 5, 1, 1], ['adrenaline', 4, 1, 1], ['keycard', 6, 1, 1]],
+  '体育教练':   [['medkit', 5, 1, 1], ['bandage', 6, 1, 2], ['energy_drink', 6, 1, 1], ['coffee', 5, 1, 1], ['keycard', 5, 1, 1]],
+  '风电场运维': [['battery', 9, 1, 2], ['steel_plate', 6, 1, 1], ['cpu', 4, 1, 1], ['concrete_block', 5, 1, 2], ['keycard', 5, 1, 1], ['coffee', 6, 1, 1]],
+  '渔民':       [['sandwich', 7, 1, 1], ['wood_plank', 6, 1, 1], ['bandage', 5, 1, 1], ['keycard', 4, 1, 1], ['coffee', 5, 1, 1], ['burner_phone', 3, 1, 1]],
+  '护林员':     [['camera', 6, 1, 1], ['bandage', 6, 1, 2], ['sandwich', 5, 1, 1], ['coffee', 5, 1, 1], ['keycard', 4, 1, 1], ['battery', 5, 1, 1]],
+  '采石工':     [['steel_plate', 7, 1, 1], ['concrete_block', 7, 1, 2], ['battery', 5, 1, 1], ['sandwich', 5, 1, 1], ['bandage', 5, 1, 1], ['keycard', 4, 1, 1]],
 };
+// v3.5：重要武器箱的补给掉落表（挪到 LOOT_TABLES 定义之后赋值，避免 TDZ）
+
 const BASE_CORPSE = [['bandage', 6, 1, 1], ['coffee', 5, 1, 1], ['sandwich', 4, 1, 1], ['burner_phone', 4, 1, 1], ['keycard', 5, 1, 1], ['energy_drink', 4, 1, 1], ['ammo_9mm', 4, 1, 1], ['battery', 4, 1, 1]];
 
 // 掉落表：[物品 id, 权重, 最少, 最多]
 const LOOT_TABLES = {
-  military: [['ammo_556', 9, 1, 2], ['ammo_762', 8, 1, 2], ['ammo_9mm', 8, 1, 2], ['ammo_12g', 6, 1, 2], ['bandage', 8, 1, 2], ['medkit', 3, 1, 1], ['armor_plate', 3, 1, 1], ['painkiller', 3, 1, 1], ['gpu', 1.2, 1, 1], ['battery', 2.5, 1, 2], ['keycard', 2, 1, 1], ['energy_drink', 4, 1, 2], ['sandwich', 5, 1, 2], ['sandbag', 4, 1, 3], ['wood_plank', 3, 1, 2], ['steel_plate', 1.5, 1, 1], ['concrete_block', 2, 1, 2]],
+  military: [['stim', 2.4, 1, 1], ['sky_lock', 1.2, 1, 1], ['glider', 2.0, 1, 1], ['spring_boots', 1.8, 1, 1], ['ammo_556', 9, 1, 2], ['ammo_762', 8, 1, 2], ['ammo_9mm', 8, 1, 2], ['ammo_12g', 6, 1, 2], ['bandage', 8, 1, 2], ['medkit', 3, 1, 1], ['armor_plate', 3, 1, 1], ['painkiller', 3, 1, 1], ['gpu', 1.2, 1, 1], ['battery', 2.5, 1, 2], ['keycard', 2, 1, 1], ['energy_drink', 4, 1, 2], ['sandwich', 5, 1, 2], ['sandbag', 4, 1, 3], ['wood_plank', 3, 1, 2], ['steel_plate', 1.5, 1, 1], ['concrete_block', 2, 1, 2]],
   medcab:   [['bandage', 10, 1, 3], ['medkit', 7, 1, 2], ['painkiller', 7, 1, 2], ['adrenaline', 4, 1, 1], ['armor_plate', 4.5, 1, 2]],
-  toolbox:  [['battery', 8, 1, 2], ['cpu', 4, 1, 1], ['camera', 4, 1, 1], ['gpu', 2.5, 1, 1], ['sdoc', 3, 1, 1], ['ammo_9mm', 5, 1, 2], ['keycard', 4, 1, 1], ['bandage', 4, 1, 1], ['ssd', 6, 1, 2], ['laptop', 2, 1, 1], ['burner_phone', 3, 1, 1], ['coffee', 5, 1, 2], ['wood_plank', 6, 1, 3], ['steel_plate', 3, 1, 2], ['concrete_block', 4, 1, 2], ['sandbag', 5, 1, 3]],
-  safe:     [['gold_bar', 3, 1, 1], ['rolex', 7, 1, 1], ['ring', 6, 1, 1], ['vase', 8, 1, 1], ['sdoc', 9, 1, 2], ['intel_usb', 7, 1, 1], ['keycard', 8, 1, 1], ['cpu', 6, 1, 1], ['gold_pen', 5, 1, 1], ['laptop', 4, 1, 1], ['wine', 4, 1, 1]],
+  toolbox:  [['lockpick', 2.4, 1, 1], ['grapple', 1.2, 1, 1], ['compass', 1.5, 1, 1], ['pulse_radar', 1.4, 1, 1], ['battery', 8, 1, 2], ['cpu', 4, 1, 1], ['camera', 4, 1, 1], ['gpu', 2.5, 1, 1], ['sdoc', 3, 1, 1], ['ammo_9mm', 5, 1, 2], ['keycard', 4, 1, 1], ['bandage', 4, 1, 1], ['ssd', 6, 1, 2], ['laptop', 2, 1, 1], ['burner_phone', 3, 1, 1], ['coffee', 5, 1, 2], ['wood_plank', 6, 1, 3], ['steel_plate', 3, 1, 2], ['concrete_block', 4, 1, 2], ['sandbag', 5, 1, 3]],
+  safe:     [['aegis', 1.4, 1, 1], ['cloak', 0.8, 1, 1], ['compass', 1.6, 1, 1], ['gold_bar', 3, 1, 1], ['rolex', 7, 1, 1], ['ring', 6, 1, 1], ['vase', 8, 1, 1], ['sdoc', 9, 1, 2], ['intel_usb', 7, 1, 1], ['keycard', 8, 1, 1], ['cpu', 6, 1, 1], ['gold_pen', 5, 1, 1], ['laptop', 4, 1, 1], ['wine', 4, 1, 1]],
   trash:    [['bandage', 8, 1, 2], ['battery', 6, 1, 1], ['keycard', 4, 1, 1], ['camera', 2, 1, 1], ['ammo_9mm', 5, 1, 1], ['coffee', 7, 1, 2], ['doc_folder', 5, 1, 1], ['sandwich', 5, 1, 1], ['ssd', 3, 1, 1], ['wood_plank', 4, 1, 2], ['sandbag', 3, 1, 2]],
   vaultsafe:[['gold_bar', 7, 1, 2], ['rolex', 6, 1, 1], ['ring', 5, 1, 1], ['vase', 4, 1, 1], ['sdoc', 7, 1, 2], ['intel_usb', 6, 1, 1], ['cpu', 6, 1, 1], ['keycard', 6, 1, 1], ['camera', 4, 1, 1], ['gold_pen', 6, 1, 2], ['wine', 4, 1, 1], ['laptop', 4, 1, 1]],
   // v1.7 办公桌抽屉 / 文件柜
   drawer:   [['ssd', 9, 1, 2], ['doc_folder', 9, 1, 2], ['burner_phone', 5, 1, 1], ['laptop', 4, 1, 1], ['gold_pen', 2, 1, 1], ['coffee', 7, 1, 2], ['energy_drink', 4, 1, 1], ['keycard', 5, 1, 1], ['sandwich', 5, 1, 1], ['sdoc', 2, 1, 1]],
-  filecab:  [['doc_folder', 10, 1, 3], ['sdoc', 5, 1, 1], ['intel_usb', 4, 1, 1], ['laptop', 3, 1, 1], ['burner_phone', 5, 1, 1], ['gold_pen', 3, 1, 1], ['wine', 3, 1, 1], ['keycard', 5, 1, 1], ['ssd', 6, 1, 1], ['energy_drink', 3, 1, 1]],
+  filecab:  [['compass', 1.4, 1, 1], ['lockpick', 1.6, 1, 1], ['doc_folder', 10, 1, 3], ['sdoc', 5, 1, 1], ['intel_usb', 4, 1, 1], ['laptop', 3, 1, 1], ['burner_phone', 5, 1, 1], ['gold_pen', 3, 1, 1], ['wine', 3, 1, 1], ['keycard', 5, 1, 1], ['ssd', 6, 1, 1], ['energy_drink', 3, 1, 1]],
 };
+// v3.5：重要武器箱的补给掉落表（徽章由 ItemSystem 单独按「箱号 + 局号」确定性塞进去，不在表里）
+LOOT_TABLES.weaponcase = [['ammo_556', 8, 2, 3], ['ammo_762', 8, 2, 3], ['ammo_9mm', 5, 1, 2], ['ammo_12g', 5, 1, 2], ['armor_plate', 5, 1, 2], ['medkit', 4, 1, 1], ['stim', 2.2, 1, 1], ['cloak', 0.8, 1, 1], ['grapple', 1.5, 1, 1], ['pulse_radar', 1.2, 1, 1], ['aegis', 1.0, 1, 1], ['sky_lock', 1.0, 1, 1]];
 
 // v2.2：rollLoot 支持区域（region）与身份（role）—— 在基础表上叠加「区域专属装备表」+「身份随身表2 件」，并保证至少 1 件区域 / 身份物品
 // v2.3：v2.3 起 rollLoot 走可替换的 _rng（默认 Math.random）；联机共享容器临时换成按 (房间|容器id|轮次) 播种的确定性随机数 → 全服摇出同一份物资
 let _rng = Math.random;
-function rollLoot(kind, n, region, role) {
+export function rollLoot(kind, n, region, role) {
   const base = LOOT_TABLES[kind] || LOOT_TABLES.trash;
   const bonus = (kind === 'corpse') ? [] : (REGION_BONUS[region] || []);
   const roleT = (kind === 'corpse') ? (ROLE_TABLES[role] || []) : [];
@@ -368,8 +433,17 @@ export class ItemSystem {
     this._seedRng(`${this.roomKey}|${c.id}|${this.lootRound || 1}|${ep}`);
     try {
       const n = 2 + Math.floor(_rng() * 3);
-      return rollLoot(c.kind, n, c.region, c.role);
+      const out = rollLoot(c.kind, n, c.region, c.role);
+      return this._withBadge(c, out, this.lootRound || 1);
     } finally { _rng = Math.random; }
+  }
+  // v3.5：重要武器箱 → 按「箱号 + 局号」确定性塞入 1 枚徽章（全服统一；6 个箱子互不重复 → 一局全图最多 6 枚）
+  _withBadge(c, items, round) {
+    if (!c || c.kind !== 'weaponcase') return items;
+    const bid = badgeIdForCase(c.id, round);
+    if (!bid || !CHARM_MAP[bid]) return items;
+    if (!items.some(x => x.id === bid)) items.unshift({ id: bid, n: 1 });
+    return items;
   }
   _applyLootRecord(c, rec) {
     c.shared = true; c.sharedEp = rec.ep | 0;
@@ -601,6 +675,27 @@ _buildContainerMesh(kind) {
       cy(dialG, 0.04, 0.055, 0.04, steelD, 0, 0, 0.04, Math.PI / 2, 0, 0, 12);
       rb(dialG, 0.02, 0.04, 0.02, 0.004, C(0xe6e9ee, 0.3, 0.8), 0, 0.07, 0.03);
       label(dg, this._lblMat('vault', '金库 · VAULT', '#1d2127', '#e2bf5a', 300, 60, 36), 0.6, 0.12, 0.56, 0.51, 0.025);
+    } else if (kind === 'weaponcase') {
+      // v3.5 重要武器箱：金边黑钢军械箱 + 两条金色箍带 + 4 搭扣 + 双提手 + 顶部金色徽章浮雕 + 可掀开的箱盖
+      const body = C(0x232a33, 0.42, 0.82), bodyD = C(0x161b21, 0.45, 0.85), gold = C(0xe2b93f, 0.3, 0.92, { emissive: 0x4a3608, emissiveIntensity: 0.55 });
+      const goldD = C(0xb48d22, 0.35, 0.9, { emissive: 0x2e2104, emissiveIntensity: 0.4 });
+      rb(g, 1.16, 0.52, 0.66, 0.045, body, 0, 0.3, 0);                              // 箱体（更宽更长：装军械）
+      rb(g, 1.08, 0.02, 0.58, 0.01, darkIn, 0, 0.555, 0);                           // 箱口
+      for (const sx of [-0.42, 0.42]) rb(g, 0.05, 0.55, 0.68, 0.014, gold, sx, 0.3, 0);   // 两条金色箍带
+      for (const sx of [-0.58, 0.58]) { rb(g, 0.06, 0.3, 0.3, 0.02, bodyD, sx, 0.3, 0); }   // 两端护角
+      for (const sx of [-0.48, -0.16, 0.16, 0.48]) { rb(g, 0.085, 0.13, 0.045, 0.012, goldD, sx, 0.44, 0.335); rb(g, 0.05, 0.07, 0.03, 0.008, steelD, sx, 0.44, 0.36); }   // 四个搭扣
+      for (const sx of [-0.4, 0.4]) for (const sz of [-0.24, 0.24]) cy(g, 0.05, 0.05, 0.07, black, sx, 0.035, sz, Math.PI / 2, 0, 0, 12);   // 防撞轮脚
+      // 顶部徽章浮雕（八角金盘 + 中心红宝石）
+      cy(g, 0.12, 0.13, 0.03, gold, 0, 0.6, 0.02, 0, 0, 0, 8);
+      cy(g, 0.07, 0.075, 0.04, C(0xc8323c, 0.3, 0.5, { emissive: 0x5a0c10, emissiveIntensity: 0.7 }), 0, 0.625, 0.02, 0, 0, 0, 12);
+      for (const sz of [-1, 1]) label(g, this._lblMat('wcase', '重要武器\nARMORY · CHARM', '#f4d77a', '#171b21', 280, 110, 38), 0.56, 0.22, 0.2, 0.32, sz * 0.335, sz < 0 ? Math.PI : 0);
+      // —— 可动：箱盖（铰链在后沿 z=-0.345, y=0.58）——
+      const lid = grp(g, 0, 0.58, -0.345); parts.lid = { g: lid, axis: 'x', to: -1.85 };
+      rb(lid, 1.19, 0.11, 0.7, 0.04, bodyD, 0, 0.02, 0.345);
+      rb(lid, 1.21, 0.03, 0.08, 0.01, gold, 0, 0.085, 0.345);
+      for (const sx of [-0.42, 0.42]) rb(lid, 0.055, 0.115, 0.12, 0.012, gold, sx, 0.02, 0.69);
+      for (const s of [-1, 1]) rb(lid, 0.07, 0.05, 0.16, 0.015, black, 0, 0.09, 0.345 + s * 0.16);
+      for (const sx of [-0.5, 0.5]) cy(lid, 0.022, 0.022, 0.24, steelD, sx, 0.075, 0.345, 0, 0, Math.PI / 2, 12);
     } else if (kind === 'drawer') {
       // v1.7 办公桌下抽屉柜：双抽屉 + 万向轮 + 老板桌上的金属铭牌；上层抽屉可拉出
       const body = C(0x3b4450, 0.5, 0.45), fr = C(0x4d5866, 0.45, 0.5), hd = C(0xc9d2dc, 0.32, 0.85);
@@ -801,7 +896,9 @@ _buildContainerMesh(kind) {
   startSearch(c) {
     if (!c || this.search || this.lootOpen) return;
     if (c.opened && !c.preset) return;
-    const dur = (c.meta && c.meta.searchT) || 1.4;
+    const boost = (this.player.lootBoostT || 0) > 0;     // v3.1：电子开锁器 → 读条时间减半
+    const scv = (this.player.chPass && this.player.chPass.searchMul) || 1;   // v3.5 拾荒徽章：搜刮速度 +35%
+    const dur = ((c.meta && c.meta.searchT) || 1.4) * (boost ? 0.5 : 1) / scv;
     this.search = { c, t: 0, dur, x: this.player.pos.x, z: this.player.pos.z, sndNext: 0 };
     this.elSbName.textContent = c.meta.name;
     this.elSbTip.textContent = c.kind === 'safe' || c.kind === 'vaultsafe' ? '正在开锁 / 转动转盘… 保持不动，移动会打断' : '正在翻找… 保持不动，移动 / 再按 F 会打断';
@@ -839,7 +936,7 @@ _buildContainerMesh(kind) {
       // v2.3：联机共享容器 —— 没打开过就用确定性掉落（全服同一份）；别人已拿过则用同步来的剩余清单
       if (!c.items) this._openShared(c);
     } else if (!c.items) {
-      c.items = rollLoot(c.kind, 2 + Math.floor(Math.random() * 3), c.region, c.role);   // 2~4 种（按区域加权）
+      c.items = this._withBadge(c, rollLoot(c.kind, 2 + Math.floor(Math.random() * 3), c.region, c.role), 1);   // 2~4 种（按区域加权）；重要武器箱必出 1 枚徽章
     }
     if (!c.items) c.items = [];
     c.anim.target = 1;
@@ -867,7 +964,7 @@ _buildContainerMesh(kind) {
         <span class="lr-name">${esc(d.name)}<em>${esc(d.desc || '')}</em></span>
         <span class="lr-tag" style="color:${r.color}">${r.name}</span>
         <span class="lr-n">×${it.n}</span>
-        <span class="lr-v">$${(d.value || 0) * it.n}</span>
+        <span class="lr-v">${d.cat === 'badge' ? `<b style="color:#ffd27a">${esc(d.kindLabel || '徽章')}</b>` : '$' + (d.value || 0) * it.n}</span>
         <button type="button" class="btn-take" data-i="${i}"${this.pick ? ' disabled' : ''}>${picking ? '拿取中' : '拿取'}</button>
       </div>`;
     }).join('');
@@ -876,7 +973,8 @@ _buildContainerMesh(kind) {
   // 拿取耗时：越稀有越慢（普通 0.32s → 传说 0.9s）；过程有第一人称伸手 → 抓取 → 收回的动画
   _pickDur(id) { const r = (ITEMS[id] && ITEMS[id].rarity) || 'common'; return { common: 0.32, uncommon: 0.42, rare: 0.55, epic: 0.7, legendary: 0.9 }[r] || 0.4; }
   _beginPick(c, it) {
-    this.pick = { id: it.id, n: it.n, t: 0, dur: this._pickDur(it.id) };
+    const scv2 = (this.player.chPass && this.player.chPass.searchMul) || 1;
+    this.pick = { id: it.id, n: it.n, t: 0, dur: this._pickDur(it.id) / scv2 };
     if (this.player.startLootAnim) this.player.startLootAnim('grab', this.pick.dur + 0.06, (RARITY[ITEMS[it.id].rarity] || RARITY.common).color);
     this.sfx.play('click', { vol: 0.45 });
     this.renderLoot();
@@ -973,17 +1071,56 @@ _buildContainerMesh(kind) {
 
   renderInv() {
     this.elInvValue.textContent = `总价值 $${this.inv.totalValue()} · ${this.inv.countAll()}/${this.inv.capacity()} 格`;
-    const html = this.inv.containers().map(c => {
+    const html = this._charmBarHtml() + this.inv.containers().map(c => {
       const tiles = c.arr.map((s, i) => {
         if (!s) return '<span class="inv-tile empty"></span>';
         const d = ITEMS[s.id]; const r = RARITY[d.rarity];
-        return `<button type="button" class="inv-tile" data-c="${c.key}" data-i="${i}" style="--rc:${r.color}" title="${esc(d.name)}：${esc(d.desc || '')}">
-          <span class="it-ico">${d.ico}</span><span class="it-n">${esc(d.name)}</span>${s.n > 1 ? `<span class="it-c">×${s.n}</span>` : ''}<span class="it-v">$${(d.value || 0) * s.n}</span>
+        const badge = d.cat === 'badge';
+        return `<button type="button" class="inv-tile${badge ? ' charm-tile' : ''}" data-c="${c.key}" data-i="${i}" style="--rc:${badge ? (CHARM_MAP[s.id] || {}).color || r.color : r.color}" title="${esc(d.name)}：${esc(d.desc || '')}">
+          <span class="it-ico">${d.ico}</span><span class="it-n">${esc(d.name)}</span>${s.n > 1 ? `<span class="it-c">×${s.n}</span>` : ''}<span class="it-v">${badge ? '点击佩戴' : '$' + (d.value || 0) * s.n}</span>
         </button>`;
       }).join('');
       return `<div class="inv-sec"><h6>${c.name} <small>${c.arr.filter(Boolean).length}/${c.arr.length}</small></h6><div class="inv-grid">${tiles}</div></div>`;
     }).join('');
     this.elInvBody.innerHTML = html;
+    const bar = this.elInvBody.querySelector('#charm-bar');
+    if (bar) {
+      bar.addEventListener('click', (e) => {
+        const slot = e.target.closest('.charm-slot[data-id]'); if (!slot) return;
+        const p = this.player;
+        if (p && p.unequipCharm) {
+          const id = slot.dataset.id;
+          if (!this.inv.canFit(id, 1)) { this.hud.notify('背包已满，无法卸下徽章（先腾出一格）', 'warn'); this.sfx.play('deny', { vol: 0.6 }); return; }
+          const r = p.unequipCharm(id);
+          if (!r.ok) { this.hud.notify(r.why || '无法卸下', 'warn'); this.sfx.play('deny', { vol: 0.6 }); return; }
+          this.inv.add(id, 1); this.inv.emit();
+          this.sfx.play('click', { vol: 0.7 }); this.hud.notify(r.msg || '已卸下徽章', ''); this.renderInv();
+        }
+      });
+    }
+  }
+
+  // v3.5：背包顶部「徽章栏」（3 格）—— 已佩戴的徽章点击即可卸下；盒内提示主动技能按键与冷却
+  _charmBarHtml() {
+    const p = this.player;
+    const eq = (p && p.charms) || [];
+    const slots = [];
+    for (let i = 0; i < MAX_CHARMS; i++) {
+      const id = eq[i];
+      if (!id || !CHARM_MAP[id]) { slots.push(`<div class="charm-slot empty"><span class="cs-ico">◇</span><span class="cs-name">空槽位</span></div>`); continue; }
+      const c = CHARM_MAP[id];
+      const cdLeft = p && p.charmCd && p.charmCd[id] > 0 ? p.charmCd[id] : 0;
+      const tag = c.kind === 'active' ? `<kbd>${c.keyLabel}</kbd> 主动 · 蓄力` : '被动属性';
+      slots.push(`<button type="button" class="charm-slot${c.kind === 'active' ? ' active' : ''}" data-id="${id}" style="--cc:${c.color}" title="${esc(c.name)}：${esc(c.desc)}（点击卸下）">
+        <span class="cs-ico">${c.ico}</span><span class="cs-name">${esc(c.name)}<em>${tag}</em></span>${cdLeft > 0 ? `<span class="cs-cd">${cdLeft.toFixed(0)}s</span>` : ''}
+      </button>`);
+    }
+    const activeHelp = eq.map(id => CHARM_MAP[id]).filter(c => c && c.kind === 'active').map(c => `<b style="color:${c.color}">[${c.keyLabel}]</b> ${esc(c.short)}`).join(' · ');
+    return `<div class="inv-sec charm-sec"><h6>徽章栏 <small>${eq.length}/${MAX_CHARMS} 枚 · 点击卸下 · 被动佩戴即生效 / 主动按住按键蓄力松开释放</small></h6>
+      <div id="charm-bar" class="charm-bar">${slots.join('')}</div>
+      ${activeHelp ? `<div class="charm-help">${activeHelp}</div>` : ''}
+      <div class="charm-tips">徽章只在「重要武器箱」里出（一局全图固定 6 枚，金色军械箱，先到先得；新一局刷新）；已佩戴的徽章死亡不会掉落。</div>
+    </div>`;
   }
 
   /* ───────────── 使用 / 丢弃 ───────────── */
@@ -1002,6 +1139,30 @@ _buildContainerMesh(kind) {
     if (!p.alive) { this.hud.notify('阵亡状态无法使用物品', 'warn'); return; }
 
     if (d.cat === 'valuable') { this.hud.notify('贵重物品：在商店「回收出售」里换成现金', ''); return; }
+
+    // v3.5：徽章 → 佩戴（最多 3 枚；已佩戴的徽章不占背包、死亡也不掉落）
+    if (d.cat === 'badge') {
+      if (this.lootOpen) { this.hud.notify('先把徽章拿进背包，再打开背包（I）点击佩戴', ''); return; }
+      if (p.equipCharm) {
+        const r = p.equipCharm(s.id);
+        if (!r.ok) { this.hud.notify(r.why || '无法佩戴', 'warn'); this.sfx.play('deny', { vol: 0.6 }); return; }
+        c.arr[idx] = null; this.inv.emit(); this.sfx.play('buy', { vol: 0.85 });
+        this.hud.notify(r.msg || `已佩戴 ${d.name}`, 'kill');
+        this.renderInv();
+      }
+      return;
+    }
+
+    // v3.1：功能道具（指南针 / 御空锁 / 抓钩 / 隐身 …）→ 交给 player.useFuncItem 结算
+    if (d.cat === 'func') {
+      const r = (p.useFuncItem ? p.useFuncItem(s.id) : { ok: false, why: '现在无法使用' });
+      if (!r.ok) { this.hud.notify(r.why || '现在无法使用', 'warn'); this.sfx.play('deny', { vol: 0.6 }); return; }
+      s.n -= 1; if (s.n <= 0) c.arr[idx] = null;
+      this.inv.emit();
+      if (this.invOpen) this.renderInv();
+      if (this.lootOpen) this.renderLoot();
+      return;
+    }
 
     if (d.cat === 'gear') {
       if (d.bagAdd) { this.inv.expand('backpack', d.bagAdd); this.hud.notify(`已装备 ${d.name}：背包 +${d.bagAdd} 格`, 'kill'); }
@@ -1034,6 +1195,23 @@ _buildContainerMesh(kind) {
     s.n -= 1; if (s.n <= 0) c.arr[idx] = null;
     this.inv.emit(); this.sfx.play('pickup', { vol: 0.7 });
     if (this.lootOpen) this.renderLoot();
+  }
+
+  // v3.1：第一个可用的功能道具（Z 键快捷使用 / 底部提示）
+  firstFunc() {
+    for (const c of this.inv.containers()) {
+      for (let i = 0; i < c.arr.length; i++) { const s = c.arr[i]; if (s && ITEMS[s.id] && ITEMS[s.id].cat === 'func') return { c, i, id: s.id }; }
+    }
+    return null;
+  }
+  quickFuncName() { const f = this.firstFunc(); return f ? ITEMS[f.id].name : null; }
+  // Z：快捷使用功能道具（按 口袋 → 胸挂 → 背包 顺序取第一个；想用指定的就在背包里点它）
+  quickFunc() {
+    const p = this.player; if (!p.alive) { this.hud.notify('阵亡状态无法使用道具', 'warn'); return false; }
+    const f = this.firstFunc();
+    if (!f) { this.hud.notify('没有功能道具：商店「物品道具 → 功能道具」购买，或搜刮箱子 / 保险箱', 'warn'); this.sfx.play('deny', { vol: 0.6 }); return false; }
+    this.useAt(f.c.key, f.i);
+    return true;
   }
 
   // H：快捷治疗（优先急救包 → 绷带 → 止痛药）
@@ -1083,6 +1261,7 @@ _buildContainerMesh(kind) {
   // 商店「物品道具」页
   renderShopItems(el) {
     const cats = [
+      ['功能道具（v3.1 · 按 Z 快捷使用 / 背包点击使用）', ['compass', 'sky_lock', 'glider', 'grapple', 'cloak', 'pulse_radar', 'lockpick', 'stim', 'spring_boots', 'aegis']],
       ['医疗 / 护甲', ['bandage', 'medkit', 'painkiller', 'adrenaline', 'armor_plate']],
       ['弹药盒', ['ammo_556', 'ammo_762', 'ammo_9mm', 'ammo_12g']],
       ['装备升级', ['bag_lv2', 'rig_lv2']],
@@ -1105,7 +1284,8 @@ _buildContainerMesh(kind) {
     const list = this.inv.containers().find(x => x.key === ckey); if (!list) return { ok: false, why: '没有该物品' };
     const s = list.arr[idx]; if (!s) return { ok: false, why: '物品已不存在' };
     const d = ITEMS[s.id]; if (!d) return { ok: false, why: '未知物品' };
-    const gain = (d.value || 0) * s.n;
+    const sellMul = (this.player && this.player.chPass && this.player.chPass.sellMul) || 1;   // v3.5 贪婪徽章：回收价 +30%
+    const gain = Math.round((d.value || 0) * s.n * sellMul);
     if (gain <= 0) return { ok: false, why: '该物品无法出售' };
     list.arr[idx] = null; this.inv.emit();
     this.player.earnMoney(gain);
@@ -1124,7 +1304,7 @@ _buildContainerMesh(kind) {
         <span class="lr-ico">${d.ico}</span>
         <span class="lr-name">${esc(d.name)}<em>${esc(it.cname)} · ${esc(r.name)}</em></span>
         <span class="lr-n">×${it.n}</span>
-        <span class="lr-v">$${(d.value || 0) * it.n}</span>
+        <span class="lr-v">${d.cat === 'badge' ? `<b style="color:#ffd27a">${esc(d.kindLabel || '徽章')}</b>` : '$' + (d.value || 0) * it.n}</span>
         <button type="button" class="btn-sell" data-c="${it.ckey}" data-i="${it.idx}">出售 $${(d.value || 0) * it.n}</button>
       </div>`;
     }).join('') + '</div></div>';

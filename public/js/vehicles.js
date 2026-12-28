@@ -17,6 +17,9 @@ export const VEHICLE_SPECS = {
   taxi:   { name: '出租车「小黄」', hx: 0.90, hy: 0.34, hz: 2.10, wheelR: 0.36, track: 0.82, wbF: 1.34, wbR: 1.30, mass: 1300, engine: 8200, maxSpeed: 31, maxSteer: 0.50, color: 0xf2c01c, topSpeedRev: 9 },
   // v2.2 空中载具：直升机「海鹰」（悬停 / 升降 / 转向；重力 0 + 速度控制；联机照样走 veh 同步）
   heli:   { name: '直升机「海鹰」', hx: 1.6, hy: 1.25, hz: 2.6, mass: 1600, wheelR: 0.3, track: 1.0, wbF: 1.0, wbR: 1.0, engine: 0, maxSpeed: 24, maxSteer: 0, color: 0x3f4a38, topSpeedRev: 0, heli: true },
+  // v2.9 新增 2 种可驾驶车型：城市公交「12 路」/ 厢式货车「疾风」
+  bus:    { name: '城市公交「12 路」', hx: 1.25, hy: 1.05, hz: 5.20, wheelR: 0.46, track: 1.16, wbF: 3.20, wbR: 3.20, mass: 9500, engine: 7000, maxSpeed: 21, maxSteer: 0.40, color: 0x2f7fc8, topSpeedRev: 7 },
+  truck:  { name: '厢式货车「疾风」', hx: 1.12, hy: 1.00, hz: 3.30, wheelR: 0.44, track: 1.04, wbF: 2.15, wbR: 2.05, mass: 4800, engine: 8200, maxSpeed: 23, maxSteer: 0.44, color: 0xf0f2f5, topSpeedRev: 8 },
   // v1.4 警车（只给警力系统做 AI 巡逻车用，不进 vehicleSpawns，玩家不能开）
   police: { name: '警车「巡逻者」', hx: 0.92, hy: 0.36, hz: 2.15, wheelR: 0.36, track: 0.84, wbF: 1.36, wbR: 1.32, mass: 1450, engine: 8600, maxSpeed: 34, maxSteer: 0.50, color: 0xf2f5fa, topSpeedRev: 9 },
 };
@@ -159,7 +162,7 @@ export function buildModel(spec, kind) {
     const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rbm, h, seg), mat);
     m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = true; g.add(m); return m;
   };
-  const plateTxt = { sports: '浙B·A3D1', suv: '浙B·N7K2', pickup: '浙B·P5X8', van: '浙B·W2M6', taxi: '浙B·T2X1', police: '警A·0712' }[kind] || '浙B·0000';
+  const plateTxt = { sports: '浙B·A3D1', suv: '浙B·N7K2', pickup: '浙B·P5X8', van: '浙B·W2M6', taxi: '浙B·T2X1', police: '警A·0712', bus: '浙B·B1212', truck: '浙B·H7086' }[kind] || '浙B·0000';
   const plateMat = kind === 'police' ? _plateMat(plateTxt, '#12336b', '#ffffff') : _plateMat(plateTxt, '#eef2f6', '#1a1f27');
   const plate = (zz, y) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.105), plateMat); m.position.set(0, y, zz); if (zz < 0) m.rotation.y = Math.PI; g.add(m); return m; };
   // 轮眉（4 轮）
@@ -305,6 +308,75 @@ export function buildModel(spec, kind) {
     arches(B + r + 0.03);
     rb(0.3, 0.07, 0.34, 0.03, trim, 0, B + 1.15, 0.9);                                 // 车顶通风口
     plate(hz * 0.995, B + 0.26); plate(-hz * 1.0, B + 0.26);
+  } else if (kind === 'bus') {
+    // 城市公交「12 路」：低地板长车厢 + 侧窗带 + 腰线色带 + 线路牌 + 顶置空调 + 外伸大后视镜
+    rb(W * 0.98, 0.5, hz * 1.97, 0.12, paint, 0, B + 0.32, 0);                         // 底盘裙边
+    rb(W * 0.985, 1.02, hz * 1.985, 0.10, paint, 0, B + 1.06, 0);                      // 车厢主体
+    rb(W * 0.99, 0.60, hz * 1.90, 0.04, glass, 0, B + 1.24, 0.05);                     // 侧窗带
+    for (const s of [-1, 1]) for (let i = 0; i < 7; i++) addBox(g, 0.035, 0.64, 0.11, paint, s * hx * 0.992, B + 1.24, -hz * 0.80 + i * hz * 0.27);  // 窗柱
+    rb(W * 0.93, 0.84, 0.06, 0.02, glass, 0, B + 1.22, hz * 0.965, -0.08);            // 前挡风
+    rb(W * 0.90, 0.38, 0.05, 0.015, glass, 0, B + 1.26, -hz * 0.99, 0.06);            // 后窗
+    rb(W * 0.95, 0.12, hz * 1.94, 0.05, paint, 0, B + 1.63, 0);                        // 车顶
+    rb(W * 0.62, 0.16, 2.3, 0.07, trim, 0, B + 1.76, -0.6);                           // 顶置空调
+    rb(W * 0.5, 0.10, 0.9, 0.04, trim, 0, B + 1.73, 2.4);
+    const band = new THREE.MeshPhysicalMaterial({ color: 0xf2c01c, metalness: 0.4, roughness: 0.3, clearcoat: 1 });
+    for (const s of [-1, 1]) addBox(g, 0.022, 0.17, hz * 1.9, band, s * hx * 0.995, B + 0.68, 0);          // 亮黄腰线
+    for (const zz of [hz * 0.70, -0.6]) for (const s of [-1, 1]) {                                        // 前门 / 中门
+      doorLine(s * hx * 0.996, B + 0.42, B + 1.56, zz - 0.48); doorLine(s * hx * 0.996, B + 0.42, B + 1.56, zz + 0.48);
+      addBox(g, 0.022, 0.55, 0.82, glass, s * hx * 0.997, B + 1.26, zz);                                    // 车门玻璃
+    }
+    rb(W * 0.98, 0.20, 0.18, 0.05, trim, 0, B + 0.26, hz * 0.985);                     // 前杠
+    rb(W * 0.98, 0.20, 0.18, 0.05, trim, 0, B + 0.26, -hz * 0.99);                     // 后杠
+    for (const s of [-1, 1]) {
+      rb(0.40, 0.16, 0.08, 0.03, headMat, s * hx * 0.70, B + 0.52, hz * 0.985);
+      addBox(g, 0.10, 0.07, 0.05, amberMat, s * hx * 0.90, B + 0.52, hz * 0.97);
+      rb(0.22, 0.30, 0.06, 0.02, tailMat, s * hx * 0.82, B + 0.72, -hz * 0.985);
+      rb(0.10, 0.30, 0.10, 0.03, dark, s * (hx + 0.16), B + 1.42, hz * 0.93);          // 外伸大后视镜
+      addBox(g, 0.18, 0.03, 0.03, trim, s * (hx + 0.07), B + 1.58, hz * 0.93);
+      addBox(g, 0.04, 0.34, 0.04, trim, s * (hx + 0.14), B + 1.25, hz * 0.93);
+    }
+    const texR = textSign('12 路 · 市政中心 - 东岸', '#0e1216', '#ffb648', 512, 64);
+    for (const [zz, ry] of [[hz * 0.996, 0], [-hz * 1.0, Math.PI]]) {
+      const sm = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.24), new THREE.MeshBasicMaterial({ map: texR }));
+      sm.position.set(0, B + 1.72, zz); sm.rotation.y = ry; g.add(sm);
+    }
+    arches(B + r + 0.04, 2.6);
+    plate(hz * 0.995, B + 0.22); plate(-hz * 1.0, B + 0.26);
+  } else if (kind === 'truck') {
+    // 厢式货车「疾风」：独立驾驶室 + 大货厢 + 品牌字样 + 油箱 + 大轮弧
+    rb(W * 0.96, 0.36, hz * 1.96, 0.06, dark, 0, B + 0.22, 0);                         // 大梁
+    rb(W * 0.96, 1.05, hz * 0.34, 0.09, paint, 0, B + 0.86, hz * 0.80);                // 驾驶室
+    rb(W * 0.90, 0.55, 0.06, 0.02, glass, 0, B + 1.02, hz * 0.965, -0.16);             // 前挡风
+    for (const s of [-1, 1]) rb(W * 0.02, 0.50, 0.62, 0.02, glass, s * hx * 0.955, B + 1.02, hz * 0.66);
+    rb(W * 0.86, 0.10, hz * 0.33, 0.04, paint, 0, B + 1.42, hz * 0.80);                // 驾驶室顶
+    rb(W * 0.98, 1.72, hz * 1.56, 0.07, paint, 0, B + 1.12, -hz * 0.28);               // 大货厢
+    const red = new THREE.MeshPhysicalMaterial({ color: 0xc8232b, metalness: 0.4, roughness: 0.3, clearcoat: 1 });
+    for (const s of [-1, 1]) { addBox(g, 0.022, 0.18, hz * 1.52, red, s * hx * 0.995, B + 0.36, -hz * 0.28); handle(s * hx * 1.0, B + 0.62, hz * 0.14); }
+    addBox(g, W * 0.90, 0.03, 0.03, trim, 0, B + 1.98, -hz * 0.28);                     // 货厢顶边
+    addBox(g, W * 0.9, 1.62, 0.035, trim, 0, B + 1.12, -hz * 1.065);                   // 尾门
+    addBox(g, 0.05, 1.5, 0.05, chrome, 0, B + 1.1, -hz * 1.08);                         // 尾门锁杆
+    addBox(g, W * 0.86, 0.06, 0.05, chrome, 0, B + 0.42, -hz * 1.08);                  // 尾门踏板
+    const texT = textSign('疾风快运', '#f3f5f8', '#c8232b', 256, 64);
+    for (const s of [-1, 1]) {
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.5), new THREE.MeshBasicMaterial({ map: texT }));
+      p.position.set(s * (hx * 1.006), B + 1.30, -hz * 0.28); p.rotation.y = s * Math.PI / 2; g.add(p);
+    }
+    rb(W * 0.98, 0.22, 0.16, 0.05, trim, 0, B + 0.28, hz * 0.99);                       // 前杠
+    rb(W * 0.98, 0.20, 0.16, 0.05, trim, 0, B + 0.26, -hz * 0.99);                      // 后杠
+    rb(W * 0.75, 0.24, 0.05, 0.015, dark, 0, B + 0.60, hz * 0.985);                     // 进气格栅
+    for (let i = -1; i <= 1; i++) addBox(g, W * 0.70, 0.025, 0.03, chrome, 0, B + 0.60 + i * 0.07, hz * 0.995);
+    for (const s of [-1, 1]) {
+      rb(0.34, 0.16, 0.07, 0.03, headMat, s * hx * 0.72, B + 0.44, hz * 0.985);
+      addBox(g, 0.09, 0.06, 0.05, amberMat, s * hx * 0.92, B + 0.44, hz * 0.97);
+      rb(0.20, 0.26, 0.06, 0.02, tailMat, s * hx * 0.84, B + 0.44, -hz * 1.07);
+      rb(0.14, 0.30, 0.10, 0.03, dark, s * (hx + 0.14), B + 1.18, hz * 0.90);           // 大后视镜
+      addBox(g, 0.16, 0.03, 0.03, trim, s * (hx + 0.06), B + 1.36, hz * 0.90);
+      addBox(g, 0.04, 0.30, 0.04, trim, s * (hx + 0.12), B + 1.04, hz * 0.90);
+      cy(0.16, 0.16, 0.9, chrome, s * 0.64, B + 0.30, hz * 0.14, 0, 0, Math.PI / 2);    // 两侧油箱
+    }
+    for (const zz of [spec.wbF, -spec.wbR]) for (const s of [-1, 1]) rb(0.06, 0.10, r * 2.7, 0.03, rubber, s * hx * 0.98, B + r + 0.06, zz);   // 大轮弧
+    rb(0.6, 0.09, 0.16, 0.03, amberMat, 0, B + 1.52, hz * 0.78);                        // 车顶警示灯
+    plate(hz * 0.995, B + 0.3); plate(-hz * 1.0, B + 0.34);
   } else if (kind === 'police') {
     // 警车：白色车身 + 蓝色腰线 + 车门 POLICE + 车顶红蓝警灯（lightbar 材质挂在 userData 上供闪烁）
     const blue = new THREE.MeshPhysicalMaterial({ color: 0x143a7a, metalness: 0.5, roughness: 0.3, clearcoat: 1 });
@@ -623,7 +695,7 @@ export class VehicleManager {
     const spawns = this.map.vehicleSpawns || [];
     for (const sp of spawns) {
       const spec = VEHICLE_SPECS[sp.kind] || VEHICLE_SPECS.taxi;
-      this._spawnVehicle({ ...spec, kind: sp.kind, x: sp.x, z: sp.z, yaw: sp.yaw || 0, id: sp.id || ('car' + this.vehicles.length) });
+      this._spawnVehicle({ ...spec, kind: sp.kind, x: sp.x, z: sp.z, yaw: sp.yaw || 0, baseY: (typeof sp.y === 'number' ? sp.y : 0), id: sp.id || ('car' + this.vehicles.length) });   // v2.8：sp.y = 高架桥面起落高度
     }
     for (const sp of (this.map.staticCars || [])) {
       const spec = { ...(VEHICLE_SPECS[sp.kind] || VEHICLE_SPECS.taxi), kind: sp.kind, color: sp.color || (VEHICLE_SPECS[sp.kind] || VEHICLE_SPECS.taxi).color };
@@ -659,7 +731,8 @@ export class VehicleManager {
     if (v.heli) return this._spawnHeli(v);
     const R = this.physics.R, world = this.physics.world;
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, v.yaw || 0, 0));
-    const restY = this._restY(v);
+    const yOff = v.baseY || 0;   // v2.8：桥面 / 平台停放（0 = 地面）
+    const restY = this._restY(v) + yOff;
     const body = world.createRigidBody(R.RigidBodyDesc.dynamic()
       .setTranslation(v.x, restY + 0.12, v.z)
       .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })

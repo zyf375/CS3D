@@ -3,7 +3,7 @@ chcp 65001 >nul
 title CS3D · 局域网 3D 反恐精英
 cd /d "%~dp0"
 
-rem ---- Windows 一键启动：检测 Node → 启动服务器 → 自动打开默认浏览器 ----
+rem ---- Windows 一键启动（CS3D 联机客户端）：检测 Node → 启动本机节点（+ 局域网 UDP 广播）→ 桌面窗口打开 CS3D ----
 where node >nul 2>nul
 if errorlevel 1 (
   echo.
@@ -14,7 +14,7 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo 正在启动 CS3D（Windows）……会自动用默认浏览器打开游戏；关闭本窗口即停止服务器。
+echo 正在启动 CS3D 联机客户端（Windows）……会用桌面窗口打开游戏，并自动在局域网广播本机房间；关闭本窗口即停止本机节点。
 echo.
 node "%~dp0start.js" %*
 if errorlevel 1 (
@@ -23,5 +23,5 @@ if errorlevel 1 (
   node "%~dp0server.js"
 )
 echo.
-echo 服务器已停止。
+echo 本机节点已停止。
 pause

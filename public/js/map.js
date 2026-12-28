@@ -6,12 +6,14 @@ import * as THREE from 'three';
 import { ModelLib } from './models.js';
 import { buildOuterWorld } from './districts.js';
 import { buildUnderground, UG_HOLES } from './underground.js';   // v2.5：地下世界（B1 商业街 / B2 地铁 / B3 下水道+研究所 / B4 远古遗迹）
+import { buildFleet } from './fleet.js';   // v2.9：城市车队扩充（公交 / 厢式货车 + 沿路网自动选址加车）
+import { dressInterior } from './interiors.js';   // v2.9：室内装修（地板花纹 / 天花板 / 电灯 / 挂画挂钟等装饰，按材质合批）
 
 const MAT_RESIST = { brick: 1.0, wood: 0.55, metal: 1.6, concrete: 1.2, container: 1.45, sand: 0.9, glass: 0.35 };
 const CITY = 82;                           // 内城（霓虹城）半径：±82 → 164m × 164m（v2.1 起是 720m 世界的中心城区）
-const WORLD = 360;                         // v2.1：世界半边长 → 720m × 720m
-// v2.2：整座城市搬上一座「小岛」—— 圆角方形岛（轴半长 348m，圆角半径 96m），四周全是海；取代原来的 ±360 围墙
-export const ISLAND = { half: 348, r: 96, water: -0.75 };// half=岛轴半长, r=圆角半径, water=海平面高度
+const WORLD = 480;                         // v2.7：世界半边长 → 960m × 960m（v2.1~v2.6 为 720m）
+// v2.2：整座城市搬上一座「小岛」—— 圆角方形岛；v2.7 扩容：轴半长 348m → 470m，圆角半径 96m → 128m（岛面 940m 见方）
+export const ISLAND = { half: 470, r: 128, water: -0.75 };// half=岛轴半长, r=圆角半径, water=海平面高度
 // 岛屿 SDF：返回点到岛边界的距离（<0 在岛内，>0 在海里）
 export function islandSDF(x, z, half = ISLAND.half, r = ISLAND.r) {
   const qx = Math.abs(x) - (half - r), qz = Math.abs(z) - (half - r);
@@ -90,9 +92,11 @@ export class GameMap {
     this._buildLot();            // v2.0：空地 · 废弃工地（围挡 / 建材堆 / 残墙）
     this._buildDynamicProps();
     buildOuterWorld(this);       // v2.1：外城（航天基地 / 军区 / 港区 / 山脊新城 / 四角荒野）+ 环路 + roadNet
+    this._buildWeaponCases();    // v3.5：重要武器箱 ×6（每个必出 1 枚徽章 · 一局全图最多 6 枚）
     this._buildLootColliders();
     this._buildSkyline();
     buildUnderground(this);      // v2.5：地下世界（全部地面碰撞盒已就绪后，再挖井口 / 撒地下 NPC 与容器 / 地面补点）
+    this.fleet = buildFleet(this);   // v2.9：新车型（公交 / 货车）+ 15 辆沿路网自动选址加车（不压碰撞盒）
   }
 
   rnd() { this._seed = (this._seed * 16807) % 2147483647; return this._seed / 2147483647; }
@@ -368,9 +372,21 @@ export class GameMap {
     const sideMat = new THREE.MeshStandardMaterial({ map: T.concrete.map, color: 0x5f5a50, roughness: 0.98 });
     const land = new THREE.Mesh(new THREE.ExtrudeGeometry(this.islandShape(I.half, I.r), { depth: 0.9, bevelEnabled: false, curveSegments: 20 }), [topMat, sideMat]);
     land.rotation.x = -Math.PI / 2; land.position.y = -0.9; land.receiveShadow = true; this.group.add(land);
-    // ⑤ 环岛礁石（半沉在海里，纯装饰）
+    // ⑤ 环岛礁石（半沉在海里，纯装饰）—— v2.7：按岛屿 SDF 沿整条海岸线自动布点（岛扩容到 ±470 后一共 30 块）
     const rockMat = new THREE.MeshStandardMaterial({ color: 0x5d5b55, roughness: 0.95, flatShading: true });
-    const rocks = [[352, -190, 5.5], [356, -40, 4], [352, 120, 6.5], [336, 268, 4.5], [300, 330, 6], [180, 355, 4], [20, 356, 5], [-150, 352, 6], [-300, 318, 4.5], [-352, 200, 5.5], [-356, 20, 4], [-350, -170, 6], [-328, -282, 5], [-270, -330, 4], [-120, -352, 5.5], [60, -356, 4], [220, -340, 6], [322, -256, 4]];
+    const rocks = [];
+    {
+      const N = 30;
+      for (let i = 0; i < N; i++) {
+        const ang = (i / N) * Math.PI * 2 + (this.rnd() - 0.5) * 0.12;
+        const cx = Math.cos(ang), cz = Math.sin(ang);
+        // 沿方向二分找海岸线（islandSDF=0）
+        let lo = 200, hi = 760;
+        for (let k = 0; k < 22; k++) { const mid = (lo + hi) / 2; if (islandSDF(cx * mid, cz * mid) < 0) lo = mid; else hi = mid; }
+        const rr = lo + 2 + this.rnd() * 5;
+        rocks.push([cx * rr, cz * rr, 3.4 + this.rnd() * 3.4]);
+      }
+    }
     for (const [rx, rz, rs] of rocks) {
       const m = new THREE.Mesh(new THREE.DodecahedronGeometry(rs, 0), rockMat);
       m.position.set(rx, WY + rs * 0.15, rz); m.rotation.set(this.rnd() * 2, this.rnd() * 6, this.rnd() * 2); m.scale.set(1.3, 0.7 + this.rnd() * 0.4, 1); m.castShadow = false; this.group.add(m);
@@ -391,7 +407,7 @@ export class GameMap {
       : this._std(T.concrete, 2, { color: 0xb4b0a6, roughness: 0.92, normalScale: new THREE.Vector2(0.9, 0.9) });
     const trimMat = new THREE.MeshStandardMaterial({ color: 0x1c2129, roughness: 0.5, metalness: 0.7 });
     // v2.0：这栋楼的可破坏记录（承重墙被拆够多 → 上层坍塌）
-    const bld = { id: 'B' + (this._bid++), name, x0, z0, x1, z1, H1, walls: [], upperMesh: null, upperBox: null, collapsed: false };
+    const bld = { id: 'B' + (this._bid++), name, x0, z0, x1, z1, h, H1, walls: [], upperMesh: null, upperBox: null, collapsed: false };   // v3.6：补充 h（屋顶精修 / 天桥选址需要）
 
     // —— 底层四面墙（带门洞）—— v2.0：每段沿长边切成 ≤2.35m 的墙板，每块都能被子弹 / 爆炸打碎
     const wallSeg = (ax0, az0, ax1, az1) => {
@@ -438,20 +454,19 @@ export class GameMap {
       up.position.set(cx, H1 + upH / 2, cz); up.castShadow = true; up.receiveShadow = true; g.add(up);
       bld.upperMesh = up; bld.upperBox = this.addBox(x0, H1, z0, x1, h, z1, 'concrete');
     }
-    // —— 室内：地板（碰撞 + 视觉）、天花板、灯 ——
+    // —— 室内：地板（碰撞 + 视觉）、天花板、电灯、各式装饰（v2.9：统一由 interiors.js 生成）——
     this.addBox(x0, 0, z0, x1, FY, z1, 'concrete');
-    const floorMat = new THREE.MeshStandardMaterial({ color: cfg.floorColor || 0x4d545e, roughness: 0.5, metalness: 0.12 });
-    const fl = new THREE.Mesh(new THREE.PlaneGeometry(w - FT * 2, d - FT * 2), floorMat);
+    const deco = dressInterior(this, { bld, x0, z0, x1, z1, h, H1, FT, FY, cx, cz, w, d, doorSide, doorPos: dj, doorWorld, accent, ROUGH, name, floorColor: cfg.floorColor });
+    const flGeo = new THREE.PlaneGeometry(w - FT * 2, d - FT * 2);
+    { const uv = flGeo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (w - FT * 2) / deco.floorTW, uv.getY(i) * (d - FT * 2) / deco.floorTH); }
+    const fl = new THREE.Mesh(flGeo, deco.floorMat);
     fl.rotation.x = -Math.PI / 2; fl.position.set(cx, FY + 0.006, cz); fl.receiveShadow = true; g.add(fl);
-    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(w - FT * 2, d - FT * 2), new THREE.MeshStandardMaterial({ color: 0x2b3037, roughness: 0.9 }));
-    ceil.rotation.x = Math.PI / 2; ceil.position.set(cx, H1 - 0.02, cz); g.add(ceil);
-    // 吸顶灯（发光面板 + 点光源）
-    const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff7e0, emissive: 0xfff1cc, emissiveIntensity: 2.2 });
-    const lampPos = [[cx - w * 0.22, cz - d * 0.2], [cx + w * 0.22, cz + d * 0.2], [cx, cz]];
-    for (const [lx, lz] of lampPos) {
-      const lp = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.05, 0.5), lampMat); lp.position.set(lx, H1 - 0.07, lz); g.add(lp);
-    }
-    if (cfg.light !== false) { const pl = new THREE.PointLight(0xffe9c4, 26, Math.max(w, d) * 1.5, 1.7); pl.position.set(cx, H1 - 0.5, cz); g.add(pl); }
+    const clGeo = new THREE.PlaneGeometry(w - FT * 2, d - FT * 2);
+    { const uv = clGeo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (w - FT * 2) / deco.ceilTW, uv.getY(i) * (d - FT * 2) / deco.ceilTH); }
+    const ceil = new THREE.Mesh(clGeo, deco.ceilMat);
+    ceil.rotation.x = Math.PI / 2; ceil.position.set(cx, H1 - 0.02, cz); ceil.receiveShadow = true; g.add(ceil);
+    bld.interior = { floor: deco.floorStyle, ceil: deco.ceilStyle, lamp: deco.lampStyle, lightColor: deco.lightColor, lamps: deco.lamps, meshes: deco.meshes };
+    if (cfg.light !== false) { const pl = new THREE.PointLight(deco.lightColor, 22, Math.max(w, d) * 1.5, 1.7); pl.position.set(cx, H1 - 0.5, cz); g.add(pl); }
 
     // —— 招牌（门上方）——
     const sign = this._signPlane(name, accent, Math.min(w * 0.62, 6.2), 1.05, sub, ROUGH);
@@ -1433,13 +1448,28 @@ export class GameMap {
     return false;
   }
 
+  // v3.5：重要武器箱（全图一局固定 6 个 · 分别藏在军械库 / 银行金库 / 金融大厦 / 环球金融中心 / 酒店金库 / 地下研究所）
+  _buildWeaponCases() {
+    const cases = [
+      { id: 'wcase_1', x: 262.6, z: 58.4, yaw: 0, y: 0.15, region: 'mil' },          // 西南军械库金库
+      { id: 'wcase_2', x: 46.0, z: 52.6, yaw: Math.PI, y: 0.15, region: 'inner' },    // 主银行金库
+      { id: 'wcase_3', x: 400.8, z: -192.6, yaw: Math.PI, y: 0.15, region: 'cbd' },   // 东岸保险大厦金库
+      { id: 'wcase_4', x: 345.4, z: -262.4, yaw: 0, y: 0.15, region: 'cbd' },         // 环球金融中心金库
+      { id: 'wcase_5', x: -48.4, z: -21.6, yaw: Math.PI, y: 0.15, region: 'inner' },  // 酒店金库
+      { id: 'wcase_6', x: -32.2, z: 2.2, yaw: Math.PI / 2, y: -16.0, region: 'lab' }, // 地下 B3 研究所金库
+    ];
+    for (const c of cases) this.lootSpots.push({ ...c, kind: 'weaponcase' });
+    this.weaponCases = cases.map(c => c.id);
+  }
+
   // 搜刮容器 → 静态碰撞小盒（高度按容器类型）
   _buildLootColliders() {
-    const H = { military: 0.62, medcab: 1.14, toolbox: 0.58, safe: 0.74, trash: 0.9, vaultsafe: 1.36, drawer: 0.62, filecab: 1.36, matpile: 0.92 };
+    const H = { military: 0.62, medcab: 1.14, toolbox: 0.58, safe: 0.74, trash: 0.9, vaultsafe: 1.36, drawer: 0.62, filecab: 1.36, matpile: 0.92, weaponcase: 0.68 };
     for (const sp of this.lootSpots) {
       const h = H[sp.kind] || 0.7, y = sp.y || 0;
       let hx = 0.46, hz = 0.32;
       if (sp.kind === 'vaultsafe') { hx = 0.64; hz = 0.5; }
+      if (sp.kind === 'weaponcase') { hx = 0.6; hz = 0.36; }
       if (sp.kind === 'drawer') { hx = 0.3; hz = 0.27; }
       if (sp.kind === 'filecab') { hx = 0.32; hz = 0.3; }
       if (sp.kind === 'matpile') { hx = 0.9; hz = 0.6; }
@@ -1554,7 +1584,7 @@ export class GameMap {
   _buildSkyline() {
     const T = this.textures;
     const rockM = new THREE.MeshStandardMaterial({ color: 0x55544c, roughness: 1.0, flatShading: true });
-    const isles = [[560, -380, 52], [-620, -210, 70], [-520, 520, 44], [640, 420, 58], [120, 760, 66], [-120, -700, 48], [780, -60, 38], [-820, 180, 40]];
+    const isles = [[760, -560, 60], [-840, -300, 80], [-720, 700, 50], [860, 600, 66], [200, 960, 76], [-200, -930, 56], [1010, -90, 44], [-1060, 240, 48]];
     for (let i = 0; i < isles.length; i++) {
       const [ix, iz, r] = isles[i];
       const base = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.35, 26, 9), rockM); base.position.set(ix, ISLAND.water + 4, iz); base.rotation.y = i * 1.1; this.scene.add(base);
@@ -1563,7 +1593,7 @@ export class GameMap {
       for (let k = 0; k < 5; k++) { const t = new THREE.Mesh(new THREE.ConeGeometry(2.2, 6, 6), new THREE.MeshStandardMaterial({ color: 0x2f4632, roughness: 1 })); t.position.set(ix + (this.rnd() - 0.5) * r * 1.1, ISLAND.water + 17 + this.rnd() * 3, iz + (this.rnd() - 0.5) * r * 1.1); this.scene.add(t); }
     }
     // 岛上灯塔（东侧远岛，红白塔身 + 顶灯）
-    const lh = new THREE.Group(); const lx = 560, lz = -380, r = 52;
+    const lh = new THREE.Group(); const lx = 760, lz = -560, r = 60;
     const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.6, 22, 10), new THREE.MeshStandardMaterial({ color: 0xe8e2d4, roughness: 0.8 })); tower.position.y = 33; lh.add(tower);
     const band = new THREE.Mesh(new THREE.CylinderGeometry(1.95, 2.15, 4, 10), new THREE.MeshStandardMaterial({ color: 0xb23327, roughness: 0.8 })); band.position.y = 38; lh.add(band);
     const lamp = new THREE.Mesh(new THREE.SphereGeometry(1.5, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffe9a8 })); lamp.position.y = 45; lh.add(lamp);

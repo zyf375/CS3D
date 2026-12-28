@@ -1,7 +1,11 @@
 // 本地玩家：第一人称控制、物理、全部武器 / 弹药逻辑（弹匣-备弹-换弹-后坐力-扩散-穿墙-开镜-霰弹-近战-投掷物-购买）
 import * as THREE from 'three';
 import { WEAPONS, DEFAULT_PISTOL, NADE_ORDER, createViewModel } from './weapons.js';
+
+// v3.7：投掷物背包（8 种手雷）+ C4
+const NEW_NADES = () => ({ he: 0, frag: 0, flash: 0, stun: 0, smoke: 0, molotov: 0, incendiary: 0, decoy: 0 });
 import { ROLES, DEFAULT_ROLE } from './roles.js';
+import { CHARM_MAP, CHARM_KEYS, computePassives, MAX_CHARMS } from './charms.js';   // v3.5：徽章系统（技能即徽章）
 
 const R = Math.PI / 180;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -37,11 +41,23 @@ export class Player {
     this.destruct = null; this.build = null; this.buildActive = false;   // v2.0：可破坏场景 / 搭建掩体（由 main 注入）
     this.painT = 0; this.adrenT = 0;              // 止痛药（减伤 30%）/ 肾上腺素（移速 +25%）剩余秒数
     this.coffeeT = 0;                             // v1.7：罐装咖啡（移速 +12%）剩余秒数
+    // v3.1：功能道具状态 —— 指南针 / 御空锁 / 滑翔翼 / 抓钩 / 光学迷彩 / 脉冲雷达 / 开锁器 / 弹簧靴 / 护盾
+    this.compassT = 0; this.compassMax = 30; this.compassTarget = null;
+    this.hoverT = 0; this.gliderT = 0; this.cloakT = 0; this.scanT = 0; this.scanR = 50;
+    this.lootBoostT = 0; this.bootsT = 0; this.guardT = 0;
+    this.grappleT = 0; this.grapple = null;
+    // v3.5：徽章系统 —— 已佩戴徽章（最多 3 枚）/ 被动属性聚合 / 主动技能蓄力与冷却
+    this.charms = [];
+    this.chPass = computePassives([]);
+    this.charmCd = {};            // id -> 剩余冷却秒
+    this.charmUse = null;         // 正在蓄力的主动徽章 { id, t, max, tick, snd, healed }
+    this.dash = null;             // 疾影冲刺 { t, max, dx, dz, speed, dmg, hit:Set }
+    this.wardT = 0; this.furyT = 0; this.invulnT = 0;
     this.hands = null; this.lootAnim = null;      // v1.7：第一人称搜刮双手（搜索 / 拿取时显示）
     this.role = DEFAULT_ROLE;                     // v1.9：职业（兵种）
     this.skillT = 0; this.skillCd = 0; this.skillMax = 0;   // v1.9：职业技能生效剩余秒数 / 冷却
 
-    this.loadout = { primary: null, secondary: null, grenades: { he: 0, flash: 0, smoke: 0, molotov: 0 } };
+    this.loadout = { primary: null, secondary: null, grenades: NEW_NADES(), c4: 0 };
     this.current = 'knife'; this.lastWeapon = 'secondary';
     this.vms = new Map(); this.vm = null;
     this.wstate = { id: 'knife', key: 'knife', ammo: null, reloading: 0, reloadingTotal: 1, drawing: 0, drawTotal: 0.45, nextShot: 0, cycleUntil: 0, spray: 0, lastShot: -10, spreadGrow: 0, snd1: false, snd2: false, snd3: false, boltSnd: false };
@@ -51,6 +67,9 @@ export class Player {
     this.swayX = 0; this.swayY = 0; this.kick = 0; this.recoilDir = 1; this.meleeAnim = 0;
     this.fireLatch = false;
     this.grenades = [];         // 飞行中的投掷物
+    this.decoys = [];           // v3.7：诱饵弹（定时播假枪声）
+    this.c4Plant = 0;           // v3.7：C4 埋设进度 0..1
+    this._c4Tick = -1; this.stunT = 0;   // v3.7：震撼弹减速剩余秒数
     this.fireZones = [];        // 燃烧区域（用于结算伤害）
     this.mouse = { dx: 0, dy: 0, left: false, right: false };
     this.keys = new Set();
@@ -73,11 +92,16 @@ export class Player {
       else if (e.code === 'Digit2') this.switchTo('secondary');
       else if (e.code === 'Digit3') this.switchTo('knife');
       else if (e.code === 'Digit4') this.cycleNade();
+      else if (e.code === 'Digit5') this.switchTo('c4');
       else if (e.code === 'KeyQ') { const l = this.lastWeapon; if (l) this.switchTo(l); }
       else if (e.code === 'KeyX') { this.useSkill(); e.preventDefault(); }   // v1.9：职业技能
+      else if (CHARM_KEYS[e.code]) { if (this.startCharm(CHARM_KEYS[e.code])) e.preventDefault(); }   // v3.5：主动徽章技能（按住蓄力）
     });
-    window.addEventListener('keyup', (e) => { this.keys.delete(e.code); });
-    window.addEventListener('blur', () => { this.keys.clear(); this.mouse.left = false; this.mouse.right = false; });
+    window.addEventListener('keyup', (e) => {
+      this.keys.delete(e.code);
+      if (CHARM_KEYS[e.code]) this.releaseCharmByKey(e.code);      // v3.5：松开 = 释放蓄力技能
+    });
+    window.addEventListener('blur', () => { this.keys.clear(); this.mouse.left = false; this.mouse.right = false; this.cancelCharm(); });
 
     document.addEventListener('mousemove', (e) => {
       if (!this.enabled || this.blocked()) return;
@@ -122,19 +146,395 @@ export class Player {
     const st = (rd.start && (rd.start[this.team] || rd.start.T)) || {};
     const p = DEFAULT_PISTOL[this.team] || 'glock';
     const d = WEAPONS[p];
-    this.loadout = { primary: null, secondary: { id: p, mag: d.mag, reserve: d.reserve }, grenades: { he: 0, flash: 0, smoke: 0, molotov: 0 } };
+    this.loadout = { primary: null, secondary: { id: p, mag: d.mag, reserve: this.maxReserve(d) }, grenades: NEW_NADES(), c4: 0 };
     // v1.9：职业专属初始主武器 + 初始投掷物
     const pd = WEAPONS[st.primary];
-    if (pd) this.loadout.primary = { id: st.primary, mag: pd.mag, reserve: pd.reserve };
+    if (pd) this.loadout.primary = { id: st.primary, mag: pd.mag, reserve: this.maxReserve(pd) };
     if (st.nades) for (const k of NADE_ORDER) if (st.nades[k]) this.loadout.grenades[k] = st.nades[k];
-    this.fireZones = [];
+    this.fireZones = []; this.decoys = [];
+    this.c4Plant = 0; this.stunT = 0;
     this.skillT = 0; this.skillCd = 0;
+  }
+
+  /* ------------------------------ v3.0：阵地「弹药补给箱」补给 ------------------------------ */
+  // 主 / 副武器备弹补满 + 弹匣装满；已有的投掷物补到携带上限（不凭空发新的手雷类型）
+  resupply() {
+    let changed = false;
+    for (const k of ['primary', 'secondary']) {
+      const w = this.loadout && this.loadout[k]; const d = w && WEAPONS[w.id];
+      if (!w || !d) continue;
+      const mx = this.maxReserve(d);
+      if (w.reserve < mx) { w.reserve = mx; changed = true; }
+      if (w.mag < d.mag) { w.mag = d.mag; changed = true; }
+    }
+    const g = this.loadout && this.loadout.grenades;
+    if (g) {
+      for (const k of NADE_ORDER) {
+        if (!(g[k] > 0)) continue;
+        const def = WEAPONS[k]; const max = (def && def.maxCarry) || 2;
+        if (g[k] < max) { g[k] = max; changed = true; }
+      }
+    }
+    if (changed) {
+      if (this.wstate && this.wstate.ammo) { const d = WEAPONS[this.wstate.id]; if (d && this.hud) this.hud.setWeapon(d, this.wstate.ammo.mag, this.wstate.ammo.reserve); }
+      if (g && this.hud) this.hud.setGrenades(g, this.current);
+    }
+    return changed;
+  }
+
+  /* ------------------------------ v3.1：功能道具 ------------------------------ */
+  // 锁定「特定敌方人员」：优先准星前方 45° 内最近的敌人，否则全场最近；excludeId = 换目标时不重复
+  pickCompassTarget(excludeId = null) {
+    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+    let best = null, bs = Infinity;
+    for (const r of this.remote.players.values()) {
+      if (!r.alive || r.inVehicle || r.cop) continue;
+      if (r.info.team === this.team) continue;
+      if (excludeId && r.id === excludeId) continue;
+      const dx = r.x - this.pos.x, dz = r.z - this.pos.z; const d = Math.hypot(dx, dz);
+      if (d > 240) continue;
+      const dot = (dx * fx + dz * fz) / Math.max(0.001, d);
+      const score = d * (dot > 0.7 ? 0.6 : dot > 0 ? 0.85 : 1.25);
+      if (score < bs) { bs = score; best = r; }
+    }
+    return best ? { id: best.id, name: best.info.name || '敌方人员' } : null;
+  }
+
+  breakCloak() {
+    if (this.cloakT <= 0) return;
+    this.cloakT = 0;
+    if (this.netSend) this.netSend({ t: 'fx', kind: 'cloak', dur: 0 });
+    this.hud.notify('◌ 光学迷彩解除：开火现形', 'warn');
+  }
+
+  useFuncItem(id) {
+    if (!this.alive || this.frozen) return { ok: false, why: '现在无法使用道具' };
+    const inVehMatters = { sky_lock: 1, glider: 1, grapple: 1 };
+    if (this.inVehicle && inVehMatters[id]) return { ok: false, why: '载具里不能使用这个道具' };
+    const ok = (msg, sfx = 'pickup') => { this.hud.notify(msg, 'kill'); this.sfx.play(sfx, { vol: 0.8 }); return { ok: true }; };
+
+    if (id === 'compass') {
+      if (this.compassT > 0 && this.compassTarget) { const cur = this.remote.players.get(this.compassTarget); if (cur && cur.alive) { /* 再次使用 = 换下一个目标 */ } }
+      const t = this.pickCompassTarget(this.compassT > 0 ? this.compassTarget : null);
+      if (!t) return { ok: false, why: '没有可锁定的敌方人员（附近 240m 内没有敌人）' };
+      this.compassTarget = t.id; this.compassT = 30; this.compassMax = 30;
+      return ok(`◎ 猎犬指南针锁定「${t.name}」：屏幕罗盘指路 + 雷达金色菱形（30 秒）`, 'buy');
+    }
+    if (id === 'sky_lock') {
+      if (this.hoverT > 0) return { ok: false, why: '御空锁正在生效中' };
+      if (this.onGround) { this.vel.y = 6.0; this.onGround = false; }     // 地面使用：先轻跃再悬停
+      else if (this.vel.y < 0) this.vel.y = 0;
+      this.hoverT = 1.0; this.jumpHeld = true; this.gliderT = 0;
+      return ok('⇪ 御空锁：空中悬浮 1 秒（重力失效）', 'jump');
+    }
+    if (id === 'glider') {
+      this.gliderT = 12;
+      return ok('⌃ 滑翔翼展开：12 秒内缓降（下落速度封顶 1.6m/s）', 'draw');
+    }
+    if (id === 'grapple') {
+      if (this.grappleT > 0) return { ok: false, why: '抓钩还在拉拽中' };
+      const o = this.getEyePos(new THREE.Vector3()); const d = this.getForward(new THREE.Vector3());
+      const hit = this.map.raycast(o, d, 28);
+      if (!hit || hit.t < 2.2) return { ok: false, why: '抓钩没钩到 28m 内的表面（把准星对准墙 / 屋顶 / 高架桥）' };
+      const n = hit.normal || [0, 1, 0], pt = hit.point;
+      this.grapple = { x: pt[0] + n[0] * 0.8, y: pt[1] + 1.3, z: pt[2] + n[2] * 0.8 };
+      this.grappleT = 0.7; this.hoverT = 0; this.gliderT = 0; this.onGround = false;
+      return ok(`↗ 磁力抓钩命中 ${hit.t.toFixed(1)}m：拉拽中`, 'draw');
+    }
+    if (id === 'cloak') {
+      this.cloakT = 10;
+      if (this.netSend) this.netSend({ t: 'fx', kind: 'cloak', dur: 10 });
+      return ok('◌ 光学迷彩启动：隐身 10 秒（开火会立刻现形）', 'buy');
+    }
+    if (id === 'pulse_radar') {
+      this.scanT = 10; this.scanR = 50;
+      return ok('◉ 脉冲雷达启动：10 秒内 50m 内所有敌人雷达显形', 'buy');
+    }
+    if (id === 'lockpick') {
+      this.lootBoostT = 60;
+      return ok('⚿ 电子开锁器接入：60 秒内搜刮读条时间减半', 'unlock');
+    }
+    if (id === 'stim') {
+      this.applyHeal(35, 0); this.adrenT = Math.max(this.adrenT || 0, 8);
+      return ok('↯ 强心针：+35 生命，8 秒内移速 +25%', 'pickup');
+    }
+    if (id === 'spring_boots') {
+      this.bootsT = 15;
+      return ok('⤒ 弹簧战靴：15 秒内跳跃高度 +45%', 'jump');
+    }
+    if (id === 'aegis') {
+      this.guardT = 6; this.applyHeal(0, 70);
+      return ok('⬡ 应急护盾展开：+70 护甲，6 秒内受伤 -35%', 'buy');
+    }
+    return { ok: false, why: '未知的功能道具' };
+  }
+
+  /* ══════════════════════════ v3.5：徽章系统（技能即徽章） ══════════════════════════ */
+  maxReserve(def) { return Math.round((def.reserve || 0) * ((this.chPass && this.chPass.reserveMul) || 1)); }   // 弹药徽章：备弹上限 +40%
+
+  syncCharms() { if (this.netSend) this.netSend({ t: 'charms', list: this.charms.slice(0, MAX_CHARMS) }); }
+
+  recomputeCharms() {
+    const prev = this.chPass || computePassives([]);
+    this.chPass = computePassives(this.charms);
+    if (this.loadout && prev.reserveMul !== this.chPass.reserveMul) {
+      for (const k of ['primary', 'secondary']) {
+        const w = this.loadout[k]; const d = w && WEAPONS[w.id]; if (!w || !d) continue;
+        const mx = this.maxReserve(d);
+        w.reserve = this.chPass.reserveMul > prev.reserveMul ? mx : Math.min(w.reserve, mx);
+      }
+      this.syncHudAmmo();
+    }
+  }
+
+  equipCharm(id) {
+    const c = CHARM_MAP[id];
+    if (!c) return { ok: false, why: '未知徽章' };
+    if (this.charms.includes(id)) return { ok: false, why: '已经佩戴了这枚徽章' };
+    if (this.charms.length >= MAX_CHARMS) return { ok: false, why: `最多佩戴 ${MAX_CHARMS} 枚徽章（先在背包徽章栏里点一枚卸下）` };
+    this.charms.push(id);
+    this.recomputeCharms(); this.syncCharms();
+    const tip = c.kind === 'active' ? `按住 ${c.keyLabel} 蓄力，松开释放` : c.short;
+    return { ok: true, msg: `已佩戴「${c.name}」：${tip}` };
+  }
+
+  unequipCharm(id) {
+    const i = this.charms.indexOf(id);
+    if (i < 0) return { ok: false, why: '没有佩戴这枚徽章' };
+    this.charms.splice(i, 1);
+    if (this.charmUse && this.charmUse.id === id) this.cancelCharm();
+    this.recomputeCharms(); this.syncCharms();
+    return { ok: true, msg: `已卸下「${CHARM_MAP[id].name}」（放回背包）` };
+  }
+
+  // 击杀回复（血玉徽章）：本地结算的击杀（单机 / NPC / 警员）用；联机击杀玩家由服务器结算
+  _charmKillHeal() {
+    const kh = (this.chPass && this.chPass.killHeal) || 0;
+    if (kh <= 0 || !this.alive || this.hp >= 100 || this.hp <= 0) return;
+    const before = this.hp;
+    this.applyHeal(kh, 0);
+    if (this.solo || !this.netSend) { if (this.hp > before) this.hud.notify(`❤ 血玉徽章：击杀回复 +${this.hp - before} 生命`, 'kill'); }
+    else this.hud.notify(`❤ 血玉徽章：击杀回复 +${kh} 生命`, 'kill');
+  }
+
+  /* ---------- 主动技能：按住蓄力 → 松开释放 ---------- */
+  startCharm(id) {
+    if (!this.alive || this.frozen || this.inVehicle || this.dash) return false;
+    const c = CHARM_MAP[id];
+    if (!c || c.kind !== 'active' || !this.charms.includes(id)) return false;
+    if (this.charmUse) return false;
+    const cd = this.charmCd[id] || 0;
+    if (cd > 0) { this.hud.notify(`${c.name} 冷却中（${Math.ceil(cd)} 秒）`, 'warn'); this.sfx.play('deny', { vol: 0.5 }); return false; }
+    this.charmUse = { id, t: 0, max: c.charge, tick: 0, snd: 0, healed: 0, fullSnd: false };
+    this.sfx.play('charge', { vol: 0.6 });
+    return true;
+  }
+
+  cancelCharm() {
+    if (!this.charmUse) return;
+    this.charmUse = null;
+    if (this.hud && this.hud.setCharge) this.hud.setCharge(0, null);
+  }
+
+  releaseCharmByKey(code) {
+    const id = CHARM_KEYS[code];
+    if (!id || !this.charmUse || this.charmUse.id !== id) return;
+    this.releaseCharm();
+  }
+
+  releaseCharm() {
+    const u = this.charmUse; if (!u) return;
+    this.charmUse = null;
+    if (this.hud && this.hud.setCharge) this.hud.setCharge(0, null);
+    const c = CHARM_MAP[u.id]; if (!c) return;
+    const frac = Math.max(0, Math.min(1, u.t / u.max));
+    if (u.id === 'ch_mend') {                        // 回春：引导型，至少引导一小会儿才进冷却
+      if (u.healed <= 0 && u.t < 0.15) return;
+      this.charmCd[u.id] = c.cd * (this.chPass.cdMul || 1);
+      if (u.healed > 0) this.hud.notify(`💚 回春徽章：共回复 ${u.healed} 生命`, 'kill');
+      return;
+    }
+    if (frac < (c.minFrac || 0.12)) { this.sfx.play('deny', { vol: 0.4 }); return; }    // 蓄力太短：取消，不进冷却
+    this.charmCd[u.id] = c.cd * (this.chPass.cdMul || 1);
+    if (u.id === 'ch_quake') this._castQuake(frac);
+    else if (u.id === 'ch_blitz') this._castBlitz(frac);
+    else if (u.id === 'ch_ward') this._castWard(frac);
+    else if (u.id === 'ch_rail') this._castRail(frac);
+    else if (u.id === 'ch_fury') this._castFury(frac);
+  }
+
+  _updateCharms(dt, time) {
+    for (const k in this.charmCd) if (this.charmCd[k] > 0) this.charmCd[k] = Math.max(0, this.charmCd[k] - dt);
+    if (this.wardT > 0) this.wardT = Math.max(0, this.wardT - dt);
+    if (this.furyT > 0) this.furyT = Math.max(0, this.furyT - dt);
+    if (this.invulnT > 0) this.invulnT = Math.max(0, this.invulnT - dt);
+    // 冲刺中：残影 + 碰到的敌人吃伤害
+    if (this.dash) {
+      const d = this.dash; d.t -= dt;
+      d.trail = (d.trail || 0) - dt;
+      if (d.trail <= 0) { d.trail = 0.035; this.effects.dashGhost && this.effects.dashGhost(this.pos, this.yaw, 0x5fd7ff); }
+      const list = [];
+      for (const t of this._enemiesInRadius(this.pos.x, this.pos.y + 0.6, this.pos.z, 1.7, 2.4)) {
+        if (d.hit.has(t.r.id)) continue;
+        d.hit.add(t.r.id); list.push({ r: t.r, dmg: d.dmg });
+      }
+      if (list.length) { this._skillDamage(list, { weapon: 'ch_blitz', ap: 0.9 }); this.sfx.play('knife_hit', { vol: 0.8 }); }
+      if (d.t <= 0) this.dash = null;
+    }
+    const u = this.charmUse;
+    if (u) {
+      const c = CHARM_MAP[u.id];
+      if (!this.alive || this.frozen || !this.charms.includes(u.id)) { this.cancelCharm(); }
+      else {
+        u.t = Math.min(u.max, u.t + dt);
+        const k = u.t / u.max;
+        if (this.hud && this.hud.setCharge) this.hud.setCharge(k, c);      // 屏幕中下方蓄力条
+        u.snd -= dt;
+        if (u.snd <= 0) {
+          u.snd = 0.15;
+          this.effects.charmCharge && this.effects.charmCharge(this.pos, k, c.color || 0xffb347, u.id);
+          if (k < 0.98) this.sfx.play('charge_tick', { vol: 0.3 + 0.35 * k, rate: 0.75 + k * 0.7 });
+          else if (!u.fullSnd) { u.fullSnd = true; this.sfx.play('charge_full', { vol: 0.8 }); }
+        }
+        if (c.channel) {                             // 回春：按住期间每 0.5 秒回 12 生命（满 2 秒共 48）
+          u.tick += dt;
+          if (u.tick >= 0.5) {
+            u.tick -= 0.5;
+            if (this.hp < 100 && this.hp > 0) { const before = this.hp; this.applyHeal(12, 0); u.healed += (this.solo || !this.netSend) ? Math.min(12, this.hp - before) : 12; this.effects.healPuff && this.effects.healPuff(this.pos); }
+            this.sfx.play('pickup', { vol: 0.45 });
+          }
+          if (u.t >= u.max) this.releaseCharm();
+        }
+      }
+    }
+    if (this.hud && this.hud.updateCharms) this.hud.updateCharms(this, dt);
+  }
+
+  // 范围内的敌方目标（真人玩家 / NPC / 警员）
+  _enemiesInRadius(cx, cy, cz, radius, maxDy = 3.0) {
+    const out = [];
+    this.remote.forEach((r) => {
+      if (!r.alive || r.inVehicle) return;
+      if (!(r.cop || r.npc || r.info.team !== this.team)) return;
+      if (Math.abs((r.y + 0.9) - cy) > maxDy) return;
+      const d = Math.hypot(r.x - cx, r.z - cz);
+      if (d > radius) return;
+      out.push({ r, d });
+    });
+    return out;
+  }
+
+  _skillDamage(list, opts = {}) {
+    if (!list || !list.length) return;
+    const local = [], net = [];
+    for (const t of list) (this.solo || t.r.cop || t.r.npc ? local : net).push(t);
+    for (const t of local) {
+      const dmg = Math.max(1, Math.round(t.dmg));
+      const res = this.remote.soloDamage(t.r.id, dmg, { part: 'body', dmg });
+      if (res) {
+        this.hud.damageNumber && this.hud.damageNumber([t.r.x, t.r.y + 1.3, t.r.z], dmg, false);
+        if (res.killed) { this.sfx.play('kill', { vol: 0.8 }); this._charmKillHeal(); }
+      }
+    }
+    if (net.length && this.netSend) {
+      this.netSend({ t: 'skillHit', weapon: opts.weapon || 'charm', ap: opts.ap || 0.9, targets: net.map(t => ({ id: t.r.id, dmg: Math.max(1, Math.round(t.dmg)), part: 'body' })) });
+    }
+  }
+
+  _destructArea(cx, cy, cz, radius, dmg) {
+    const ds = this.destruct; if (!ds || !ds.pieces) return;
+    for (const p of ds.pieces.values()) {
+      if (!p || p.destroyed || !p.box) continue;
+      const b = p.box;
+      const px = (b.minX + b.maxX) / 2, py = (b.minY + b.maxY) / 2, pz = (b.minZ + b.maxZ) / 2;
+      if (Math.hypot(px - cx, py - cy, pz - cz) > radius) continue;
+      try { ds.damage(p, dmg, { src: 'collapse' }); } catch (e) {}
+    }
+  }
+
+  _castQuake(frac) {
+    const radius = 3.2 + 4.6 * frac, dmg = 20 + 70 * frac;
+    const cx = this.pos.x, cy = this.pos.y + 0.4, cz = this.pos.z;
+    this.effects.shockwave && this.effects.shockwave([cx, this.pos.y + 0.1, cz], radius, 0xffb347);
+    this.sfx.play('charm_quake', { vol: 1.0 });
+    this.effects.shake = Math.max(this.effects.shake, 0.5 + frac * 0.4);
+    if (this.netSend) this.netSend({ t: 'fx', kind: 'charm_quake', x: cx, y: this.pos.y, z: cz, r: radius });
+    const list = [];
+    for (const t of this._enemiesInRadius(cx, cy, cz, radius, 3.2)) {
+      const f = Math.pow(Math.max(0, 1 - t.d / radius), 0.7);
+      list.push({ r: t.r, dmg: dmg * (0.45 + 0.55 * f) });
+      if (t.r.npc || t.r.cop) {
+        const dx = t.r.x - cx, dz = t.r.z - cz, hl = Math.hypot(dx, dz) || 1;
+        const kpdf = (4 + 7 * frac) * f;
+        if (t.r.knock) { t.r.knock.x += dx / hl * kpdf; t.r.knock.z += dz / hl * kpdf; t.r.knock.t = 0.3; }
+      }
+    }
+    this._skillDamage(list, { weapon: 'ch_quake', ap: 0.9 });
+    this._destructArea(cx, cy, cz, radius, 55 + 75 * frac);
+    if (this.onGround) { this.vel.y = Math.max(this.vel.y, 2.0 + frac); this.onGround = false; }
+  }
+
+  _castBlitz(frac) {
+    const dist = 4.5 + 11 * frac;
+    const dur = 0.16 + 0.1 * frac;
+    const dx = -Math.sin(this.yaw), dz = -Math.cos(this.yaw);
+    this.dash = { t: dur, max: dur, dx, dz, speed: dist / dur, dmg: 25 + 20 * frac, hit: new Set(), trail: 0 };
+    this.invulnT = Math.max(this.invulnT, dur + 0.15);
+    this.vel.y = 0; this.onGround = false; this.hoverT = 0;
+    this.effects.dashBurst && this.effects.dashBurst(this.pos, 0x5fd7ff);
+    this.sfx.play('charm_blitz', { vol: 0.95 });
+    if (this.netSend) this.netSend({ t: 'fx', kind: 'charm_blitz', x: this.pos.x, y: this.pos.y, z: this.pos.z, dx, dz, d: dist });
+  }
+
+  _castWard(frac) {
+    const armor = Math.round(20 + 45 * frac), dur = 5 + 2 * frac;
+    this.wardT = dur; this.applyHeal(0, armor);
+    this.effects.wardBurst && this.effects.wardBurst(this.pos, 0xffd86b, dur);
+    this.sfx.play('charm_ward', { vol: 0.95 });
+    if (this.netSend) this.netSend({ t: 'fx', kind: 'charm_ward', x: this.pos.x, y: this.pos.y, z: this.pos.z, dur });
+    this.hud.notify(`🛡 圣盾徽章：+${armor} 护甲 · ${dur.toFixed(1)} 秒内受伤 -25%`, 'kill');
+  }
+
+  _castRail(frac) {
+    const eye = this.getEyePos(new THREE.Vector3());
+    const dir = this.getForward(new THREE.Vector3());
+    const MAXD = 70;
+    const wall = this.map.raycast(eye, dir, MAXD);
+    const wallT = wall ? wall.t : MAXD;
+    const end = [eye.x + dir.x * wallT, eye.y + dir.y * wallT, eye.z + dir.z * wallT];
+    const dmg = 30 + 90 * frac;
+    this.effects.beam && this.effects.beam([eye.x + dir.x * 0.6, eye.y - 0.14 + dir.y * 0.6, eye.z + dir.z * 0.6], end, 0xff7a59, 0.28 + frac * 0.12);
+    if (wall) { this.effects.explosion([end[0], end[1] + 0.15, end[2]], 1.8 + frac * 1.6); this._destructArea(end[0], end[1], end[2], 2.2, 60 + 60 * frac); }
+    this.sfx.play('charm_rail', { vol: 1.0 });
+    this.effects.shake = Math.max(this.effects.shake, 0.45 + frac * 0.2);
+    if (this.netSend) this.netSend({ t: 'fx', kind: 'charm_rail', fx: eye.x, fy: eye.y - 0.14, fz: eye.z, tx: end[0], ty: end[1], tz: end[2] });
+    const list = [];
+    this.remote.forEach((r) => {
+      if (!r.alive || r.inVehicle) return;
+      if (!(r.cop || r.npc || r.info.team !== this.team)) return;
+      const rx = r.x - eye.x, ry = r.y + 1.0 - eye.y, rz = r.z - eye.z;
+      const t = rx * dir.x + ry * dir.y + rz * dir.z;
+      if (t < 0.4 || t > wallT + 1.2) return;
+      const px = rx - dir.x * t, py = ry - dir.y * t, pz = rz - dir.z * t;
+      if (Math.hypot(px, py, pz) > 1.15) return;
+      list.push({ r, dmg });
+    });
+    this._skillDamage(list, { weapon: 'ch_rail', ap: 1.0 });
+  }
+
+  _castFury(frac) {
+    const dur = Math.round((6 + 3 * frac) * 10) / 10;
+    this.furyT = dur;
+    this.effects.furyAura && this.effects.furyAura(this.pos, 0xff4d4d, dur);
+    this.sfx.play('charm_fury', { vol: 0.95 });
+    if (this.netSend) this.netSend({ t: 'fx', kind: 'charm_fury', x: this.pos.x, y: this.pos.y, z: this.pos.z, dur });
+    this.hud.notify(`🔥 血怒：${dur.toFixed(0)} 秒内移速 +22% · 射速 +30% · 换弹 +30%`, 'kill');
   }
 
   /* ------------------------------ v1.9：职业 / 技能 ------------------------------ */
   roleDef() { return ROLES[this.role] || ROLES[DEFAULT_ROLE]; }
   setRole(id) { if (ROLES[id]) { this.role = id; this.skillT = 0; this.skillCd = 0; if (this.hud && this.hud._updateSkillHud) this.hud._updateSkillHud(); } }
-  canRoleUse(id) { const rd = this.roleDef(); return !rd.weapons || rd.weapons.indexOf(id) >= 0; }
+  canRoleUse(id) { if (id === 'c4') return true; const rd = this.roleDef(); return !rd.weapons || rd.weapons.indexOf(id) >= 0; }   // v3.7：C4 不限职业（仅 T 可携带）
 
   useSkill() {
     if (!this.alive || this.frozen || this.inVehicle) return { ok: false, why: '现在不能使用技能' };
@@ -143,7 +543,7 @@ export class Player {
     if (rd.id === 'medic') {
       if (this.hp >= 100) { this.hud.notify('生命值已满，不需要急救', ''); return { ok: false, why: '生命已满' }; }
       const heal = Math.min(50, 100 - this.hp);
-      this.skillCd = sk.cd; this.skillMax = sk.cd;
+      this.skillCd = sk.cd * (this.chPass.skillCdMul || 1); this.skillMax = this.skillCd;
       this.applyHeal(heal, 0);
       this.hud.notify(`战地急救 +${heal} HP`, 'kill');
       this.sfx.play('pickup', { vol: 0.8 });
@@ -151,12 +551,12 @@ export class Player {
     }
     if (rd.id === 'breacher') {
       if (!this.loadout.grenades.he) { this.hud.notify('需要至少 1 颗高爆手雷（商店买 HE，按 4 切换）', 'warn'); return { ok: false, why: '没有 HE' }; }
-      this.skillT = sk.dur; this.skillCd = sk.cd; this.skillMax = sk.cd;
+      this.skillT = sk.dur; this.skillCd = sk.cd * (this.chPass.skillCdMul || 1); this.skillMax = this.skillCd;
       this.hud.notify(`高爆改装就绪：${sk.dur} 秒内投出的下一颗 HE 伤害 +60% · 范围 +30%`, 'kill');
       this.sfx.play('buy', { vol: 0.8 });
       return { ok: true };
     }
-    this.skillT = sk.dur; this.skillCd = sk.cd; this.skillMax = sk.cd;
+    this.skillT = sk.dur; this.skillCd = sk.cd * (this.chPass.skillCdMul || 1); this.skillMax = this.skillCd;
     if (rd.id === 'assault') this.hud.notify(`${sk.name}：移速 +35% · 换弹 +35%（${sk.dur} 秒）`, 'kill');
     else if (rd.id === 'sniper') this.hud.notify(`${sk.name}：扩散 / 后坐力 -70%（${sk.dur} 秒）`, 'kill');
     else if (rd.id === 'scout') this.hud.notify(`${sk.name}：35m 内敌人 / 警员已显形（${sk.dur} 秒）`, 'kill');
@@ -182,13 +582,15 @@ export class Player {
       id = w.id; ammo = w;
     } else if (key.startsWith('nade:')) {
       const g = key.slice(5); if (!this.loadout.grenades[g]) return; id = g;
+    } else if (key === 'c4') {
+      if (!this.loadout.c4) return; id = 'c4';
     } else return;
 
     const def = WEAPONS[id];
     this.lastWeapon = this.current;
     this.current = key;
     this.wstate = {
-      id, key, ammo, reloading: 0, reloadingTotal: Math.max(0.3, def.reload || 1), drawing: (def.draw || 0.5) * ((this.role === 'assault' && this.skillT > 0) ? 0.65 : 1), drawTotal: (def.draw || 0.5) * ((this.role === 'assault' && this.skillT > 0) ? 0.65 : 1),
+      id, key, ammo, reloading: 0, reloadingTotal: Math.max(0.3, def.reload || 1), drawing: (def.draw || 0.5) * ((this.role === 'assault' && this.skillT > 0) ? 0.65 : 1) * (this.chPass.draw || 1), drawTotal: (def.draw || 0.5) * ((this.role === 'assault' && this.skillT > 0) ? 0.65 : 1) * (this.chPass.draw || 1),
       nextShot: 0, cycleUntil: 0, spray: 0, lastShot: -10, spreadGrow: 0, snd1: false, snd2: false, snd3: false, boltSnd: false,
     };
     this.scopeLevel = 0; this.scopeZoom = 1; this.fov = 75; this.camera.fov = 75; this.camera.updateProjectionMatrix();
@@ -217,6 +619,7 @@ export class Player {
     if (this.loadout.secondary) list.push('secondary');
     list.push('knife');
     for (const k of NADE_ORDER) if (this.loadout.grenades[k] > 0) list.push('nade:' + k);
+    if (this.loadout.c4) list.push('c4');
     let i = list.indexOf(this.current);
     if (i < 0) i = 0;
     const n = (i + dir + list.length) % list.length;
@@ -226,10 +629,11 @@ export class Player {
   reload() {
     const st = this.wstate, def = WEAPONS[st.id];
     if (!this.alive || this.frozen) return;
-    if (def.type === 'knife' || def.type === 'grenade') return;
+    if (def.type === 'knife' || def.type === 'grenade' || def.type === 'c4') return;
     if (st.reloading > 0 || st.drawing > 0 || !st.ammo) return;
     if (st.ammo.mag >= def.mag || st.ammo.reserve <= 0) return;
-    const rlMul = (this.role === 'assault' && this.skillT > 0) ? 0.65 : 1;    // v1.9 疾风冲刺：换弹 +35%
+    let rlMul = (this.role === 'assault' && this.skillT > 0) ? 0.65 : 1;    // v1.9 疾风冲刺：换弹 +35%
+    rlMul *= (this.chPass.reload || 1) * (this.furyT > 0 ? 0.7 : 1);        // v3.5 猎手徽章 / 血怒
     st.reloading = def.reload * rlMul; st.reloadingTotal = st.reloading;
     st.snd1 = st.snd2 = st.snd3 = false;
     this.scopeLevel = 0; this.scopeZoom = 1; this.hud.setScope(0, def);
@@ -238,6 +642,12 @@ export class Player {
   /* ------------------------------- 购买 ------------------------------- */
 
   canBuy(item) {
+    if (item === 'c4') {   // v3.7：C4 炸弹（T 专属 · 经典团战 / 单机）
+      if (!this.solo && this.team !== 'T') return { ok: false, why: '只有恐怖分子 T 能携带 C4（CT 负责拆弹）' };
+      if (!this.solo && this.G && this.G.mode && this.G.mode !== 'classic') return { ok: false, why: 'C4 仅在经典团战 / 训练场 / 故事模式可用' };
+      if (this.loadout.c4) return { ok: false, why: '已经带着 C4 了' };
+      return this.money >= 800 ? { ok: true } : { ok: false, why: '金钱不足' };
+    }
     const def = WEAPONS[item];
     if (def) {
       if (!this.solo && def.team && def.team !== this.team) return { ok: false, why: '该阵营不可购买' };
@@ -245,10 +655,15 @@ export class Player {
       if (this.money < def.price) return { ok: false, why: '金钱不足' };
       if (def.slot === 'grenade') {
         let total = 0; for (const k of NADE_ORDER) total += this.loadout.grenades[k];
-        if (total >= 4) return { ok: false, why: '投掷物已满（最多 4 个）' };
+        if (total >= 5) return { ok: false, why: '投掷物已满（最多 5 个）' };
         if (this.loadout.grenades[item] >= def.maxCarry) return { ok: false, why: '该投掷物已达上限' };
       }
       return { ok: true };
+    }
+    if (item === 'c4') {
+      if (!this.solo && this.team !== 'T') return { ok: false, why: '只有恐怖分子 T 能携带 C4（CT 负责拆弹）' };
+      if (this.loadout.c4) return { ok: false, why: '已经带着 C4 了' };
+      return this.money >= 800 ? { ok: true } : { ok: false, why: '金钱不足' };
     }
     if (item === 'kevlar') return this.armor >= 100 ? { ok: false, why: '已有护甲' } : this.money >= 650 ? { ok: true } : { ok: false, why: '金钱不足' };
     if (item === 'helmet') return this.helmet ? { ok: false, why: '已有头盔' } : this.money >= 1000 ? { ok: true } : { ok: false, why: '金钱不足' };
@@ -267,6 +682,9 @@ export class Player {
       } else if (def.slot === 'grenade') {
         this.loadout.grenades[item]++;
         this.hud.setGrenades(this.loadout.grenades, this.current);
+      } else if (def.slot === 'c4') {
+        this.loadout.c4 = 1;
+        this.switchTo('c4');
       }
       this.money -= def.price;
       if (this.solo) this.hud.setMoney(this.money);
@@ -303,18 +721,22 @@ export class Player {
     if (respawn) {                       // v2.3：阵亡 30 秒后重生 —— 保留武器（补满弹药），护甲/头盔由 setVital 带入
       for (const k of ['primary', 'secondary']) {
         const w = this.loadout[k]; const d = w && WEAPONS[w.id];
-        if (w && d) { w.mag = d.mag; w.reserve = d.reserve; }
+        if (w && d) { w.mag = d.mag; w.reserve = this.maxReserve(d); }
       }
       this.grenades = [];
     }
     this.pos.set(x, y, z); this.vel.set(0, 0, 0);
     this.skillT = 0; this.skillCd = 0;                                   // v1.9：重生清空技能计时
+    this.compassT = 0; this.compassTarget = null; this.hoverT = 0; this.gliderT = 0; this.cloakT = 0; this.scanT = 0;
+    this.lootBoostT = 0; this.bootsT = 0; this.guardT = 0; this.grappleT = 0; this.grapple = null;   // v3.1：重生清空功能道具状态
+    this.cancelCharm(); this.dash = null; this.wardT = 0; this.furyT = 0; this.invulnT = 0;          // v3.5：清空徽章技能进行中状态（已佩戴徽章保留）
     if (this.char) this.physics.teleportCharacter(this.char, x, y, z);
     this._px = x; this._pz = z;
     this.yaw = yaw || 0; this.pitch = 0; this.onGround = true; this.crouch = false; this.crouchT = 0; this.eyeH = 1.66;
     this.recoverPitch = 0; this.recoverYaw = 0; this.alive = true; this.hp = 100;
     this.scopeLevel = 0; this.scopeZoom = 1; this.fov = 75;
-    this.grenades = []; this.fireZones = [];
+    this.grenades = []; this.fireZones = []; this.decoys = [];
+    this.c4Plant = 0; this.stunT = 0; this._c4Tick = -1;
     if (reset) { this.resetLoadout(); }
     const first = this.loadout.primary ? 'primary' : 'secondary';
     if (!this.loadout.secondary && !this.loadout.primary) { this.resetLoadout(); }
@@ -349,6 +771,11 @@ export class Player {
     if (this.solo || !this.netSend) { this.money = Math.max(0, this.money - amt); this.hud.setMoney(this.money); }
     else this.netSend({ t: 'spend', amt });
   }
+  // v3.5：击杀赏金（贪婪徽章 killMul +15%，单机 / NPC / 警员击杀赏金走这里）
+  earnKillMoney(amt) {
+    const mul = (this.chPass && this.chPass.killMul) || 1;
+    this.earnMoney(Math.round((Number(amt) || 0) * mul));
+  }
   earnMoney(amt) {
     amt = Math.max(0, Math.round(amt));
     if (this.solo || !this.netSend) { this.money += amt; this.hud.setMoney(this.money); }
@@ -373,6 +800,24 @@ export class Player {
       m = { ...m, hp: Math.min(100, m.hp + Math.round(dmgIn * 0.3)) };
       this.hud.notify('止痛药生效：本次伤害 -30%', '');
     }
+    // v3.1 应急护盾发生器：6 秒内受到的伤害 -35%
+    if (this.guardT > 0 && dmgIn > 0 && m.hp > 0) {
+      m = { ...m, hp: Math.min(100, m.hp + Math.round(dmgIn * 0.35)) };
+      this.hud.notify('⬡ 应急护盾生效：本次伤害 -35%', '');
+    }
+    // v3.5 圣盾徽章：护盾罩期间受到伤害 -25%
+    if (this.wardT > 0 && dmgIn > 0 && m.hp > 0) {
+      m = { ...m, hp: Math.min(100, m.hp + Math.round(dmgIn * 0.25)) };
+    }
+    // v3.5 疾影徽章：冲刺无敌帧（无视本次伤害）
+    if (this.invulnT > 0 && dmgIn > 0 && m.hp > 0) {
+      m = { ...m, hp: Math.min(100, m.hp + Math.round(dmgIn)) };
+      this.hud.notify('⚡ 疾影无敌：闪避了本次伤害', '');
+    }
+    // v3.5 铁壁徽章：单机由本地结算减伤（联机由服务器按 charms 白名单结算）
+    if ((this.solo || !this.netSend) && (this.chPass.dmgTaken || 1) < 1 && dmgIn > 0 && m.hp > 0) {
+      m = { ...m, hp: Math.min(100, m.hp + Math.round(dmgIn * (1 - this.chPass.dmgTaken))) };
+    }
     this.hp = m.hp; this.armor = m.armor; this.helmet = !!m.helmet;
     this.hud.setVital(this.hp, this.armor, this.helmet);
     if (m.dmg > 0) {
@@ -387,6 +832,11 @@ export class Player {
     if (!this.alive) return;
     if (this.inVehicle && this.vehicles) this.vehicles.exit(true, true);
     this.alive = false; this.hp = 0; this.crouch = false;
+    if (this.cloakT > 0 && this.netSend) this.netSend({ t: 'fx', kind: 'cloak', dur: 0 });   // v3.1：阵亡时解除隐身
+    this.compassT = 0; this.compassTarget = null; this.hoverT = 0; this.gliderT = 0; this.cloakT = 0; this.scanT = 0;
+    this.lootBoostT = 0; this.bootsT = 0; this.guardT = 0; this.grappleT = 0; this.grapple = null;
+    this.cancelCharm(); this.dash = null; this.wardT = 0; this.furyT = 0; this.invulnT = 0;          // v3.5：阵亡终止徽章技能
+    this.c4Plant = 0; this.stunT = 0; this.decoys = [];                                              // v3.7：阵亡取消埋设 / 减速
     this.skillT = 0;                                                     // v1.9：阵亡时职业技能结束
     if (this.char) this.physics.teleportCharacter(this.char, this.pos.x, -60, this.pos.z);
     this.scopeLevel = 0; this.scopeZoom = 1; this.scopeZoom = 1;
@@ -414,6 +864,7 @@ export class Player {
     if (st.drawing > 0 || st.reloading > 0 || time < st.nextShot || time < st.cycleUntil) return;
 
     if (def.type === 'grenade') { this.throwGrenade(def, time); return; }
+    if (def.type === 'c4') return;          // v3.7：C4 由 _updateC4Plant 按住左键埋设
     if (def.type === 'knife') { this.melee(def, time); return; }
 
     if (st.ammo.mag <= 0) {
@@ -423,11 +874,12 @@ export class Player {
       return;
     }
     this.fireLatch = true;
+    if (this.cloakT > 0) this.breakCloak();     // v3.1：开火立刻现形
     const scoped = this.scopeLevel > 0;
     st.ammo.mag -= 1;
     if (time - st.lastShot > 0.45) { st.spray = 0; this.recoilDir = Math.random() < 0.5 ? 1 : -1; }
     st.spray += 1; st.lastShot = time;
-    st.nextShot = time + 60 / def.rpm;
+    st.nextShot = time + 60 / (def.rpm * (this.furyT > 0 ? 1.3 : 1));       // v3.5 血怒：射速 +30%
 
     const camPos = this.camera.position;
     const origin = new THREE.Vector3(camPos.x, camPos.y, camPos.z);
@@ -444,6 +896,7 @@ export class Player {
     spread += st.spreadGrow;
     if (this.crouch) spread *= 0.8;
     if (this.role === 'sniper' && this.skillT > 0) spread *= 0.3;    // v1.9 屏息凝神：扩散 -70%
+    spread *= (this.chPass.spread || 1);                              // v3.5 鹰眼徽章：扩散 -25%
     st.spreadGrow = Math.min(4.2, st.spreadGrow + (def.shotSpread || 0));
 
     const pellets = def.pellets || 1;
@@ -716,14 +1169,89 @@ export class Player {
     } else if (kind === 'smoke') {
       this.effects.smokeCloud([px, py, pz], def.radius, def.duration);
       this.sfx.spatial('smoke', px, py, pz, { vol: 0.9, maxDist: 45 });
-    } else if (kind === 'molotov') {
+    } else if (kind === 'frag') {
+      // v3.7 破片手雷：更大范围 + 18 片预制破片飞溅 + 强拆墙
+      const rEff = def.radius, dmgEff = def.damage;
+      this.effects.explosion([px, py, pz], rEff);
+      this.effects.decal([px, 0.01, pz], [0, 1, 0], 'scorch', rEff * 0.55);
+      this.sfx.spatial('explosion', px, py, pz, { vol: 1.15, maxDist: 115 });
+      if (this.physics) {
+        this.physics.applyExplosion(px, py, pz, rEff * 1.55, 8.2);
+        this.physics.spawnDebris(px, Math.max(0.3, py), pz, 18, 0x51565c, 6.4, 'metal');
+        this.physics.spawnDebris(px, Math.max(0.3, py), pz, 10, 0x8a6e4a, 5.0, 'wood');
+        this.applyBlast(px, py, pz, rEff * 1.3, 7.4);
+      }
+      if (this.destruct) this.destruct.damageArea(px, py, pz, rEff * 1.2, 460);
+      this._explodeDamage(px, py, pz, rEff, dmgEff, def, false);
+      if (this.police) this.police.reportCrime('explosion', { x: px, z: pz });
+    } else if (kind === 'stun') {
+      // v3.7 震撼弹：强闪光 + 2.8 秒减速 50% / 转向发飘
+      this.effects.flashBurst([px, py, pz]);
+      this.sfx.spatial('flash', px, py, pz, { vol: 1.0, maxDist: 55 });
+      this.applyFlash(px, py, pz, def.radius, def.maxBlind);
+      this.applyStun(px, py, pz, def.radius, def.stun);
+      if (this.police) this.police.reportCrime('explosion', { x: px, z: pz });
+    } else if (kind === 'molotov' || kind === 'incendiary') {
       this.sfx.spatial('glass', px, py, pz, { vol: 0.9 });
       this.effects.fireArea([px, py, pz], def.radius, def.duration);
       this.sfx.spatial('fire', px, py, pz, { vol: 0.9 });
       this.effects.shake = Math.max(this.effects.shake, 0.1);
       this.fireZones.push({ x: px, z: pz, r: def.radius, until: time + def.duration, nextTick: time + 0.15, dps: def.dps, def });
+    } else if (kind === 'decoy') {
+      // v3.7 诱饵手雷：9 秒内间歇模拟步枪 / 冲锋枪连发，把敌人与警察吸引过来
+      this.decoys.push({ x: px, y: py, z: pz, until: time + (def.duration || 9), next: time + 0.2, def });
+      this.sfx.spatial('beep', px, py, pz, { vol: 0.5, maxDist: 30 });
     }
     if (this.netSend) this.netSend({ t: 'boom', kind, x: px, y: py, z: pz });
+  }
+
+  // v3.7 震撼弹：范围内玩家被震得减速（0.5 倍速）并视角晃动
+  applyStun(x, y, z, radius, dur) {
+    if (!this.alive) return;
+    const cx = this.pos.x, cy = this.pos.y + 1.0, cz = this.pos.z;
+    const d = Math.hypot(cx - x, cy - y, cz - z);
+    if (d > radius) return;
+    const dy = Math.abs(cy - y);
+    const open = dy > 6 ? true : this.map.hasLOS(cx, cy, cz, x, y + 0.2, z);
+    if (!open) return;
+    const f = 1 - d / radius;
+    this.stunT = Math.max(this.stunT, dur * (0.45 + 0.55 * f));
+    this.hud.flash(Math.min(1.5, 0.9 + f * 0.6));
+    this.hud.notify(`⚡ 被震撼弹震晕：${this.stunT.toFixed(1)} 秒内移速 -50%`, 'warn');
+    this.sfx.play('flash', { vol: 0.5 });
+  }
+
+  // v3.7 C4 埋设：手持 C4 时按住左键 3.2 秒（必须站在地面、基本不动）
+  _updateC4Plant(dt, time) {
+    const def = WEAPONS[this.wstate.id];
+    const holding = def && def.type === 'c4' && this.loadout.c4 > 0;
+    if (!holding || !this.alive || this.frozen || this.buildActive || this.inVehicle) {
+      this.c4Plant = Math.max(0, this.c4Plant - dt * 3);
+      this._c4Tick = -1;
+      if (this.hud && this.hud.setAction) this.hud.setAction(null);
+      return;
+    }
+    const pressing = this.mouse.left && this.onGround && this.speedH < 1.6;
+    if (pressing) {
+      this.c4Plant += dt / 3.2;
+      const tk = Math.floor(this.c4Plant * 14);
+      if (tk !== this._c4Tick) { this._c4Tick = tk; this.sfx.play('click', { vol: 0.4 }); }
+      if (this.c4Plant >= 1) {
+        this.c4Plant = 0; this._c4Tick = -1;
+        this.loadout.c4 = 0;
+        if (this.hud && this.hud.setAction) this.hud.setAction(null);
+        if (this.onPlantC4) this.onPlantC4({ x: this.pos.x, y: this.pos.y, z: this.pos.z });
+        // 埋完自动切回主武器
+        const back = this.loadout.primary ? 'primary' : this.loadout.secondary ? 'secondary' : 'knife';
+        this.switchTo(back, true);
+        return;
+      }
+      if (this.hud && this.hud.setAction) this.hud.setAction('正在安放 C4 炸药…（别松手）', this.c4Plant, '#ff5a3c');
+    } else {
+      this.c4Plant = Math.max(0, this.c4Plant - dt * 2.2);
+      this._c4Tick = -1;
+      if (this.hud && this.hud.setAction) this.hud.setAction(this.c4Plant > 0.01 ? '已松开 — 按住左键继续安放 C4' : '按住左键安放 C4 炸药（3.2 秒）', this.c4Plant, '#ff5a3c');
+    }
   }
 
   // 爆炸气浪击退（本地玩家）：距离越近越猛，带向上分量；会被墙挡住一部分
@@ -821,6 +1349,10 @@ export class Player {
       if (this.painT > 0) this.painT = Math.max(0, this.painT - dt);
       if (this.adrenT > 0) this.adrenT = Math.max(0, this.adrenT - dt);
       if (this.coffeeT > 0) this.coffeeT = Math.max(0, this.coffeeT - dt);
+      if (this.scanT > 0) this.scanT = Math.max(0, this.scanT - dt);
+      if (this.bootsT > 0) this.bootsT = Math.max(0, this.bootsT - dt);
+      if (this.lootBoostT > 0) this.lootBoostT = Math.max(0, this.lootBoostT - dt);
+      if (this.cloakT > 0) { this.cloakT = Math.max(0, this.cloakT - dt); if (!this.cloakT && this.netSend) this.netSend({ t: 'fx', kind: 'cloak', dur: 0 }); }
       const stV = this.wstate;
       if (stV.drawing > 0) stV.drawing = Math.max(0, stV.drawing - dt);
       if (stV.reloading > 0) {
@@ -841,6 +1373,26 @@ export class Player {
     if (this.painT > 0) this.painT = Math.max(0, this.painT - dt);
     if (this.adrenT > 0) this.adrenT = Math.max(0, this.adrenT - dt);
     if (this.coffeeT > 0) this.coffeeT = Math.max(0, this.coffeeT - dt);
+    // v3.1：功能道具计时
+    if (this.compassT > 0) {
+      this.compassT = Math.max(0, this.compassT - dt);
+      const ctr = this.compassTarget ? this.remote.players.get(this.compassTarget) : null;
+      if (!ctr || !ctr.alive || ctr.inVehicle || ctr.info.team === this.team) {
+        const nx = this.pickCompassTarget(this.compassTarget);
+        if (nx) { this.compassTarget = nx.id; this.hud.notify(`◎ 指南针目标阵亡，自动切换为「${nx.name}」`, ''); }
+        else { this.compassT = 0; this.compassTarget = null; this.hud.notify('◎ 指南针失去目标', ''); }
+      }
+      if (this.compassT <= 0) this.compassTarget = null;
+    }
+    if (this.gliderT > 0) this.gliderT = Math.max(0, this.gliderT - dt);
+    if (this.lootBoostT > 0) this.lootBoostT = Math.max(0, this.lootBoostT - dt);
+    if (this.bootsT > 0) this.bootsT = Math.max(0, this.bootsT - dt);
+    if (this.guardT > 0) this.guardT = Math.max(0, this.guardT - dt);
+    if (this.scanT > 0) this.scanT = Math.max(0, this.scanT - dt);
+    if (this.cloakT > 0) { this.cloakT = Math.max(0, this.cloakT - dt); if (!this.cloakT && this.netSend) this.netSend({ t: 'fx', kind: 'cloak', dur: 0 }); }
+    if (this.stunT > 0) this.stunT = Math.max(0, this.stunT - dt);       // v3.7：震撼弹减速倒计时
+    this._updateCharms(dt, time);        // v3.5：徽章技能（蓄力 / 冷却 / 冲刺 / 护盾 / 血怒）
+    if (this.charmUse && (this.blocked() || !this.enabled)) this.cancelCharm();
     const canMove = inputActive && !this.frozen;
     const K = this.keys;
     const wantCrouch = canMove && (K.has('ControlLeft') || K.has('KeyC'));
@@ -857,6 +1409,11 @@ export class Player {
     const walking = canMove && K.has('ShiftLeft');
     if (this.crouch) maxSpeed *= 0.46; else if (walking) maxSpeed *= 0.52;
     if (this.scopeLevel) maxSpeed *= 0.45;
+    maxSpeed *= (this.chPass.move || 1);                                                // v3.5 疾风徽章：移速 +8%
+    if (this.furyT > 0) maxSpeed *= 1.22;                                               // v3.5 血怒：移速 +22%
+    if (this.stunT > 0) maxSpeed *= 0.5;                                                // v3.7 震撼弹：移速 -50%
+    if (this.charmUse && CHARM_MAP[this.charmUse.id]) maxSpeed *= (CHARM_MAP[this.charmUse.id].chargeSlow || 0.75);   // 蓄力时减速
+    if (this.dash) maxSpeed = 0;                                                        // 冲刺期间由冲刺速度接管
 
     let f = 0, r = 0;
     if (canMove) {
@@ -875,12 +1432,43 @@ export class Player {
       this.vel.x += (wish.x - this.vel.x) * k;
       this.vel.z += (wish.z - this.vel.z) * k;
       if (canMove && K.has('Space') && !this.jumpHeld) {
-        this.vel.y = 5.75; this.onGround = false; this.jumpHeld = true;
+        this.vel.y = 5.75 * (this.bootsT > 0 ? 1.45 : 1); this.onGround = false; this.jumpHeld = true;   // v3.1 弹簧战靴：跳跃 +45%
         this.sfx.play('jump', { vol: 0.6 });
       }
     }
     if (!K.has('Space')) this.jumpHeld = false;
-    if (!this.onGround) { this.vel.y -= 16 * dt; if (this.vel.y < -34) this.vel.y = -34; }
+    // v3.1 御空锁：悬停 1 秒（期间不施加重力，垂直速度快速归零 → 定在空中）
+    if (this.hoverT > 0) {
+      this.hoverT = Math.max(0, this.hoverT - dt);
+      this.vel.y += (0 - this.vel.y) * Math.min(1, dt * 12);
+      this.onGround = false;
+      if (this.hoverT === 0) this.vel.y = 0;
+    } else if (!this.onGround) { this.vel.y -= 16 * dt; if (this.vel.y < -34) this.vel.y = -34; }
+    // v3.1 滑翔翼：下落速度封顶 1.6m/s
+    if (this.gliderT > 0 && !this.onGround && this.hoverT <= 0 && this.vel.y < -1.6) this.vel.y = -1.6;
+    // v3.1 磁力抓钩：朝命中点快速拉拽，抵达后给一点向前上的惯性
+    if (this.grappleT > 0) {
+      this.grappleT -= dt;
+      const g = this.grapple;
+      if (!g) this.grappleT = 0;
+      else {
+        const dx = g.x - this.pos.x, dy = g.y - (this.pos.y + 0.95), dz = g.z - this.pos.z;
+        const dist = Math.hypot(dx, dy, dz);
+        if (dist < 1.2 || this.grappleT <= 0) {
+          this.grappleT = 0; this.grapple = null;
+          const hl = Math.hypot(this.vel.x, this.vel.z) || 1;
+          this.vel.x = this.vel.x / hl * 3.2; this.vel.z = this.vel.z / hl * 3.2; this.vel.y = Math.max(this.vel.y, 3.0);
+          this.onGround = false;
+        } else {
+          const sp = Math.min(34, Math.max(12, dist * 3.6)); const inv = sp / dist;
+          this.vel.set(dx * inv, dy * inv, dz * inv);
+          this.onGround = false;
+        }
+      }
+    }
+
+    // v3.5 疾影徽章：冲刺期间强制水平速度、贴地直线突进
+    if (this.dash) { this.vel.x = this.dash.dx * this.dash.speed; this.vel.z = this.dash.dz * this.dash.speed; this.vel.y = 0; this.onGround = false; }
 
     // —— 物理引擎求解真实碰撞（胶囊体 vs 全部静态/动态刚体：自动上台阶、贴地、沿墙滑动、能推开箱子）——
     let movedX = this.vel.x * dt, movedZ = this.vel.z * dt, grounded = false, hitCeil = false;
@@ -999,8 +1587,21 @@ export class Player {
       this.hud.setCrosshair(spreadDeg, this.scopeLevel > 0, def);
     }
 
+    // v3.7：C4 埋设（按住左键读条）—— 不受开火判断影响，任何时候都会刷新 / 收起进度条
+    this._updateC4Plant(dt, time);
+
     /* ---------- 投掷物 & 燃烧区 ---------- */
     this._updateGrenades(dt, time);
+    // v3.7：诱饵弹 — 定时在落点播假枪声（步枪 / 冲锋枪 / 霰弹随机）
+    for (let i = this.decoys.length - 1; i >= 0; i--) {
+      const dc = this.decoys[i];
+      if (time > dc.until) { this.decoys.splice(i, 1); continue; }
+      if (time >= dc.next) {
+        dc.next = time + 0.15 + Math.random() * 0.4;
+        const snd = ['rifle', 'smg', 'pistol', 'shotgun'][Math.floor(Math.random() * 4)];
+        this.sfx.spatial(snd, dc.x, 0.4, dc.z, { vol: 0.8, maxDist: 70 });
+      }
+    }
     for (let i = this.fireZones.length - 1; i >= 0; i--) {
       const z = this.fireZones[i];
       if (time > z.until) { this.fireZones.splice(i, 1); continue; }
@@ -1029,12 +1630,13 @@ export class Player {
     const scoped = this.scopeLevel > 0;
     let spread = (scoped && def.scopedSpread !== undefined) ? def.scopedSpread : (def.spread || 0);
     const speedRatio = Math.min(1, this.speedH / 5.1);
-    if (!scoped && def.slot !== 'knife' && def.type !== 'grenade') {
+    if (!scoped && def.slot !== 'knife' && def.type !== 'grenade' && def.type !== 'c4') {
       spread += speedRatio * (def.moveSpread || 0) * (this.crouch ? 0.65 : 1) + (this.onGround ? 0 : (def.airSpread || 0));
     }
     spread += st.spreadGrow;
     if (this.crouch) spread *= 0.8;
     if (this.role === 'sniper' && this.skillT > 0) spread *= 0.3;    // v1.9 屏息凝神
+    spread *= (this.chPass.spread || 1);                              // v3.5 鹰眼徽章
     return spread;
   }
 

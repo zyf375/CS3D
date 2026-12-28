@@ -43,10 +43,16 @@ const CAR_LOOPS = [
 const OUTER_CARS = [
   { id: 'p21', name: '警车 21 · 北/东高速', coords: [[0, -104], [0, -300], [300, -300], [300, 0], [104, 0], [104, -104]] },
   { id: 'p32', name: '警车 32 · 南/西高速', coords: [[0, 104], [0, 300], [-300, 300], [-300, 0], [-104, 0], [-104, 104]] },
+  // v2.7：三环高速 + 东岸金融大道巡逻车
+  { id: 'p43', name: '警车 43 · 三环 / 东岸金融新城', coords: [[0, -420], [362, -420], [420, -420], [420, 0], [420, 420], [362, 420], [0, 420], [-420, 420], [-420, 0], [-420, -420]] },
 ];
 const OUTER_BEATS = [
   { name: '巡警 41', a: [-104, -30], b: [-104, 0] },     // 环城西路（山脊新城门口）
   { name: '巡警 52', a: [30, 104], b: [60, 104] },       // 环城南路（港区入口）
+  // v2.7：新城区步行巡警（三环 / 金融大道节点）
+  { name: '巡警 63', a: [362, -200], b: [362, 0] },      // 东岸金融大道
+  { name: '巡警 71', a: [0, -300], b: [0, -420] },       // 北放射高速延长段（临空经济区入口）
+  { name: '巡警 84', a: [420, 0], b: [420, 420] },       // 三环东路（东岸 → 渔人码头）
 ];
 
 export class PoliceSystem {
@@ -293,6 +299,7 @@ export class PoliceSystem {
     } else if (type === 'explosion') add = 1.0;                 // 爆炸：全城可闻
     else if (type === 'kill') add = this._anyCopNear(px, pz, 50) ? 1.6 : 1.2;      // v2.2：杀市民 = 命案，全城自动报警（★2，警车立刻追捕 + 出动 1 辆增援）
     else if (type === 'runover') add = this._anyCopNear(px, pz, 45) ? 0.7 : 0.25;
+    else if (type === 'decoy') { if (now - (this._lastDecoyAdd || -9) < 2.2) return; this._lastDecoyAdd = now; add = 0.8; }   // v3.7：诱饵手雷假枪声
     else if (type === 'cop_attack') {
       if (now - this._lastCopHurt < 0.55) return;
       this._lastCopHurt = now; add = 0.8;

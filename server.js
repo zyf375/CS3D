@@ -2,7 +2,16 @@
 /*
  * CS3D · 局域网对战 —— 游戏服务器
  *  - 静态文件服务（public/）
- *  - WebSocket 多人联机（房间 / 20Hz 状态同步 / 回合制 / 伤害与击杀裁决 / 购买 / 聊天 / 投掷物广播）
+ *  - WebSocket 多人联机（房间 / 20Hz 状态同步 / 伤害与击杀裁决 / 购买 / 聊天 / 投掷物广播）
+ *  - v2.6：三种联机玩法 —— classic 经典团战 / tomb 寻墓模式（远古遗迹圣物争夺）/ trench 阵地战（搭建商店·复活点·掩体，攻破指挥所）
+ *  - v3.0：阵地战工事大全 —— 新增 10 种可被摧毁工事（铁丝网 / HESCO / 钢铁路障 / 龙牙 / 碉堡 / 哨卡 / 哨塔 / 雷达站 / 弹药箱 / 急救站）
+ *  - v3.1：功能道具大全 —— 商店 10 种功能道具 + 隐身 fx 联机同步
+ *  - v3.2：P2P 网络层 —— 按 IP 记席位（命数 / 金钱 / 击杀，断线重进续接原命数，同 IP 顶号）；WebRTC 房间信令中转（rtc）；服务器改房间（/room /move · HTTP /api/move · roomchange）
+ *  - v3.5：徽章系统（技能即徽章）—— 15 枚徽章（6 主动蓄力 G/T/U/J/K/L + 9 被动），最多佩戴 3 枚；6 个重要武器箱每局各 1 枚；服务端白名单 charms / skillHit / 铁壁减伤 / 血玉回血 / 贪婪赏金
+ *  - v3.7：武器扩展 —— 32 → 42 把枪（+10 把：双持贝瑞塔/92式/短剑/MP5SD/截短霰弹/SPAS-12/HK416/AK-74M/M82/PKM）+ 程序化枪模精修（导轨/散热孔/弹匣肋条/夜光机瞄/消音器/全息瞄具/两脚架/战术灯）+ 4 种新手雷（破片/震撼/燃烧弹/诱饵）+ C4 炸弹（T 购买 · 埋设 35s 引爆 · CT 按住 F 拆弹 5s · 服务器权威裁定回合胜负）
+ *  - v3.6：天际线 3.0 —— 星耀广场·环球购物中心（自动选址 + 中庭/专柜/超市/屋顶花园）、114 栋楼屋顶精修（地坪/女儿墙霓虹压顶/空调风机/水箱/太阳能/广告牌/直升机坪等 493 件）、24 座天桥（10 座带室外楼梯可通行 + 14 座高空连廊）
+ *  - v3.4：人物建模 3.0 —— 写实头雕（眼睑/虹膜高光/鼻梁鼻翼/双唇/喉结）+ 11 种人物造型（T 5 套：短乱发红头带 / 棒球帽 / 冷帽 不戴头盔 + 红头巾面罩 + 格纹头巾；CT 4 套：头盔 / 巴拉法面罩 / 棒球帽 / 冷帽；警员 2 套；NPC 8 套发型），按名字哈希稳定分配；布娃娃头部同步
+ *  - v3.3：联机平台 —— 每台电脑装同一个客户端：UDP 局域网节点发现（lan-discovery.js，/api/lan）+ 观战系统（spec 席位：不参战、不占队、自由视角 / 跟随视角）+ 快照 10Hz
  * 运行： node server.js   （默认端口 8090，可用环境变量 PORT 覆盖；Windows 直接双击 start.bat / macOS·Linux 用 start.sh，会自动识别系统并打开浏览器）
  */
 const http = require('http');
@@ -11,7 +20,9 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
+const { LanDiscovery } = require('./lan-discovery');
 
+const VERSION = '3.7';
 const PORT = parseInt(process.env.PORT || '8090', 10);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const TICK_MS = 50;               // 20Hz 逻辑帧
@@ -20,46 +31,122 @@ const END_TIME = 5;               // v2.3：一局结束（一方团灭）后的
 const RESPAWN_TIME = +(process.env.CS3D_RESPAWN || 30);          // 阵亡 30 秒后在出生点重生（死亡期间可以按 B 购物）
 const LIVES_PER_PLAYER = +(process.env.CS3D_LIVES || 5);         // 每人 5 条命；一方所有人的命都死光才算输
 const BOX_LIMIT = 40;             // v2.3：房间内死亡掉落盒上限
-// v2.4：同一个 IP 在同一局里只能进入一次（防同一台机器开多号 / 多标签页；新一局开始时重置；CS3D_ONE_IP=0 可关）
-const ONE_IP_PER_ROUND = process.env.CS3D_ONE_IP !== '0';
+// v3.2：取代 v2.4「同 IP 一局只能进一次」—— 改为按 IP 记席位：同一局里重进 / 刷新 / 断线重连 → 按原来的剩余命数、金钱、击杀、队伍、职业继续
+//       （同 IP 新连接会顶掉旧连接；离线席位保留 SEAT_TTL；CS3D_IP_SEAT=0 可关掉席位记忆，每次重进都是全新 5 条命）
+const IP_SEAT_RESUME = process.env.CS3D_IP_SEAT !== '0';
+const SEAT_TTL = +(process.env.CS3D_SEAT_TTL || 180);           // 离线席位保留秒数（超时释放，避免队伍命数被永不回来的席位拖住）
+const SEAT_TTL_MS = SEAT_TTL * 1000;
+const ROOM_MOVE_ENABLED = process.env.CS3D_ROOM_MOVE !== '0';    // v3.2：允许服务器改房间（/room、/move、HTTP /api/move）
 const WIN_REWARD = 3250;
 const LOSS_REWARD = 1400;
 const START_MONEY = 300;   // v1.9：初始金币 800 → 300（经济更拮据，要靠击杀与回合奖励赚钱）
 const MAX_HP = 100;
+// ══════════ v3.7：C4 炸弹（服务器权威）—— 环境变量便于自动化测试 ══════════
+const C4_FUSE = Math.max(3, +(process.env.CS3D_C4_FUSE || 35));      // 埋设后引爆倒计时（秒）
+const C4_DEFUSE_T = Math.max(0.5, +(process.env.CS3D_DEFUSE_T || 5)); // 按住 F 拆弹耗时（秒）
+const C4_RADIUS = 19;                                                 // 爆炸致死半径（米）
+const C4_NEAR = 6;                                                    // 拆弹 / 埋设校验的最大距离（米）
+const BOOM_KINDS = new Set(['he', 'frag', 'flash', 'stun', 'smoke', 'molotov', 'incendiary', 'decoy']);
 
 // 服务端只校验「购买价格」，武器数据表在客户端 public/js/weapons.js
 const PRICES = {
-  kevlar: 650, helmet: 1000, he: 300, flash: 200, smoke: 300, molotov: 400,
-  glock: 200, usp: 200, p250: 300, deagle: 700, tec9: 500,
-  mp9: 1250, mp5: 1500, mac10: 1050, p90: 2350,
-  nova: 1050, mag7: 1300, xm1014: 2000,
-  galil: 1800, famas: 2050, ak47: 2700, m4a4: 3100,
-  ssg08: 1700, awp: 4750, m249: 5200, negev: 1700,
+  kevlar: 650, helmet: 1000,
+  // 投掷物（v3.7：8 种手雷）+ C4
+  he: 300, frag: 350, flash: 200, stun: 250, smoke: 300, molotov: 400, incendiary: 400, decoy: 150, c4: 800,
+  // 手枪（v2.9 +2 · v3.7 +2）
+  glock: 200, usp: 200, p250: 300, deagle: 700, tec9: 500, cz75: 500, fiveseven: 500, r8: 600, dualberettas: 400, p92: 350,
+  // 冲锋枪（v2.9 +3 · v3.7 +2）
+  mp9: 1250, mp5: 1500, mac10: 1050, p90: 2350, ump45: 1200, mp7: 1500, bizon: 1400, vector: 1700, mp5sd: 1750,
+  // 霰弹枪（v2.9 +1 · v3.7 +2）
+  nova: 1050, mag7: 1300, xm1014: 2000, aa12: 2600, sawedoff: 850, spas12: 1800,
+  // 步枪（v2.9 +3 · v3.7 +2）
+  galil: 1800, famas: 2050, ak47: 2700, m4a4: 3100, sg553: 3000, aug: 3300, m4a1s: 2900, hk416: 3000, ak74m: 2500,
+  // 狙击（v2.9 +2 · v3.7 +1）· 机枪（v3.7 +1）
+  ssg08: 1700, awp: 4750, g3sg1: 5000, scar20: 5000, m82: 6500, m249: 5200, negev: 1700, pkm: 4600,
 };
 const KILL_REWARD = {
-  knife: 1500, mp9: 600, mp5: 600, mac10: 600, p90: 300, nova: 900, mag7: 900, xm1014: 900,
-  awp: 100, ssg08: 300, he: 300, molotov: 300, default: 300,
+  knife: 1500, mp9: 600, mp5: 600, mac10: 600, p90: 300, ump45: 600, mp7: 600, bizon: 600, vector: 600, mp5sd: 600,
+  nova: 900, mag7: 900, xm1014: 900, aa12: 900, sawedoff: 900, spas12: 900,
+  awp: 100, m82: 100, ssg08: 300, g3sg1: 300, scar20: 300,
+  he: 300, frag: 300, molotov: 300, incendiary: 300, stun: 300, decoy: 150, c4: 300, default: 300,
 };
+// ══════════ v3.5：徽章系统（技能即徽章）—— 严格白名单（与客户端 public/js/charms.js 一致）══════════
+//   佩戴上限 3 枚；短 cd：ch_iron（铁壁：受伤 -12%）/ ch_vital（血玉：击杀回 25 血）/ ch_greed（贪婪：击杀赏金 +15%）
+const CHARM_IDS = new Set([
+  'ch_quake', 'ch_blitz', 'ch_mend', 'ch_ward', 'ch_rail', 'ch_fury',
+  'ch_iron', 'ch_vital', 'ch_swift', 'ch_hunter', 'ch_eagle', 'ch_greed', 'ch_scav', 'ch_ammo', 'ch_focus',
+]);
+const CHARM_MAX = 3;
+function sanitizeCharms(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const id of list) {
+    if (typeof id === 'string' && CHARM_IDS.has(id) && !out.includes(id)) out.push(id);
+    if (out.length >= CHARM_MAX) break;
+  }
+  return out;
+}
+const hasCharm = (p, id) => !!(p && Array.isArray(p.charms) && p.charms.includes(id));
+const CHARM_FX_KINDS = new Set(['charm_quake', 'charm_blitz', 'charm_ward', 'charm_rail', 'charm_fury']);
+const SKILL_KILL_REWARD = 300;       // 徽章主动技能击杀的赏金基数（与默认武器击杀一致）
+
+// v3.7：与 public/js/weapons.js 的 def.team 完全同步（含 v2.9 枪 + v3.7 新枪）
 const TEAM_ONLY = {
-  ak47: 'T', galil: 'T', mac10: 'T', tec9: 'T', glock: 'T',
-  m4a4: 'CT', famas: 'CT', mp9: 'CT', usp: 'CT',
+  ak47: 'T', galil: 'T', mac10: 'T', tec9: 'T', glock: 'T', sg553: 'T', g3sg1: 'T', sawedoff: 'T', ak74m: 'T', pkm: 'T',
+  m4a4: 'CT', famas: 'CT', mp9: 'CT', usp: 'CT', mag7: 'CT', aug: 'CT', m4a1s: 'CT', scar20: 'CT', hk416: 'CT',
+  c4: 'T',
 };
 
 // v1.9：职业（兵种）—— 与客户端 public/js/roles.js 的 weapons 白名单保持一致
 const ROLE_NAMES = { assault: '突击兵', sniper: '狙击手', medic: '医疗兵', breacher: '爆破兵', scout: '侦察兵' };
+// v3.7：与 public/js/roles.js 的 ROLES[*].weapons 严格同步（新增 10 枪 + 4 手雷）
 const ROLE_WEAPONS = {
-  assault: ['ak47', 'm4a4', 'galil', 'famas', 'glock', 'usp', 'p250', 'deagle', 'tec9', 'he', 'flash', 'smoke', 'molotov'],
-  sniper: ['ssg08', 'awp', 'glock', 'usp', 'p250', 'deagle', 'tec9', 'he', 'flash', 'smoke'],
-  medic: ['mp9', 'mac10', 'mp5', 'p90', 'glock', 'usp', 'p250', 'deagle', 'tec9', 'flash', 'smoke'],
-  breacher: ['nova', 'mag7', 'xm1014', 'm249', 'negev', 'glock', 'usp', 'p250', 'deagle', 'tec9', 'he', 'flash', 'smoke', 'molotov'],
-  scout: ['mp5', 'mp9', 'mac10', 'p90', 'ssg08', 'glock', 'usp', 'p250', 'deagle', 'tec9', 'flash', 'smoke'],
+  assault: ['ak47', 'm4a4', 'galil', 'famas', 'ak74m', 'hk416', 'glock', 'usp', 'p250', 'deagle', 'tec9', 'p92', 'dualberettas', 'he', 'frag', 'flash', 'stun', 'smoke', 'molotov', 'incendiary', 'decoy'],
+  sniper: ['ssg08', 'awp', 'm82', 'glock', 'usp', 'p250', 'deagle', 'tec9', 'p92', 'dualberettas', 'he', 'frag', 'flash', 'stun', 'smoke', 'decoy'],
+  medic: ['mp9', 'mac10', 'mp5', 'p90', 'vector', 'mp5sd', 'glock', 'usp', 'p250', 'deagle', 'tec9', 'p92', 'dualberettas', 'flash', 'stun', 'smoke', 'incendiary', 'decoy'],
+  breacher: ['nova', 'mag7', 'xm1014', 'spas12', 'sawedoff', 'm249', 'negev', 'pkm', 'glock', 'usp', 'p250', 'deagle', 'tec9', 'p92', 'dualberettas', 'he', 'frag', 'flash', 'stun', 'smoke', 'molotov', 'incendiary', 'decoy'],
+  scout: ['mp5', 'mp9', 'mac10', 'p90', 'vector', 'mp5sd', 'ssg08', 'glock', 'usp', 'p250', 'deagle', 'tec9', 'p92', 'dualberettas', 'flash', 'stun', 'smoke', 'decoy'],
 };
 const DEFAULT_ROLE = 'assault';
 function roleAllows(role, item) {
-  if (item === 'kevlar' || item === 'helmet') return true;       // 护甲对所有职业开放
+  if (item === 'kevlar' || item === 'helmet' || item === 'c4') return true;   // 护甲 / C4 对所有职业开放（C4 另由 TEAM_ONLY 限定 T）
   const list = ROLE_WEAPONS[role] || ROLE_WEAPONS[DEFAULT_ROLE];
   return list.indexOf(item) >= 0;
 }
+
+/* ═══════════════════════ v2.6：联机玩法模式（与 public/js/modes.js 保持一致）═══════════════════════ */
+const MP_MODES = ['classic', 'tomb', 'trench'];
+// —— 寻墓模式：B4 远古遗迹（y = -22）里的 7 件圣物 + 祭坛交付点 ——
+const TOMB_NEED = 5;
+const TOMB_DEPOSIT = { x: 90, y: -21.6, z: 17, r: 5.0 };
+const TOMB_PICKUP_R = 3.2;
+const TOMB_RELICS = [
+  { id: 'mask',     name: '黄金面具',     x: 80.5,  y: -22.0, z: 7.5 },
+  { id: 'scepter',  name: '法老权杖',     x: 99.5,  y: -22.0, z: 8.0 },
+  { id: 'chalice',  name: '亡灵圣杯',     x: 80.0,  y: -22.0, z: 27.5 },
+  { id: 'sunwheel', name: '太阳金轮',     x: 100.0, y: -22.0, z: 27.5 },
+  { id: 'scarab',   name: '黑曜石圣甲虫', x: 110.0, y: -22.0, z: 17.0 },
+  { id: 'crown',    name: '诅咒王冠',     x: 112.5, y: -22.0, z: 11.6 },
+  { id: 'eye',      name: '深渊之眼',     x: 112.5, y: -22.0, z: 22.4 },
+];
+// —— 阵地战：两座阵地（T 南·港区西空地 / CT 东南·变电站西空地）+ 可被摧毁的阵地工事 / 建筑 ——
+// v3.0：在商店 / 复活点之外新增 10 种工事（铁丝网 / HESCO / 钢铁路障 / 龙牙 / 碉堡 / 哨卡 / 哨塔 / 雷达站 / 弹药箱 / 急救站）
+// 注意：以下数值必须与 public/js/modes.js 的 TRENCH 表保持一致
+const TRENCH = {
+  base: { T: { x: -27, z: 256 }, CT: { x: 191, z: 247 } },
+  r: 27,
+  spawnRing: 7.2,
+  // 工事 / 建筑：HP · 造价 · 同时上限 · 施工耗时 · 与其它工事的最小间距（米）· 作用半径
+  tbHp:      { hq: +(process.env.CS3D_HQ_HP || 4000), wire: 260, hesco: 640, barrier: 820, dragon: 1150, bunker: 1700, sentry: 900, tower: 950, radar: 780, ammo: 550, med: 650, shop: 1400, spawn: 900 },
+  tbCost:    { wire: 100, hesco: 140, barrier: 160, dragon: 180, bunker: 380, sentry: 260, tower: 320, radar: 420, ammo: 280, med: 340, shop: 400, spawn: 500 },
+  tbLimit:   { wire: 6, hesco: 6, barrier: 4, dragon: 4, bunker: 2, sentry: 2, tower: 2, radar: 1, ammo: 2, med: 1, shop: 2, spawn: 2 },
+  tbBuildT:  { wire: 1.0, hesco: 1.4, barrier: 1.5, dragon: 1.7, bunker: 2.4, sentry: 1.9, tower: 2.2, radar: 2.0, ammo: 1.4, med: 1.6, shop: 1.8, spawn: 1.8 },
+  tbGap:     { wire: 2.4, hesco: 2.6, barrier: 2.8, dragon: 3.0, bunker: 6.0, sentry: 5.0, tower: 4.6, radar: 5.0, ammo: 4.0, med: 4.6, shop: 5.5, spawn: 5.5 },
+  tbUseR:    { ammo: 3.5, med: 4.5, radar: 60 },       // v3.0：补给箱 / 急救站 / 雷达站 作用半径
+  startMoney: 1200, roundIncome: 300,   // v3.0：入局军费 $1200（够建 2~3 种工事），之后每开新一局 +$300 阵地经费
+};
+const TB_KIND_CN = { hq: '指挥所', wire: '铁丝网拒马', hesco: 'HESCO 防爆墙', barrier: '钢铁路障', dragon: '龙牙反坦克锥', bunker: '混凝土碉堡', sentry: '前沿哨卡', tower: '瞭望哨塔', radar: '战场雷达站', ammo: '弹药补给箱', med: '野战急救站', shop: '野战商店', spawn: '前线复活点' };
+function modeName(m) { return m === 'tomb' ? '寻墓模式' : m === 'trench' ? '阵地战' : '经典团战'; }
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
@@ -112,9 +199,117 @@ class Room {
     this.boxes = new Map();
     this.doors = new Set();
     this.nextBox = 1;
-    // v2.4：本局已经入场过的 IP（ip -> 局号）。同 IP 一局只许成功 join 一次；startRound 时按在场玩家重建（离场 IP 释放）
-    this.ipSeats = new Map();
-    this.ipRejects = 0;
+    // v3.2：按 IP 的「席位记忆」—— ip -> { round, name, team, role, lives, money, kills, deaths, score, armor, helmet, alive, pId, at }
+    //   同一局里重进 → 按原命数续接（取代 v2.4 的 ipSeats 一局一次拒绝）；startRound 时只保留此刻在场玩家的席位
+    this.seats = new Map();
+    // v2.6：玩法模式（房间模式由第一个进房的人选择；之后进同一个房间的人沿用）
+    this.mode = null;            // classic | tomb | trench（null = 还没人进过这个房间）
+    this.relics = new Map();     // 寻墓：id -> { id, name, x, y, z, state:'idle'|'carried'|'done', by, byName, team, home:{x,y,z} }
+    this.tombScore = { T: 0, CT: 0 };
+    this.tb = new Map();         // 阵地战：id -> { id, kind:'hq'|'shop'|'spawn', team, x, z, yaw, hp, max, alive, by, name }
+    this.nextTb = 1;
+    this.lastTbHitSync = 0;
+    this.c4 = null;              // v3.7：C4 —— { x,y,z,team,by,byName,plantedAt,explodeAt,defusing:{by,byName,startedAt} }
+  }
+
+  /* ───────────── v3.7：C4 炸弹（权威状态）───────────── */
+  c4Reset() { this.c4 = null; }
+  c4Info(now) {
+    const c = this.c4;
+    if (!c) return null;
+    const t = now || Date.now();
+    return {
+      state: 'planted', x: c.x, y: c.y, z: c.z, team: c.team, by: c.by, byName: c.byName,
+      left: Math.max(0, c.explodeAt - t), total: C4_FUSE * 1000,
+      defusing: c.defusing ? { by: c.defusing.by, byName: c.defusing.byName, t: Math.max(0, (t - c.defusing.startedAt) / 1000), total: C4_DEFUSE_T } : null,
+    };
+  }
+
+  /* ───────────── v3.2：IP 席位记忆（命数续接）───────────── */
+  saveSeat(p) {
+    if (!p || p.spec || !p.ip || !IP_SEAT_RESUME) return;   // v3.3：观战者不占席位
+    this.seats.set(p.ip, {
+      round: this.round, name: p.name, team: p.team, role: p.role,
+      lives: Math.max(0, p.lives | 0), money: p.money | 0, kills: p.kills | 0, deaths: p.deaths | 0, score: p.score | 0,
+      armor: p.armor | 0, helmet: !!p.helmet, alive: !!p.alive, pId: p.id, at: Date.now(),
+      charms: Array.isArray(p.charms) ? p.charms.slice(0, CHARM_MAX) : [],   // v3.5：重进续接佩戴的徽章
+    });
+  }
+
+  /* ───────────── v2.6：模式初始化 / 重置 ───────────── */
+
+  setMode(mode) {
+    if (MP_MODES.indexOf(mode) < 0) mode = 'classic';
+    if (this.mode) return;
+    this.mode = mode;
+    if (mode === 'tomb') this.resetRelics();
+    if (mode === 'trench') this.buildTrenchBase(true);
+    console.log(`[room ${this.id}] 玩法模式：${modeName(mode)}`);
+  }
+
+  resetRelics() {
+    this.relics = new Map();
+    for (const r of TOMB_RELICS) {
+      this.relics.set(r.id, { id: r.id, name: r.name, x: r.x, y: r.y, z: r.z, state: 'idle', by: '', byName: '', team: '', home: { x: r.x, y: r.y, z: r.z } });
+    }
+    this.tombScore = { T: 0, CT: 0 };
+  }
+
+  relicList() {
+    const out = [];
+    for (const r of this.relics.values()) out.push({ id: r.id, name: r.name, x: +r.x.toFixed(2), y: +r.y.toFixed(2), z: +r.z.toFixed(2), state: r.state, by: r.by, byName: r.byName, team: r.team });
+    return out;
+  }
+
+  buildTrenchBase(reset) {
+    if (reset) this.tb = new Map();
+    for (const team of ['T', 'CT']) {
+      const b = TRENCH.base[team];
+      const id = 'hq_' + team;
+      this.tb.set(id, { id, kind: 'hq', team, x: b.x, z: b.z, yaw: 0, hp: TRENCH.tbHp.hq, max: TRENCH.tbHp.hq, alive: true, by: 'system', name: '系统' });
+    }
+  }
+
+  tbList() {
+    const out = [];
+    for (const s of this.tb.values()) out.push({ id: s.id, kind: s.kind, team: s.team, x: s.x, z: s.z, yaw: s.yaw, hp: Math.round(s.hp), max: s.max, alive: s.alive });
+    return out;
+  }
+
+  // 阵地战：某个点是否在 team 的阵地内（含缓冲区）
+  inTrenchZone(team, x, z, pad = 0) {
+    const b = TRENCH.base[team]; if (!b) return false;
+    return Math.hypot(x - b.x, z - b.z) <= TRENCH.r + pad;
+  }
+
+  // 阵地战：某点附近是否有 team 活着的「野战商店」
+  nearAliveShop(team, x, z, r = 9) {
+    for (const s of this.tb.values()) {
+      if (!s.alive || s.kind !== 'shop' || s.team !== team) continue;
+      if (Math.hypot(s.x - x, s.z - z) <= r) return s;
+    }
+    return null;
+  }
+
+  // 阵地战：重生点 —— 若己方有活着的前线复活点 → 选离阵亡位置最近的那座旁边；否则回己方阵地指挥所周围一圈
+  trenchSpawn(team, fromPos) {
+    let best = null, bd = 1e9;
+    for (const s of this.tb.values()) {
+      if (!s.alive || s.kind !== 'spawn' || s.team !== team) continue;
+      const d = fromPos ? Math.hypot(s.x - (fromPos.x || 0), s.z - (fromPos.z || 0)) : 0;
+      if (d < bd) { bd = d; best = s; }
+    }
+    if (best) {
+      const a = Math.random() * Math.PI * 2, r = 1.6;
+      const x = best.x + Math.cos(a) * r, z = best.z + Math.sin(a) * r;
+      const yaw = Math.atan2(-(best.x - x), -(best.z - z));
+      return { x: +x.toFixed(2), y: 0, z: +z.toFixed(2), yaw: +yaw.toFixed(3), beacon: true };
+    }
+    const b = TRENCH.base[team], ring = TRENCH.spawnRing;
+    const a = Math.random() * Math.PI * 2, r = 2.0 + Math.random() * (ring - 2.0);
+    const x = b.x + Math.cos(a) * r, z = b.z + Math.sin(a) * r;
+    const yaw = Math.atan2(-(b.x - x), -(b.z - z));
+    return { x: +x.toFixed(2), y: 0, z: +z.toFixed(2), yaw: +yaw.toFixed(3), beacon: false };
   }
 
   // v1.8：房间内所有已同步载具的状态（新玩家加入时随 welcome 下发）
@@ -148,22 +343,52 @@ class Room {
     if (player.ws.readyState === 1) player.ws.send(JSON.stringify(msg));
   }
 
+  // v3.3：观战者（team === 'SPEC'）不计入阵容 / 队伍 / 回合；humanCount = 真正参战的玩家数
+  specCount() {
+    let n = 0;
+    for (const p of this.players.values()) if (p.spec) n++;
+    return n;
+  }
+  humanCount() {
+    let n = 0;
+    for (const p of this.players.values()) if (!p.spec) n++;
+    return n;
+  }
+  specNames() {
+    const out = [];
+    for (const p of this.players.values()) if (p.spec) out.push(p.name);
+    return out;
+  }
+
   roster() {
     const arr = [];
     for (const p of this.players.values()) {
+      if (p.spec) continue;   // v3.3：观战者不进战绩表 / 不显示为场上玩家
       arr.push({
         id: p.id, name: p.name, team: p.team, kills: p.kills, deaths: p.deaths,
         score: p.score, money: p.money, alive: p.alive, bot: !!p.bot, wanted: p.wanted || 0,
         role: p.role || DEFAULT_ROLE,
+        p2p: !!p.p2p,                                                                               // v3.2：支持 P2P 直连（WebRTC）
+        resumed: !!p.resumed,                                                                        // v3.2：本局续接席位进来的
         lives: p.lives === undefined ? LIVES_PER_PLAYER : p.lives,                                   // v2.3：剩余命数
         respawnIn: (!p.alive && p.respawnAt) ? Math.max(0, Math.ceil((p.respawnAt - Date.now()) / 1000)) : 0,
+        charms: Array.isArray(p.charms) ? p.charms : [],                                              // v3.5：佩戴的徽章（最多 3 枚）
       });
     }
     return arr;
   }
 
   spawnPoints(team) {
-    // T：南侧 T 家；CT：北侧 CT 家（与客户端地图坐标一致）
+    // v2.6：阵地战 → 在己方阵地指挥所周围一圈出生（朝指挥所）；其余模式：T 南侧 T 家 / CT 北侧 CT 家（与客户端地图坐标一致）
+    if (this.mode === 'trench') {
+      const b = TRENCH.base[team], out = [];
+      for (let i = 0; i < 8; i++) {
+        const a = i * Math.PI / 4, r = TRENCH.spawnRing;
+        const x = b.x + Math.cos(a) * r, z = b.z + Math.sin(a) * r;
+        out.push([x, z, Math.atan2(-(b.x - x), -(b.z - z))]);
+      }
+      return out;
+    }
     const T = [
       [-6.2, 28.7, 0], [-2.0, 28.7, 0], [2.2, 28.7, 0], [6.4, 28.7, 0],
       [-4.0, 24.8, 0], [4.0, 24.8, 0], [-9.0, 25.0, 0], [9.0, 25.0, 0],
@@ -178,6 +403,7 @@ class Room {
   assignSpawns() {
     const idx = { T: 0, CT: 0 };
     for (const p of this.players.values()) {
+      if (p.spec) continue;   // v3.3：观战者不分配出生点
       const pts = this.spawnPoints(p.team);
       const pt = pts[idx[p.team]++ % pts.length];
       p.spawn = { x: pt[0], y: 0, z: pt[1], yaw: pt[2] };
@@ -195,8 +421,10 @@ class Room {
     this.liveT = 0;
     this.lastWin = null;
     this.winnerName = '';
+    this.c4Reset();   // v3.7：新的一局 → 清掉上一局 C4
     this.assignSpawns();
     for (const p of this.players.values()) {
+      if (p.spec) continue;   // v3.3：观战者不参加回合
       p.alive = true;
       p.hp = MAX_HP;
       p.armor = 0; p.helmet = false;
@@ -205,6 +433,9 @@ class Room {
       p.keep = false;
       p.wanted = 0; p.lastPoliceHitAt = 0;
       if (first) { p.money = START_MONEY; p.kills = 0; p.deaths = 0; p.score = 0; }
+      if (this.mode === 'trench') {   // v2.6：阵地战 —— 首次入局发 $900 军费；之后每开新一局 +$250 阵地经费
+        if (first) p.money = Math.max(p.money, TRENCH.startMoney); else p.money = Math.min(16000, p.money + TRENCH.roundIncome);
+      }
       this.send(p, {
         t: 'spawn', x: p.spawn.x, y: p.spawn.y, z: p.spawn.z, yaw: p.spawn.yaw,
         reset: true, round: this.round, phase: 'live', armor: 0, helmet: false, lives: p.lives,
@@ -215,12 +446,17 @@ class Room {
     this.broadcast({ t: 'box', act: 'clear' });                      // v2.3：新一局清空上一局留下的死亡掉落盒
     this.loot.clear();                                               // v2.3：新一局 → 共享容器物资全部恢复（局内搜空不恢复，只有一局完整结束才刷新）
     this.broadcast({ t: 'lootReset', round: this.round });           // 客户端清空本地容器缓存 + 用新局号重新生成（掉落 seed = 房间|容器|局号|ep）
-    // v2.4：新一局 → 只保留「此刻还在房间里的人」的 IP 座位（上局中途退出 / 被拒的 IP 新一局可以再进一次）
-    this.ipSeats = new Map();
-    for (const pl of this.players.values()) if (pl.ip) this.ipSeats.set(pl.ip, this.round);
-    this.broadcast({ t: 'round', phase: 'live', timer: 0, round: this.round, score: this.score, lastWin: null, winner: '', lives: { T: this.teamLives('T'), CT: this.teamLives('CT') }, resp: {} });
+    // v2.6：模式相关重置 —— 寻墓：7 件圣物归位、比分清零；阵地战：清掉上一局所有建筑，重建双方满血指挥所
+    if (this.mode === 'tomb') { this.resetRelics(); this.broadcast({ t: 'relic', act: 'reset', list: this.relicList(), score: this.tombScore, need: TOMB_NEED }); }
+    if (this.mode === 'trench') { this.buildTrenchBase(true); this.broadcast({ t: 'tb', act: 'reset', list: this.tbList() }); }
+    // v3.2：新的一局 → 按此刻在场玩家重建 IP 席位（上一局的命数 / 金钱记忆作废，大家重新 5 条命）
+    this.seats = new Map();
+    for (const pl of this.players.values()) { if (pl.spec) continue; pl.resumed = false; this.saveSeat(pl); }
+    this.broadcast({ t: 'round', phase: 'live', timer: 0, round: this.round, mode: this.mode, score: this.score, lastWin: null, winner: '', lives: { T: this.teamLives('T'), CT: this.teamLives('CT') }, resp: {}, c4: null,
+      tomb: this.mode === 'tomb' ? { score: this.tombScore, need: TOMB_NEED } : undefined,
+      trench: this.mode === 'trench' ? { hq: { T: this.hqHp('T'), CT: this.hqHp('CT') }, hqMax: TRENCH.tbHp.hq } : undefined });
     this.broadcast({ t: 'roster', players: this.roster() });
-    console.log(`[room ${this.id}] 第 ${this.round} 局开始（${this.players.size} 人 · 每人 ${LIVES_PER_PLAYER} 条命）`);
+    console.log(`[room ${this.id}] 第 ${this.round} 局开始（${this.humanCount()} 人 · 每人 ${LIVES_PER_PLAYER} 条命${this.specCount() ? ' · 观战 ' + this.specCount() + ' 人' : ''}）`);
   }
 
   endRound(winner) {
@@ -234,6 +470,7 @@ class Room {
       this.lossStreak[winner] = 0;
       this.lossStreak[loser] = Math.min(4, this.lossStreak[loser] + 1);
       for (const p of this.players.values()) {
+        if (p.spec) continue;   // v3.3：观战者不发奖励
         const won = p.team === winner;
         const reward = won ? WIN_REWARD : LOSS_REWARD + 500 * (this.lossStreak[p.team] - 1);
         p.money = Math.min(16000, p.money + reward);
@@ -241,15 +478,32 @@ class Room {
         this.send(p, { t: 'roundReward', win: won, reward, streak: this.lossStreak[p.team] });
       }
     }
-    this.broadcast({ t: 'round', phase: 'end', timer: END_TIME, round: this.round, score: this.score, lastWin: winner, winner: this.winnerName, lives: { T: this.teamLives('T'), CT: this.teamLives('CT') }, resp: {} });
+    this.c4Reset();   // v3.7：回合结束 → C4 状态清空（客户端凭 phase=end 收尾）
+    this.broadcast({ t: 'round', phase: 'end', timer: END_TIME, round: this.round, mode: this.mode, score: this.score, lastWin: winner, winner: this.winnerName, lives: { T: this.teamLives('T'), CT: this.teamLives('CT') }, resp: {}, c4: null,
+      tomb: this.mode === 'tomb' ? { score: this.tombScore, need: TOMB_NEED } : undefined,
+      trench: this.mode === 'trench' ? { hq: { T: this.hqHp('T'), CT: this.hqHp('CT') }, hqMax: TRENCH.tbHp.hq } : undefined });
     this.broadcast({ t: 'roster', players: this.roster() });
-    console.log(`[room ${this.id}] 第 ${this.round} 局结束（团灭），胜者：${winner}  比分 T ${this.score.T} : ${this.score.CT} CT`);
+    console.log(`[room ${this.id}] 第 ${this.round} 局结束（${modeName(this.mode)}），胜者：${winner}  比分 T ${this.score.T} : ${this.score.CT} CT`);
   }
 
-  // v2.3：全队剩余命数之和
+  // v2.6：阵地战 —— 某队指挥所当前耐久（已被毁则 0）
+  hqHp(team) {
+    const hq = this.tb.get('hq_' + team);
+    return hq ? Math.max(0, Math.round(hq.hp)) : 0;
+  }
+
+  // v2.3：全队剩余命数之和（v3.2：断线但席位仍在保留期内的同 IP 玩家，命数继续算在队伍里）
   teamLives(team) {
-    let n = 0;
-    for (const p of this.players.values()) if (p.team === team) n += Math.max(0, p.lives | 0);
+    let n = 0; const online = new Set();
+    for (const p of this.players.values()) {
+      if (p.team === team) n += Math.max(0, p.lives | 0);
+      if (p.ip) online.add(p.ip);
+    }
+    if (IP_SEAT_RESUME) {
+      for (const [sip, st] of this.seats) {
+        if (st.round === this.round && st.team === team && !online.has(sip)) n += Math.max(0, st.lives | 0);
+      }
+    }
     return n;
   }
 
@@ -259,29 +513,44 @@ class Room {
     target.deaths += 1;
     target.lives = Math.max(0, (target.lives === undefined ? LIVES_PER_PLAYER : target.lives) - 1);
     target.respawnAt = target.lives > 0 ? Date.now() + RESPAWN_TIME * 1000 : 0;
+    this.saveSeat(target);                                        // v3.2：命数变化立刻写入 IP 席位（重进按新命数继续）
     target.lastPoliceHitAt = 0;
     if (target.wanted) { target.wanted = 0; this.broadcast({ t: 'wanted', id: target.id, name: target.name, w: 0 }); }
+    // v2.6：寻墓模式 —— 携带圣物的人阵亡 → 圣物掉在阵亡位置（回到 idle，谁都能捡）
+    if (this.mode === 'tomb') {
+      for (const r of this.relics.values()) {
+        if (r.state === 'carried' && r.by === target.id) {
+          r.state = 'idle'; r.by = ''; r.byName = ''; r.team = '';
+          r.x = +target.pos.x.toFixed(2); r.y = +(target.pos.y || -22).toFixed(2); r.z = +target.pos.z.toFixed(2);
+          this.broadcast({ t: 'relic', act: 'update', id: r.id, state: 'idle', x: r.x, y: r.y, z: r.z, by: '', byName: '', team: '', dropped: true });
+        }
+      }
+    }
     this.send(target, { t: 'vital', hp: 0, armor: target.armor, helmet: target.helmet, alive: false });
     this.send(target, { t: 'dead', respawnIn: target.lives > 0 ? RESPAWN_TIME : 0, lives: target.lives });
     this.broadcast({ t: 'roster', players: this.roster() });
   }
 
   // v2.3：到点重生 —— 回出生点，满血；保留死前/死亡期间买到的护甲与头盔（武器弹药在客户端补满）
+  // v2.6：阵地战 → 优先在己方活着的前线复活点旁重生；没有复活点则在己方阵地指挥所周围一圈
   respawn(p) {
     if (p.alive) return;
     p.respawnAt = 0;
     p.alive = true;
     p.hp = MAX_HP;
-    p.pos = { x: p.spawn.x, y: p.spawn.y, z: p.spawn.z };
-    p.yaw = p.spawn.yaw; p.pitch = 0;
+    let sp = { x: p.spawn.x, y: p.spawn.y, z: p.spawn.z, yaw: p.spawn.yaw };
+    if (this.mode === 'trench') sp = this.trenchSpawn(p.team, p.pos);
+    p.pos = { x: sp.x, y: sp.y, z: sp.z };
+    p.yaw = sp.yaw; p.pitch = 0;
     this.send(p, {
-      t: 'spawn', x: p.spawn.x, y: p.spawn.y, z: p.spawn.z, yaw: p.spawn.yaw,
+      t: 'spawn', x: sp.x, y: sp.y, z: sp.z, yaw: sp.yaw,
       reset: false, respawn: true, round: this.round, phase: this.phase,
       armor: p.armor, helmet: p.helmet, lives: p.lives,
     });
     this.send(p, { t: 'vital', hp: p.hp, armor: p.armor, helmet: p.helmet, alive: true });
+    this.saveSeat(p);
     this.broadcast({ t: 'roster', players: this.roster() });
-    console.log(`[room ${this.id}] ${p.name} 重生（剩余 ${p.lives} 条命）`);
+    console.log(`[room ${this.id}] ${p.name} 重生（剩余 ${p.lives} 条命）${this.mode === 'trench' ? ' @阵地' : ''}`);
   }
 
   aliveCount(team) {
@@ -295,12 +564,45 @@ class Room {
     return n;
   }
 
+  // v3.7：C4 每 tick 处理 —— 拆弹完成 / 拆弹者离开或死亡则取消 / 到点引爆
+  tickC4(now) {
+    const c = this.c4; if (!c) return;
+    if (c.defusing) {
+      const d = this.players.get(c.defusing.by);
+      const dist = d ? Math.hypot(d.pos.x - c.x, d.pos.z - c.z) : 999;
+      if (!d || !d.alive || d.team === c.team || dist > C4_NEAR + 1.5) {
+        this.c4.defusing = null;
+        this.broadcast({ t: 'c4', act: 'defuseCancel' });
+      } else if (now - c.defusing.startedAt >= C4_DEFUSE_T * 1000) {
+        const byName = d.name;
+        this.c4 = null;
+        this.broadcast({ t: 'c4', act: 'defused', by: d.id, byName, team: d.team });
+        this.broadcast({ t: 'sys', text: `✂ ${byName} 拆除了 C4 炸弹 —— 反恐精英 CT 赢下这一局` });
+        this.endRound(d.team);
+        return;
+      }
+    }
+    if (now >= c.explodeAt) {
+      const x = c.x, y = c.y, z = c.z, team = c.team, byName = c.byName;
+      this.c4 = null;
+      this.broadcast({ t: 'c4', act: 'boom', x, y, z, team, byName });
+      let killed = 0;
+      for (const p of this.players.values()) {
+        if (p.spec || !p.alive) continue;
+        const d = Math.hypot(p.pos.x - x, p.pos.y - y, p.pos.z - z);
+        if (d <= C4_RADIUS) { this.onPlayerDead(p); killed++; }
+      }
+      this.broadcast({ t: 'sys', text: `💥 ${byName || '恐怖分子'} 安放的 C4 引爆！${killed ? `半径 ${C4_RADIUS}m 内 ${killed} 人被炸倒` : ''} —— 恐怖分子 T 获胜` });
+      this.endRound(team === 'CT' ? 'CT' : 'T');
+    }
+  }
+
   tickRoom(dt) {
     this.tick++;
     const now = Date.now();
 
     if (this.phase === 'waiting') {
-      if (this.players.size >= 2 && this.teamCount('T') > 0 && this.teamCount('CT') > 0) {
+      if (this.humanCount() >= 2 && this.teamCount('T') > 0 && this.teamCount('CT') > 0) {   // v3.3：观战者不算人数
         this.phase = 'live';
         this.round = 0;
         this.score = { T: 0, CT: 0 };
@@ -312,14 +614,26 @@ class Room {
 
     if (this.phase === 'live') {
       this.liveT += dt;
+      // v3.2：离线席位超时释放（默认 180s 没回来 → 释放席位，不再计入队伍命数）
+      if (IP_SEAT_RESUME && this.seats.size) {
+        const onlineIps = new Set(); for (const p of this.players.values()) if (p.ip) onlineIps.add(p.ip);
+        for (const [sip, st] of [...this.seats]) {
+          if (st.round === this.round && !onlineIps.has(sip) && now - (st.at || 0) > SEAT_TTL_MS) {
+            this.seats.delete(sip);
+            console.log(`[room ${this.id}] 离线席位超时释放：${sip}（${SEAT_TTL}s 未回来）`);
+          }
+        }
+      }
       // v2.3：到点重生（30 秒）
       for (const p of this.players.values()) {
         if (!p.alive && p.respawnAt && now >= p.respawnAt) {
           if (p.lives > 0) this.respawn(p); else p.respawnAt = 0;
         }
       }
+      // v3.7：C4 —— 拆弹计时 / 引爆判定（先于团灭判定）
+      if (this.c4 && this.phase === 'live') this.tickC4(now);
       // v2.3：团灭判定 —— 一方所有人的命全部耗尽 → 对方赢下这一局
-      if (this.players.size > 0) {
+      if (this.phase === 'live' && this.players.size > 0) {
         const tTotal = this.teamCount('T'), ctTotal = this.teamCount('CT');
         if (tTotal > 0 && ctTotal > 0) {
           const tL = this.teamLives('T'), cL = this.teamLives('CT');
@@ -339,16 +653,19 @@ class Room {
       const resp = {};
       if (this.phase === 'live') for (const p of this.players.values()) if (!p.alive && p.respawnAt) resp[p.id] = Math.max(0, Math.ceil((p.respawnAt - now) / 1000));
       this.broadcast({
-        t: 'round', phase: this.phase, timer: Math.max(0, Math.ceil(this.timer)), round: this.round,
+        t: 'round', phase: this.phase, timer: Math.max(0, Math.ceil(this.timer)), round: this.round, mode: this.mode,
         score: this.score, lastWin: this.lastWin, winner: this.winnerName, liveT: this.liveT,
-        lives: { T: this.teamLives('T'), CT: this.teamLives('CT') }, resp,
+        lives: { T: this.teamLives('T'), CT: this.teamLives('CT') }, resp, c4: this.c4Info(now),
+        tomb: this.mode === 'tomb' ? { score: this.tombScore, need: TOMB_NEED } : undefined,
+        trench: this.mode === 'trench' ? { hq: { T: this.hqHp('T'), CT: this.hqHp('CT') }, hqMax: TRENCH.tbHp.hq } : undefined,
       });
     }
 
-    // 15Hz 快照
-    if (this.tick % 3 === 0) {
+    // v3.3：10Hz 快照（原来 15Hz 即每 3 tick；现每 2 tick 发一次，位置更顺滑、观战画面也更跟手）
+    if (this.tick % 2 === 0) {
       const arr = [];
       for (const p of this.players.values()) {
+        if (p.spec) continue;   // 观战者不占快照带宽
         arr.push([p.id, +p.pos.x.toFixed(2), +p.pos.y.toFixed(2), +p.pos.z.toFixed(2),
           +p.yaw.toFixed(2), +p.pitch.toFixed(2), p.hp, p.armor, p.helmet ? 1 : 0,
           p.alive ? 1 : 0, p.flags || 0, p.weapon || 0, p.team === 'T' ? 1 : 0]);
@@ -384,17 +701,58 @@ function sanitizeItems(list) {
 }
 function num(v, a, b) { return Math.max(a, Math.min(b, Number(v) || 0)); }
 
+function cleanRoomId(id) {
+  return String(id || 'main').replace(/[^A-Za-z0-9_\-\u4e00-\u9fa5]/g, '').slice(0, 16) || 'main';
+}
 function getRoom(id) {
-  id = String(id || 'main').replace(/[^A-Za-z0-9_\-\u4e00-\u9fa5]/g, '').slice(0, 16) || 'main';
+  id = cleanRoomId(id);
   if (!rooms.has(id)) rooms.set(id, new Room(id));
   return rooms.get(id);
 }
 
+// v3.3：统一的 welcome 报文（玩家 / 观战者共用）
+function welcomeMsg(room, p, extra) {
+  const mode = room.mode || 'classic';
+  return Object.assign({
+    t: 'welcome', id: p.id, room: room.id, team: p.team, name: p.name, role: p.role,
+    resumed: false, seat: null,
+    net: { p2p: true, rtc: true, seatTtl: SEAT_TTL },               // v3.2：网络层能力宣告
+    charms: Array.isArray(p.charms) ? p.charms : [],                // v3.5：本人佩戴的徽章（进房 / 续接时恢复）
+    mode,                                                          // v2.6：房间玩法模式
+    players: room.roster(),
+    specs: room.specNames(),                                       // v3.3：观战名单
+    round: { phase: room.phase, timer: Math.max(0, Math.ceil(room.timer)), round: room.round, mode, score: room.score, lastWin: room.lastWin, winner: room.winnerName, lives: { T: room.teamLives('T'), CT: room.teamLives('CT') }, resp: {}, c4: room.c4Info(),
+      tomb: room.mode === 'tomb' ? { score: room.tombScore, need: TOMB_NEED } : undefined,
+      trench: room.mode === 'trench' ? { hq: { T: room.hqHp('T'), CT: room.hqHp('CT') }, hqMax: TRENCH.tbHp.hq } : undefined },
+    prices: PRICES,
+    vehicles: room.vehList(),      // v1.8：房间当前载具位置 / 占用者
+    builds: [...room.builds.values()],          // v2.0：已搭建的掩体
+    destroyed: [...room.destroyed],             // v2.0：已破坏的墙板 / 建筑
+    loot: Object.fromEntries(room.loot),        // v2.3：共享容器当前物资（全服统一）
+    lootRound: room.round,                      // v2.3：本局局号（进掉落 seed；新一局物资会换一批）
+    boxes: [...room.boxes.values()],            // v2.3：地上的死亡掉落盒
+    doors: [...room.doors],                     // v2.3：已被门禁卡刷开的门
+    c4: room.c4Info(),                          // v3.7：房间当前 C4 状态（null = 无）
+    tomb: room.mode === 'tomb' ? { relics: room.relicList(), score: room.tombScore, need: TOMB_NEED, deposit: TOMB_DEPOSIT } : undefined,   // v2.6：寻墓
+    trench: room.mode === 'trench' ? { list: room.tbList(), hqMax: TRENCH.tbHp.hq, zoneR: TRENCH.r, shopR: 9 } : undefined,                // v2.6：阵地战
+  }, extra || {});
+}
+
+// v3.3：本机节点（局域网发现 + 联机平台）—— 每台电脑装同一个客户端，启动后在局域网广播自己的房间
+const NODE_ID = crypto.randomBytes(4).toString('hex');
+const NODE_NAME = String(process.env.CS3D_NODE_NAME || os.hostname() || 'CS3D 电脑').slice(0, 28);
+const lan = new LanDiscovery({
+  nodeId: NODE_ID, name: NODE_NAME, httpPort: PORT, version: VERSION,
+  getRooms: () => [...rooms.values()].map((r) => ({ id: r.id, players: r.humanCount(), specs: r.specCount(), phase: r.phase, round: r.round, mode: r.mode || 'classic' })),
+  onLog: (m) => console.log('[lan] ' + m),
+});
+function roomsChanged() { try { lan.announceSoon(); } catch (e) {} }
+
 function clampPos(p) {
-  // v2.3：坐标范围放宽到整座岛（720m 大地图 ±344）+ 直升机高度上限 140
-  p.pos.x = Math.max(-344, Math.min(344, +p.pos.x || 0));
+  // v2.3：坐标范围放宽到整座岛 + 直升机高度上限 140；v2.7：岛屿扩容到 ±470（960m 世界），坐标范围 ±468
+  p.pos.x = Math.max(-468, Math.min(468, +p.pos.x || 0));
   p.pos.y = Math.max(-40, Math.min(140, +p.pos.y || 0));     // v2.5：地下最深 B4 在 y=-22，下限放到 -40
-  p.pos.z = Math.max(-344, Math.min(344, +p.pos.z || 0));
+  p.pos.z = Math.max(-468, Math.min(468, +p.pos.z || 0));
 }
 
 // v2.4：把 IPv4-mapped IPv6（::ffff:1.2.3.4）和 IPv6 回环（::1）归一成普通 IPv4，方便按 IP 判重
@@ -407,52 +765,79 @@ function normIp(addr) {
 
 function handleJoin(ws, msg) {
   const room = getRoom(msg.room);
+  // v2.6：房间玩法模式 —— 第一个进房的人决定（classic / tomb / trench）；后来的人沿用房间已有模式
+  room.setMode(msg.mode);
   const ip = ws.ip || normIp(ws._socket && ws._socket.remoteAddress);
-  // v2.4：同一个 IP 在一局里只能进入一次 —— 本局已经有人从这个 IP 进来过 → 直接拒绝并断开
-  if (ONE_IP_PER_ROUND && ip && room.ipSeats.get(ip) === room.round) {
-    room.ipRejects++;
-    const where = room.round >= 1 ? `第 ${room.round} 局` : '本局';
-    const text = `同一个 IP 在${where}只能进入一次游戏 —— ${where}已经有人从这个 IP 进来了，等这一局完整结束、新一局开始后再进`;
-    try { ws.send(JSON.stringify({ t: 'err', code: 'ip_taken', msg: text, round: room.round, ip })); } catch (e) {}
-    console.log(`[room ${room.id}] 拒绝同 IP 二次入场 ${ip}（${where} · 本局已入场 ${room.ipSeats.size} 个 IP）`);
-    setTimeout(() => { try { ws.close(); } catch (e) {} }, 80);
+
+  // v3.3：观战席位 —— msg.spec 为真：不顶号、不占 IP 席位、不进阵容 / 战绩表 / 回合，只收全房间状态 + 聊天
+  if (msg.spec) {
+    const sp = {
+      id: newId(), ws, name: sanitizeName(msg.name || '观战者'), team: 'SPEC', room, spec: true,
+      role: DEFAULT_ROLE, hp: 0, armor: 0, helmet: false, alive: false, money: 0, kills: 0, deaths: 0, score: 0,
+      keep: false, pos: { x: 0, y: 20, z: 0 }, yaw: 0, pitch: 0, flags: 0, weapon: 0,
+      spawn: { x: 0, y: 0, z: 0, yaw: 0 }, lastSeen: Date.now(), lastHitAt: 0, lastShotAt: 0,
+      wanted: 0, lastPoliceHitAt: 0, lives: 0, respawnAt: 0, ip, resumed: false, p2p: false, rtcAt: null,
+    };
+    ws.playerId = sp.id; ws.roomId = room.id;
+    room.players.set(sp.id, sp);
+    room.send(sp, welcomeMsg(room, sp, { spec: true, net: { p2p: false, rtc: false, seatTtl: SEAT_TTL, spec: true } }));
+    room.broadcast({ t: 'sys', text: `👁 ${sp.name} 进入观战（当前 ${room.specCount()} 人观战，${modeName(room.mode)} · 第 ${room.round} 局）` });
+    console.log(`[room ${room.id}] 👁 观战者 ${sp.name} 进入（观战 ${room.specCount()} 人 · 场上 ${room.humanCount()} 人）ip ${ip}`);
+    roomsChanged();
     return;
   }
+
+  // v3.2：同 IP 席位记忆（取代 v2.4「一局只能进一次」的拒绝）
+  //   ① 同 IP 旧连接还连着（同一台电脑的旧标签页 / 刷新还没来得及断）→ 顶号：保存旧席位、断开旧连接
+  if (ip) {
+    for (const old of [...room.players.values()]) {
+      if (old.ip !== ip) continue;
+      room.saveSeat(old);
+      try { room.send(old, { t: 'err', code: 'replaced', msg: '同一 IP 的新连接接管了你的席位（顶号）· 本局剩余命数已转交给新连接' }); } catch (e) {}
+      room.players.delete(old.id);
+      room.releaseVehicles(old.id);
+      try { old.ws.close(4001, 'replaced'); } catch (e) {}
+      room.broadcast({ t: 'sys', text: `${old.name} 被同一 IP 的新连接顶替（席位与剩余命数已转交）` });
+      console.log(`[room ${room.id}] 同 IP 顶号：${ip} 旧 ${old.name} → 新连接（席位命数 ${old.lives}）`);
+    }
+  }
+  //   ② 同一局里这个 IP 已有席位 → 续接原命数 / 金钱 / 队伍 / 职业 / 统计，玩家 id 复用（别人看到还是同一个你）
+  const seat = (IP_SEAT_RESUME && ip && !msg.fresh) ? room.seats.get(ip) : null;
+  const resume = !!(seat && seat.round === room.round);
   let team = msg.team === 'T' || msg.team === 'CT' ? msg.team : null;
+  if (resume && (seat.team === 'T' || seat.team === 'CT')) team = seat.team;
   if (!team) team = room.teamCount('T') <= room.teamCount('CT') ? 'T' : 'CT';
+  const pid = (resume && seat.pId && !room.players.has(seat.pId)) ? seat.pId : newId();
   const p = {
-    id: newId(), ws, name: sanitizeName(msg.name), team, room, role: ROLE_WEAPONS[msg.role] ? msg.role : DEFAULT_ROLE,
-    hp: MAX_HP, armor: 0, helmet: false, alive: true, money: START_MONEY,
-    kills: 0, deaths: 0, score: 0, keep: false,
+    id: pid, ws, name: sanitizeName(msg.name), team, room,
+    role: (resume && ROLE_WEAPONS[seat.role]) ? seat.role : (ROLE_WEAPONS[msg.role] ? msg.role : DEFAULT_ROLE),
+    hp: MAX_HP, armor: resume ? (seat.armor | 0) : 0, helmet: resume ? !!seat.helmet : false,
+    alive: true, money: resume ? Math.max(0, seat.money | 0) : START_MONEY,
+    kills: resume ? Math.max(0, seat.kills | 0) : 0, deaths: resume ? Math.max(0, seat.deaths | 0) : 0, score: resume ? (seat.score | 0) : 0,
+    keep: false,
     pos: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, flags: 0, weapon: 0,
     spawn: { x: 0, y: 0, z: 0, yaw: 0 },
     lastSeen: Date.now(), lastHitAt: 0, lastShotAt: 0,
     wanted: 0, lastPoliceHitAt: 0,
-    lives: LIVES_PER_PLAYER, respawnAt: 0,                 // v2.3：每人 5 条命
-    ip,                                                    // v2.4：入场 IP（同 IP 一局一次）
+    lives: resume ? Math.max(0, seat.lives | 0) : LIVES_PER_PLAYER, respawnAt: 0,   // v3.2：续接原命数
+    charms: resume ? sanitizeCharms(seat.charms) : [],                              // v3.5：佩戴的徽章（重进续接）
+    ip, resumed: resume, p2p: false, rtcAt: null,
   };
   ws.playerId = p.id;
   ws.roomId = room.id;
   room.players.set(p.id, p);
-  if (ONE_IP_PER_ROUND && ip) room.ipSeats.set(ip, room.round);   // v2.4：占座（本局这个 IP 用掉了）
+  room.saveSeat(p);
 
   const alreadyRunning = room.phase !== 'waiting';
-  room.send(p, {
-    t: 'welcome', id: p.id, room: room.id, team, name: p.name, role: p.role,
-    players: room.roster(),
-    round: { phase: room.phase, timer: Math.max(0, Math.ceil(room.timer)), round: room.round, score: room.score, lastWin: room.lastWin, winner: room.winnerName, lives: { T: room.teamLives('T'), CT: room.teamLives('CT') }, resp: {} },
-    prices: PRICES,
-    vehicles: room.vehList(),      // v1.8：房间当前载具位置 / 占用者
-    builds: [...room.builds.values()],          // v2.0：已搭建的掩体
-    destroyed: [...room.destroyed],             // v2.0：已破坏的墙板 / 建筑
-    loot: Object.fromEntries(room.loot),        // v2.3：共享容器当前物资（全服统一）
-    lootRound: room.round,                      // v2.3：本局局号（进掉落 seed；新一局物资会换一批）
-    boxes: [...room.boxes.values()],            // v2.3：地上的死亡掉落盒
-    doors: [...room.doors],                     // v2.3：已被门禁卡刷开的门
-  });
+  room.send(p, welcomeMsg(room, p, { resumed: resume, seat: resume ? { lives: p.lives, money: p.money, kills: p.kills, deaths: p.deaths, round: seat.round } : null }));
   room.send(p, { t: 'money', v: p.money });
   room.broadcast({ t: 'roster', players: room.roster() });
-  room.broadcast({ t: 'sys', text: `${p.name} 加入了房间（${team === 'T' ? '恐怖分子' : '反恐精英'} · ${ROLE_NAMES[p.role]}）` });
+  if (resume) {
+    room.broadcast({ t: 'sys', text: `${p.name} 重新进入房间（续接第 ${room.round} 局 · 剩余 ${p.lives} 条命 · $${p.money}）` });
+    console.log(`[room ${room.id}] ↻ ${p.name} 续接席位（ip ${ip} · 第 ${room.round} 局 · 剩余 ${p.lives} 条命 · $${p.money}）`);
+  } else {
+    room.broadcast({ t: 'sys', text: `${p.name} 加入了房间（${team === 'T' ? '恐怖分子' : '反恐精英'} · ${ROLE_NAMES[p.role]} · ${modeName(room.mode)}）` });
+  }
 
   // 已有对局进行中：直接给新玩家分配出生点
   if (alreadyRunning) {
@@ -461,16 +846,55 @@ function handleJoin(ws, msg) {
     const pt = pts[idx % pts.length];
     p.pos = { x: pt[0], y: 0, z: pt[1] };
     p.yaw = pt[2];
-    p.keep = false; p.alive = true; p.hp = MAX_HP; p.armor = 0; p.helmet = false;
-    p.lives = LIVES_PER_PLAYER; p.respawnAt = 0;                    // v2.3：中途加入也是 5 条命
-    room.send(p, { t: 'spawn', x: pt[0], y: 0, z: pt[1], yaw: pt[2], reset: true, round: room.round, phase: room.phase, armor: 0, helmet: false, lives: p.lives });
-    room.send(p, { t: 'vital', hp: p.hp, armor: 0, helmet: false, alive: true });
+    p.keep = false;
+    if (resume && p.lives <= 0) {
+      // v3.2：命数已用尽 → 以「已阵亡 · 本局无重生」状态回房（等新一局开始自动满命）
+      p.alive = false; p.hp = 0; p.respawnAt = 0;
+      room.send(p, { t: 'vital', hp: 0, armor: p.armor, helmet: p.helmet, alive: false });
+      room.send(p, { t: 'dead', respawnIn: 0, lives: 0 });
+    } else if (resume) {
+      // v3.2：续接席位 —— 回到出生点满血但保留原命数 / 护甲 / 金钱（不额外扣命）
+      p.alive = true; p.hp = MAX_HP; p.respawnAt = 0;
+      room.send(p, { t: 'spawn', x: pt[0], y: 0, z: pt[1], yaw: pt[2], reset: true, resumed: true, round: room.round, phase: room.phase, armor: p.armor, helmet: p.helmet, lives: p.lives });
+      room.send(p, { t: 'vital', hp: p.hp, armor: p.armor, helmet: p.helmet, alive: true });
+    } else {
+      p.alive = true; p.hp = MAX_HP; p.armor = 0; p.helmet = false;
+      p.lives = LIVES_PER_PLAYER; p.respawnAt = 0;                    // v2.3：中途加入也是 5 条命
+      room.send(p, { t: 'spawn', x: pt[0], y: 0, z: pt[1], yaw: pt[2], reset: true, round: room.round, phase: room.phase, armor: 0, helmet: false, lives: p.lives });
+      room.send(p, { t: 'vital', hp: p.hp, armor: 0, helmet: false, alive: true });
+    }
+    room.broadcast({ t: 'roster', players: room.roster() });
   }
   if (!alreadyRunning) {
     if (room.players.size < 2) room.send(p, { t: 'sys', text: '等待其他玩家加入…（至少需要 2 人，且 T / CT 双方都有玩家；聊天框输入 /t 或 /ct 可换阵营）' });
     else if (room.teamCount('T') === 0 || room.teamCount('CT') === 0) room.broadcast({ t: 'sys', text: '需要 T 和 CT 双方各至少 1 人才能开始回合（聊天框输入 /t 或 /ct 切换阵营）' });
   }
-  console.log(`[room ${room.id}] + ${p.name} (${team}) 共 ${room.players.size} 人 · ip ${ip}`);
+  console.log(`[room ${room.id}] + ${p.name} (${team}) 共 ${room.humanCount()} 人${room.specCount() ? '（观战 ' + room.specCount() + '）' : ''} · ip ${ip}${resume ? ' · 续接席位 剩余 ' + p.lives + ' 命' : ''}`);
+  roomsChanged();
+}
+
+// v3.2：服务器改房间 —— 把玩家从当前房间移到另一个房间（保留名字 / 职业 / 阵营，按全新入场进新房间）
+//   来源：聊天框 /room <新房间>（自己搬）、/move <玩家名> <新房间>（搬别人）、HTTP GET /api/move?from=&name=&to=
+function movePlayer(room, p, targetId, byWho) {
+  if (!ROOM_MOVE_ENABLED) { room.send(p, { t: 'sys', text: '服务器已关闭房间迁移（CS3D_ROOM_MOVE=0）' }); return false; }
+  const to = cleanRoomId(targetId);
+  if (!targetId || to === room.id) { room.send(p, { t: 'sys', text: `已经在房间「${room.id}」了（用法：/room 新房间号）` }); return false; }
+  const ws = p.ws;
+  const info = { name: p.name, team: p.team, role: p.role, mode: room.mode, spec: !!p.spec };
+  room.saveSeat(p);
+  room.players.delete(p.id);
+  room.releaseVehicles(p.id);
+  try { room.send(p, { t: 'roomchange', room: to, from: room.id, by: byWho || '服务器', name: info.name }); } catch (e) {}
+  room.broadcast({ t: 'sys', text: `${p.spec ? '👁 ' : ''}${p.name} 被${byWho || '服务器'}移动到房间「${to}」` });
+  room.broadcast({ t: 'roster', players: room.roster() });
+  if (room.phase === 'live') room.tickRoom(0);
+  if (room.players.size === 0) rooms.delete(room.id);
+  ws.roomId = ''; ws.playerId = '';
+  console.log(`[room ${room.id}] ➜ ${p.name} 被${byWho || '服务器'}移到房间「${to}」`);
+  // 新房间按全新入场处理（fresh:true 不吃旧席位），保留原名字 / 阵营 / 职业 / 玩法模式
+  handleJoin(ws, { room: to, name: info.name, team: info.team === 'SPEC' ? undefined : info.team, role: info.role, mode: info.mode, fresh: true, movedFrom: room.id, spec: info.spec });
+  roomsChanged();
+  return true;
 }
 
 function onMessage(ws, raw) {
@@ -484,6 +908,9 @@ function onMessage(ws, raw) {
   const p = room && ws.playerId ? room.players.get(ws.playerId) : null;
   if (!room || !p) return;
   p.lastSeen = Date.now();
+
+  // v3.3：观战者只允许 聊天 / ping / 离开（state / hit / buy / build / boxDrop / lootState / p2p / rtc 等全部忽略）
+  if (p.spec && msg.t !== 'chat' && msg.t !== 'ping' && msg.t !== 'leave') return;
 
   switch (msg.t) {
     case 'state': {
@@ -519,6 +946,7 @@ function onMessage(ws, raw) {
         armorLoss = Math.round((dmg - afterArmor) * 0.5);
         dmg = afterArmor;
       }
+      if (hasCharm(target, 'ch_iron')) dmg *= 0.88;          // v3.5 铁壁徽章：受伤 -12%
       dmg = Math.max(1, Math.round(dmg));
       target.hp = Math.max(0, target.hp - dmg);
       if (armorLoss > 0) target.armor = Math.max(0, target.armor - armorLoss);
@@ -534,9 +962,11 @@ function onMessage(ws, raw) {
         p.kills += 1;
         p.score += 2;
         target.score = Math.max(0, target.score - 1);
-        const reward = KILL_REWARD[weapon] !== undefined ? KILL_REWARD[weapon] : KILL_REWARD.default;
+        let reward = KILL_REWARD[weapon] !== undefined ? KILL_REWARD[weapon] : KILL_REWARD.default;
+        if (hasCharm(p, 'ch_greed')) reward = Math.round(reward * 1.15);        // v3.5 贪婪徽章：击杀赏金 +15%
         p.money = Math.min(16000, p.money + reward);
         room.send(p, { t: 'money', v: p.money });
+        if (hasCharm(p, 'ch_vital') && p.alive) { p.hp = Math.min(MAX_HP, p.hp + 25); room.send(p, { t: 'vital', hp: p.hp, armor: p.armor, helmet: p.helmet, alive: p.alive }); }   // 血玉徽章：击杀回 25 血
         room.broadcast({ t: 'kill', killer: p.id, killerName: p.name, victim: target.id, victimName: target.name, weapon, hs: part === 'head', reward });
         room.onPlayerDead(target);                       // v2.3：扣命 + 30 秒重生 + 通知
       }
@@ -546,6 +976,7 @@ function onMessage(ws, raw) {
     case 'destr': {
       const id = String(msg.id || '');
       if (!id || id.length > 24 || !/^[A-Za-z][A-Za-z0-9_]*$/.test(id)) return;
+      if (room.tb.has(id)) return;                               // v2.6：阵地建筑（指挥所 / 商店 / 复活点）必须走服务端权威伤害 tbHit，不接受直接 destr
       const kind = String(msg.kind || '').slice(0, 12);
       room.destroyed.add(id);
       room.broadcast({ t: 'destr', id, kind }, p.id);
@@ -560,9 +991,94 @@ function onMessage(ws, raw) {
       const x = msg.x, z = msg.z, yaw = msg.yaw;
       if (!Number.isFinite(x) || !Number.isFinite(z) || Math.abs(x) > 336 || Math.abs(z) > 336) return;   // v2.3：整座岛的空地都可搭建
       if (!Number.isFinite(yaw)) return;
+      if (room.mode === 'trench' && !room.inTrenchZone(p.team, x, z, 1)) return;   // v2.6：阵地战只能在自己阵地里搭掩体
       if (room.builds.has(id)) return;
       room.builds.set(id, { id, bp, x: +x.toFixed(2), z: +z.toFixed(2), yaw: +yaw.toFixed(3), by: p.id, name: p.name });
       room.broadcast({ t: 'build', id, bp, x: +x.toFixed(2), z: +z.toFixed(2), yaw: +yaw.toFixed(3), by: p.id, name: p.name }, p.id);
+      break;
+    }
+    // ══════════ v2.6：寻墓模式 —— 圣物拾取 / 祭坛交付（服务端权威状态机）══════════
+    case 'relic': {
+      if (room.mode !== 'tomb' || room.phase !== 'live' || !p.alive) return;
+      const act = msg.act === 'deposit' ? 'deposit' : 'pick';
+      const r = room.relics.get(String(msg.id || ''));
+      if (!r) return;
+      const nowR = Date.now();
+      if (nowR - (p.lastRelicAt || 0) < 350) return; p.lastRelicAt = nowR;
+      if (act === 'pick') {
+        if (r.state !== 'idle') return;
+        if (Math.hypot(p.pos.x - r.x, p.pos.z - r.z) > TOMB_PICKUP_R || Math.abs((p.pos.y || 0) - r.y) > 3) return;
+        // 一个人同时只能抱着一件圣物
+        for (const o of room.relics.values()) if (o.state === 'carried' && o.by === p.id) return;
+        r.state = 'carried'; r.by = p.id; r.byName = p.name; r.team = p.team;
+        room.broadcast({ t: 'relic', act: 'update', id: r.id, state: 'carried', by: p.id, byName: p.name, team: p.team });
+        room.broadcast({ t: 'sys', text: `${p.name} 拿起了圣物「${r.name}」—— 送回 B4 远古遗迹的祭坛！` });
+        console.log(`[room ${room.id}] ${p.name} 拾取圣物 ${r.name}`);
+      } else {
+        if (r.state !== 'carried' || r.by !== p.id) return;
+        const d = Math.hypot(p.pos.x - TOMB_DEPOSIT.x, p.pos.z - TOMB_DEPOSIT.z);
+        if (d > TOMB_DEPOSIT.r || Math.abs((p.pos.y || 0) - TOMB_DEPOSIT.y) > 3.5) return;
+        r.state = 'done'; r.by = ''; r.byName = '';
+        room.tombScore[p.team] = (room.tombScore[p.team] || 0) + 1;
+        room.broadcast({ t: 'relic', act: 'update', id: r.id, state: 'done', by: p.id, byName: p.name, team: p.team, score: room.tombScore, need: TOMB_NEED });
+        room.broadcast({ t: 'sys', text: `🏺 ${p.name} 把圣物「${r.name}」供奉上了祭坛！（${p.team === 'T' ? 'T' : 'CT'} 队 ${room.tombScore[p.team]}/${TOMB_NEED}）` });
+        room.send(p, { t: 'money', v: p.money });
+        console.log(`[room ${room.id}] ${p.name} 交付圣物 ${r.name} → 比分 ${room.tombScore.T}:${room.tombScore.CT}`);
+        if (room.tombScore[p.team] >= TOMB_NEED) { room.winnerName = p.name; room.endRound(p.team); }
+      }
+      break;
+    }
+    // ══════════ v2.6 / v3.0：阵地战 —— 搭建各种工事 / 野战商店 / 前线复活点（扣款 + 己方阵地校验 + 数量上限）══════════
+    case 'tb': {
+      if (room.mode !== 'trench' || room.phase !== 'live' || !p.alive) return;
+      const want = String(msg.kind || '');
+      const kind = Object.prototype.hasOwnProperty.call(TRENCH.tbCost, want) ? want : null;   // v3.0：白名单 = tbCost 里的全部工事 / 建筑（不含系统指挥所 hq）
+      if (!kind) return;
+      const x = Number(msg.x), z = Number(msg.z), yaw = Number(msg.yaw) || 0;
+      if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+      const deny = (why) => room.send(p, { t: 'tb', act: 'deny', why });
+      if (!room.inTrenchZone(p.team, x, z, 0)) { deny('只能在己方阵地（地面光圈范围内）修筑工事'); return; }
+      const b = TRENCH.base[p.team];
+      if (Math.hypot(x - b.x, z - b.z) < 7.0) { deny('离指挥所太近了（指挥所周围 7m 内不能搭建）'); return; }
+      const nowTb = Date.now();
+      if (nowTb - (p.lastTbAt || 0) < 400) return; p.lastTbAt = nowTb;
+      const gap = TRENCH.tbGap[kind] || 5.5;
+      let alive = 0;
+      for (const s of room.tb.values()) {
+        if (!s.alive) continue;
+        if (s.team === p.team && s.kind === kind) alive++;
+        if (Math.hypot(s.x - x, s.z - z) < gap) { deny(`离其他工事太近了（「${TB_KIND_CN[kind]}」至少相距 ${gap}m）`); return; }
+      }
+      if (alive >= TRENCH.tbLimit[kind]) { deny(`己方最多同时存在 ${TRENCH.tbLimit[kind]} 座「${TB_KIND_CN[kind]}」`); return; }
+      const cost = TRENCH.tbCost[kind];
+      if (p.money < cost) { room.send(p, { t: 'money', v: p.money, denied: `余额不足：「${TB_KIND_CN[kind]}」需要 $${cost}` }); return; }
+      p.money -= cost;
+      room.send(p, { t: 'money', v: p.money });
+      const id = 'tb' + (room.nextTb++);
+      const rec = { id, kind, team: p.team, x: +x.toFixed(2), z: +z.toFixed(2), yaw: +yaw.toFixed(3), hp: TRENCH.tbHp[kind], max: TRENCH.tbHp[kind], alive: true, by: p.id, name: p.name };
+      room.tb.set(id, rec);
+      room.broadcast({ t: 'tb', act: 'add', ...rec });
+      room.broadcast({ t: 'sys', text: `🏗 ${p.name} 在${p.team === 'T' ? 'T' : 'CT'}阵地修筑了「${TB_KIND_CN[kind]}」（-$${cost}）` });
+      console.log(`[room ${room.id}] ${p.name} 修筑 ${kind} #${id} @(${rec.x},${rec.z}) 余 $${p.money}`);
+      break;
+    }
+    // ══════════ v2.6：阵地战 —— 建筑受击 / 摧毁（服务端权威 HP，摧毁指挥所直接判负）══════════
+    case 'tbHit': {
+      if (room.mode !== 'trench' || room.phase !== 'live' || !p.alive) return;
+      const rec = room.tb.get(String(msg.id || ''));
+      if (!rec || !rec.alive) return;
+      const nowH = Date.now();
+      if (nowH - (p.lastTbHitAt || 0) < 40) return; p.lastTbHitAt = nowH;
+      const dmg = Math.max(1, Math.min(320, Math.round(Number(msg.dmg) || 0)));
+      rec.hp = Math.max(0, rec.hp - dmg);
+      room.broadcast({ t: 'tb', act: 'hit', id: rec.id, hp: Math.round(rec.hp), by: p.id });
+      if (rec.hp <= 0) {
+        rec.alive = false;
+        room.broadcast({ t: 'tb', act: 'destroy', id: rec.id, kind: rec.kind, team: rec.team, by: p.id, byName: p.name });
+        room.broadcast({ t: 'sys', text: `💥 ${p.name} 摧毁了${rec.team === 'T' ? 'T' : 'CT'}阵营的「${TB_KIND_CN[rec.kind]}」！` });
+        console.log(`[room ${room.id}] ${p.name} 摧毁 ${rec.kind} ${rec.id}（${rec.team}）`);
+        if (rec.kind === 'hq') { room.winnerName = p.name; room.endRound(rec.team === 'T' ? 'CT' : 'T'); }
+      }
       break;
     }
     // ══════════ v1.8：载具位置联机同步（谁开谁上报，服务器记录占用者并转发给其他人）══════════
@@ -621,6 +1137,7 @@ function onMessage(ws, raw) {
       let dmg = Math.max(1, Math.min(15, Math.round(Number(msg.dmg) || 0)));
       let armorLoss = 0;
       if (p.armor > 0) { armorLoss = Math.min(p.armor, Math.ceil(dmg * 0.5)); p.armor -= armorLoss; dmg -= armorLoss; }
+      if (hasCharm(p, 'ch_iron')) dmg *= 0.88;                 // v3.5 铁壁徽章：对警员子弹同样减伤 12%
       dmg = Math.max(0, dmg);
       p.hp = Math.max(0, p.hp - dmg);
       const cname = sanitizeName(msg.name || '警员');
@@ -637,6 +1154,84 @@ function onMessage(ws, raw) {
       }
       break;
     }
+    case 'fx': {
+      // v3.1：功能道具状态广播（光学迷彩 cloak）——
+      // v3.5：扩展为「徽章主动技能视觉」（震地 / 疾影 / 圣盾 / 贯日 / 血怒）—— 限频后转发给房间其他人
+      const nowFx = Date.now();
+      if (msg.kind === 'cloak') {
+        if (nowFx - (p.lastFxAt || 0) < 220) return;
+        p.lastFxAt = nowFx;
+        const dur = Math.max(0, Math.min(15, Number(msg.dur) || 0));
+        room.broadcast({ t: 'fx', id: p.id, kind: 'cloak', dur }, p.id);
+        return;
+      }
+      if (!CHARM_FX_KINDS.has(msg.kind) || !p.alive) return;
+      if (nowFx - (p.lastCharmFxAt || 0) < 260) return;
+      p.lastCharmFxAt = nowFx;
+      const fin = (v) => Number.isFinite(+v) ? +v : 0;
+      const out = { t: 'fx', id: p.id, kind: msg.kind };
+      if (msg.kind === 'charm_quake') { out.x = fin(msg.x); out.y = fin(msg.y); out.z = fin(msg.z); out.r = Math.max(1, Math.min(12, fin(msg.r) || 4)); }
+      else if (msg.kind === 'charm_blitz') { out.x = fin(msg.x); out.y = fin(msg.y); out.z = fin(msg.z); out.dx = fin(msg.dx); out.dz = fin(msg.dz); out.d = Math.max(1, Math.min(24, fin(msg.d) || 6)); }
+      else if (msg.kind === 'charm_ward') { out.x = fin(msg.x); out.y = fin(msg.y); out.z = fin(msg.z); out.dur = Math.max(1, Math.min(12, fin(msg.dur) || 5)); }
+      else if (msg.kind === 'charm_rail') { out.fx = fin(msg.fx); out.fy = fin(msg.fy); out.fz = fin(msg.fz); out.tx = fin(msg.tx); out.ty = fin(msg.ty); out.tz = fin(msg.tz); }
+      else if (msg.kind === 'charm_fury') { out.x = fin(msg.x); out.y = fin(msg.y); out.z = fin(msg.z); out.dur = Math.max(1, Math.min(14, fin(msg.dur) || 6)); }
+      room.broadcast(out, p.id);
+      break;
+    }
+    case 'charms': {
+      // v3.5：同步佩戴的徽章（最多 3 枚 · 白名单校验 · 上限 3）→ 写入席位（重进续接）→ 广播 roster
+      const list = sanitizeCharms(msg.list || msg.charms);
+      const old = Array.isArray(p.charms) ? p.charms : [];
+      if (list.length === old.length && list.every((x, i) => x === old[i])) return;
+      p.charms = list;
+      room.saveSeat(p);
+      room.broadcast({ t: 'roster', players: room.roster() });
+      break;
+    }
+    case 'skillHit': {
+      // v3.5：徽章主动技能多目标结算（震地 / 疾影 / 贯日等）—— 服务器权威扣血、护甲、击杀、赏金、命数
+      if (!p.alive || room.phase !== 'live') return;
+      const nowS = Date.now();
+      if (nowS - (p.lastSkillHitAt || 0) < 180) return;        // 防连发乱报（技能本身 cd ≥ 12s）
+      const targets = Array.isArray(msg.targets) ? msg.targets.slice(0, 8) : [];
+      if (!targets.length) return;
+      p.lastSkillHitAt = nowS;
+      const weapon = String(msg.weapon || 'charm').slice(0, 16);
+      const ap = Math.max(0.3, Math.min(1, +msg.ap || 0.9));
+      for (const tmsg of targets) {
+        const target = room.players.get(tmsg && tmsg.id);
+        if (!target || target.id === p.id || target.spec || !target.alive) continue;
+        if (target.team === p.team) continue;
+        const dx = target.pos.x - p.pos.x, dz = target.pos.z - p.pos.z;
+        if (dx * dx + dz * dz > 90 * 90) continue;              // 90m 距离校验（贯日 70m）
+        const raw = Math.max(1, Math.min(140, +tmsg.dmg || 0));
+        const part = tmsg.part === 'head' ? 'head' : tmsg.part === 'legs' ? 'legs' : 'body';
+        let mult = part === 'head' ? 4 : part === 'legs' ? 0.75 : 1;
+        let dmg = raw * mult, armorLoss = 0;
+        const armored = target.armor > 0 && !(part === 'head' && !target.helmet);
+        if (armored) { const afterArmor = dmg * ap; armorLoss = Math.round((dmg - afterArmor) * 0.5); dmg = afterArmor; }
+        if (hasCharm(target, 'ch_iron')) dmg *= 0.88;          // 铁壁减伤
+        dmg = Math.max(1, Math.round(dmg));
+        target.hp = Math.max(0, target.hp - dmg);
+        if (armorLoss > 0) target.armor = Math.max(0, target.armor - armorLoss);
+        room.send(target, {
+          t: 'hurt', hp: target.hp, armor: target.armor, helmet: target.helmet,
+          from: p.id, fromName: p.name, dmg, weapon, hs: part === 'head', part,
+          x: p.pos.x, y: p.pos.y, z: p.pos.z,
+        });
+        if (target.hp <= 0 && target.alive) {
+          p.kills += 1; p.score += 2; target.score = Math.max(0, target.score - 1);
+          let reward = SKILL_KILL_REWARD;
+          if (hasCharm(p, 'ch_greed')) reward = Math.round(reward * 1.15);
+          p.money = Math.min(16000, p.money + reward);
+          room.send(p, { t: 'money', v: p.money });
+          if (hasCharm(p, 'ch_vital') && p.alive) { p.hp = Math.min(MAX_HP, p.hp + 25); room.send(p, { t: 'vital', hp: p.hp, armor: p.armor, helmet: p.helmet, alive: p.alive }); }
+          room.broadcast({ t: 'kill', killer: p.id, killerName: p.name, victim: target.id, victimName: target.name, weapon, hs: part === 'head', reward });
+          room.onPlayerDead(target);
+        }
+      }
+      break;
+    }
     case 'shoot': {
       // 仅用于给其他人播放枪声/枪口焰
       if (!p.alive) return;
@@ -645,18 +1240,58 @@ function onMessage(ws, raw) {
       break;
     }
     case 'boom': {
-      // 投掷物爆炸：只做视觉 / 致盲广播，伤害由投掷者客户端结算
-      if (msg.x === undefined) return;
+      // 投掷物爆炸：只做视觉 / 致盲广播，伤害由投掷者客户端结算（v3.7：8 种手雷 kind 白名单）
+      if (msg.x === undefined || !p.alive) return;
+      const kind = String(msg.kind || 'he').slice(0, 10);
+      if (!BOOM_KINDS.has(kind)) return;
       room.broadcast({
-        t: 'boom', kind: String(msg.kind || 'he').slice(0, 10), id: p.id,
+        t: 'boom', kind, id: p.id,
         x: +msg.x, y: +msg.y, z: +msg.z,
       }, p.id);
+      break;
+    }
+    case 'c4': {
+      // v3.7：C4 埋设（客户端按住左键 3.2s 完成后上报；服务器校验后广播权威状态）
+      if (msg.act !== 'plant' || !p.alive || p.spec) return;
+      if (room.mode && room.mode !== 'classic') { room.send(p, { t: 'c4', act: 'deny', msg: 'C4 只能在经典团战模式安放' }); return; }
+      if (p.team !== 'T') { room.send(p, { t: 'c4', act: 'deny', msg: '只有恐怖分子 T 能安放 C4' }); return; }
+      if (room.phase !== 'live') { room.send(p, { t: 'c4', act: 'deny', msg: '现在不能安放 C4' }); return; }
+      if (room.c4) { room.send(p, { t: 'c4', act: 'deny', msg: '场上已经有一颗 C4 了' }); return; }
+      const x = +msg.x, y = +msg.y, z = +msg.z;
+      if (!isFinite(x) || !isFinite(y) || !isFinite(z)) return;
+      if (Math.hypot(x - p.pos.x, z - p.pos.z) > C4_NEAR || Math.abs(y - p.pos.y) > 4) return;
+      const now = Date.now();
+      room.c4 = { x: +x.toFixed(2), y: +y.toFixed(2), z: +z.toFixed(2), team: 'T', by: p.id, byName: p.name, plantedAt: now, explodeAt: now + C4_FUSE * 1000, defusing: null };
+      room.broadcast({ t: 'c4', act: 'planted', x: room.c4.x, y: room.c4.y, z: room.c4.z, team: 'T', by: p.id, byName: p.name, explodeAt: room.c4.explodeAt, left: C4_FUSE * 1000 });
+      room.broadcast({ t: 'sys', text: `💣 ${p.name} 安放了 C4 炸弹 —— ${C4_FUSE} 秒后引爆！反恐精英快去拆弹（靠近后按住 F ${C4_DEFUSE_T} 秒）` });
+      console.log(`[room ${room.id}] 💣 ${p.name} 安放 C4 @(${room.c4.x}, ${room.c4.z}) —— ${C4_FUSE}s 后引爆`);
+      break;
+    }
+    case 'c4d': {
+      // v3.7：CT 拆弹（按住 F 开始 / 松开取消）；进度与完成由服务器 tickC4 权威计时
+      if (!p.alive || p.spec || !room.c4 || room.phase !== 'live') return;
+      const c = room.c4;
+      if (msg.on) {
+        if (p.team === c.team) return;
+        if (Math.hypot(p.pos.x - c.x, p.pos.z - c.z) > C4_NEAR) { room.send(p, { t: 'c4', act: 'defuseCancel' }); return; }
+        if (c.defusing && c.defusing.by !== p.id) return;
+        c.defusing = { by: p.id, byName: p.name, startedAt: Date.now() };
+        room.broadcast({ t: 'c4', act: 'defusing', by: p.id, byName: p.name, prog: 0, total: C4_DEFUSE_T });
+        room.broadcast({ t: 'sys', text: `✂ ${p.name} 正在拆除 C4 炸弹（${C4_DEFUSE_T} 秒）…` });
+      } else if (c.defusing && c.defusing.by === p.id) {
+        c.defusing = null;
+        room.broadcast({ t: 'c4', act: 'defuseCancel' });
+      }
       break;
     }
     case 'chat': {
       const text = String(msg.text || '').replace(/[\r\n]/g, ' ').trim().slice(0, 80);
       if (!text) return;
       const cmd = text.toLowerCase();
+      if (p.spec && (cmd === '/t' || cmd === '/ct' || cmd === '/role' || cmd.startsWith('/role ') || cmd === '/move' || cmd.startsWith('/move '))) {
+        room.send(p, { t: 'sys', text: '观战者不能换队 / 转职 / 搬人（可以聊天；输入 /room 新房间号 可换去别的房间观战）' });
+        return;
+      }
       if ((cmd === '/t' || cmd === '/ct') && (room.phase === 'waiting' || room.phase === 'end' || !p.alive)) {
         const nt = cmd === '/t' ? 'T' : 'CT';
         if (p.team !== nt) {
@@ -666,6 +1301,22 @@ function onMessage(ws, raw) {
           room.broadcast({ t: 'sys', text: `${p.name} 切换到了${nt === 'T' ? '恐怖分子 T' : '反恐精英 CT'}` });
           if (p.alive) room.send(p, { t: 'spawn', x: p.spawn.x, y: p.spawn.y, z: p.spawn.z, yaw: p.spawn.yaw, reset: true, round: room.round, phase: room.phase });
         }
+        return;
+      }
+      // v3.2：/room <新房间> 自己换房间；/move <玩家名> <新房间> 由服务器把某个玩家移到别的房间
+      if (cmd === '/room' || cmd.startsWith('/room ')) {
+        const to = text.slice(5).trim();
+        if (!to) { room.send(p, { t: 'sys', text: `当前房间：${room.id}（用法：/room 新房间号 · 把自己移到另一个房间）` }); return; }
+        movePlayer(room, p, to, '自己');
+        return;
+      }
+      if (cmd === '/move' || cmd.startsWith('/move ')) {
+        const parts = text.slice(5).trim().split(/\s+/).filter(Boolean);
+        if (parts.length < 2) { room.send(p, { t: 'sys', text: '用法：/move 玩家名 新房间号（服务器改房间）' }); return; }
+        const who = parts[0];
+        const tgt = [...room.players.values()].find(x => x.name === who || x.id === who);
+        if (!tgt) { room.send(p, { t: 'sys', text: `没找到玩家「${who}」（房间内：${[...room.players.values()].map(x => x.name).join('、') || '无'}）` }); return; }
+        movePlayer(room, tgt, parts.slice(1).join(''), p.name);
         return;
       }
       // v1.9：/role <id> 转职（等待期或阵亡时），/role 查看可选职业
@@ -682,7 +1333,7 @@ function onMessage(ws, raw) {
         }
         return;
       }
-      room.broadcast({ t: 'chat', from: p.id, name: p.name, team: p.team, text });
+      room.broadcast({ t: 'chat', from: p.id, name: p.name, team: p.team, text, spec: p.spec ? 1 : 0 });
       break;
     }
     case 'buy': {
@@ -690,8 +1341,17 @@ function onMessage(ws, raw) {
       const price = PRICES[item];
       if (price === undefined) return;
       if (room.phase === 'waiting') return;           // v2.3：局内（含阵亡等待重生、结算展示）随时可买
+      // v2.6：阵地战 —— 活着时只能在己方阵地内、或己方活着的「野战商店」9m 内购买；阵亡等待重生时随时可买
+      if (room.mode === 'trench' && p.alive) {
+        const okZone = room.inTrenchZone(p.team, p.pos.x, p.pos.z, 2);
+        if (!okZone && !room.nearAliveShop(p.team, p.pos.x, p.pos.z, 9)) {
+          room.send(p, { t: 'money', v: p.money, denied: '阵地战：只能在己方阵地内或己方「野战商店」9m 内购买（阵亡等待时也能买）' });
+          return;
+        }
+      }
+      if (item === 'c4' && room.mode && room.mode !== 'classic') { room.send(p, { t: 'money', v: p.money, denied: 'C4 只能在经典团战模式购买' }); return; }
       const need = TEAM_ONLY[item];
-      if (need && need !== p.team) return;
+      if (need && need !== p.team) { if (item === 'c4') room.send(p, { t: 'money', v: p.money, denied: '只有恐怖分子 T 能携带 C4（CT 负责拆弹）' }); return; }
       if (!roleAllows(p.role, item)) { room.send(p, { t: 'money', v: p.money, denied: `「${ROLE_NAMES[p.role] || '该职业'}」不能使用该武器` }); return; }   // v1.9：职业武器限制
       if (item === 'kevlar' && p.armor >= 100) return;
       if (item === 'helmet' && p.helmet) return;
@@ -813,8 +1473,28 @@ function onMessage(ws, raw) {
       room.broadcast({ t: 'lootState', cid, items, ep, ts: rec.t }, p.id);      // 注意：时间戳字段叫 ts（t 是消息类型）
       break;
     }
+    // ══════════ v3.2：P2P 能力标记 + WebRTC 房间信令中转 ══════════
+    case 'p2p': {
+      const on = !!msg.on;
+      if (p.p2p !== on) { p.p2p = on; room.broadcast({ t: 'roster', players: room.roster() }); }
+      break;
+    }
+    case 'rtc': {
+      // P2P 信令：把 offer / answer / ICE candidate「用房间当信令聊天室」定向转给同房间的目标玩家
+      const to = String(msg.to || '');
+      const tgt = room.players.get(to);
+      if (!tgt || tgt.id === p.id) return;
+      const nowR = Date.now();
+      if (!p.rtcAt || nowR - p.rtcAt.t > 1000) p.rtcAt = { t: nowR, n: 0 };
+      if (++p.rtcAt.n > 150) return;                        // 信令限频：每玩家每秒最多 150 条
+      const kind = String(msg.kind || '');
+      if (kind !== 'offer' && kind !== 'answer' && kind !== 'ice' && kind !== 'bye') return;
+      const sid = String(msg.sid || '').slice(0, 40);
+      room.send(tgt, { t: 'rtc', from: p.id, fromName: p.name, kind, sid, data: msg.data });
+      break;
+    }
     case 'ping': {
-      room.send(p, { t: 'pong', c: msg.c });
+      room.send(p, { t: 'pong', c: msg.c, s: Date.now(), r: room.round, tick: room.tick });
       break;
     }
     case 'leave': {
@@ -829,18 +1509,33 @@ function onClose(ws) {
   const room = rooms.get(ws.roomId);
   if (!room) return;
   const p = room.players.get(ws.playerId);
-  if (p) {
+  if (p && p.ws === ws) {   // v3.2：必须确认这条连接仍是该玩家的当前连接（同 IP 顶号时新连接复用同一个玩家 id，旧连接关闭不能误删新玩家）
+    if (p.spec) {           // v3.3：观战者离开 —— 不动席位 / 不广播 roster
+      room.players.delete(p.id);
+      room.broadcast({ t: 'sys', text: `👁 观战者 ${p.name} 离开了（当前 ${room.specCount()} 人观战）` });
+      console.log(`[room ${room.id}] 👁 观战者 ${p.name} 离开（观战 ${room.specCount()} 人 · 场上 ${room.humanCount()} 人）`);
+      if (room.players.size === 0) { rooms.delete(room.id); console.log(`[room ${room.id}] 房间已关闭`); }
+      else if (room.phase === 'live') room.tickRoom(0);
+      roomsChanged();
+      return;
+    }
+    room.saveSeat(p);                                  // v3.2：先存席位（命数 / 金钱 / 击杀 / 队伍 / 职业），同局重进按它续接
     room.players.delete(p.id);
     room.releaseVehicles(p.id);                        // v1.8：释放他正开着的载具
-    room.broadcast({ t: 'sys', text: `${p.name} 离开了房间` });
+    if (room.phase !== 'waiting' && (p.lives | 0) > 0 && IP_SEAT_RESUME && p.ip) {
+      room.broadcast({ t: 'sys', text: `${p.name} 离开了房间（席位保留 ${SEAT_TTL}s：第 ${room.round} 局 · 剩余 ${p.lives} 条命，重进按原命数继续）` });
+    } else {
+      room.broadcast({ t: 'sys', text: `${p.name} 离开了房间` });
+    }
     room.broadcast({ t: 'roster', players: room.roster() });
-    console.log(`[room ${room.id}] - ${p.name} 剩余 ${room.players.size} 人`);
+    console.log(`[room ${room.id}] - ${p.name} 剩余 ${room.players.size} 人（席位保留 ${p.lives} 命）`);
     if (room.players.size === 0) {
       rooms.delete(room.id);
       console.log(`[room ${room.id}] 房间已关闭`);
     } else if (room.phase === 'live') {
-      room.tickRoom(0);   // 立即重新判定回合胜负
+      room.tickRoom(0);   // 立即重新判定回合胜负（v3.2：离线席位仍计入队伍命数，不会因为有人刷新 / 掉线就误判团灭）
     }
+    roomsChanged();
   }
 }
 
@@ -851,9 +1546,36 @@ const server = http.createServer((req, res) => {
   try { u = new URL(req.url, 'http://localhost'); } catch (e) { res.writeHead(400); return res.end(); }
 
   if (u.pathname === '/api/info') {
-    const body = JSON.stringify({ ips: lanIPs(), port: PORT, rooms: [...rooms.values()].map(r => ({ id: r.id, players: r.players.size, phase: r.phase })), time: Date.now() });
+    const body = JSON.stringify({ ips: lanIPs(), port: PORT, version: VERSION,
+      lan: { nodeId: NODE_ID, name: NODE_NAME, udpPort: lan.udpPort, discovery: !!lan.sock },
+      feature: { p2p: true, rtc: true, seatResume: IP_SEAT_RESUME, seatTtl: SEAT_TTL, roomMove: ROOM_MOVE_ENABLED, spec: true, lanDiscovery: true, snapHz: 10 },
+      rooms: [...rooms.values()].map(r => ({ id: r.id, players: r.humanCount(), specs: r.specCount(), phase: r.phase, round: r.round, mode: r.mode || 'classic', seats: r.seats.size, names: [...r.players.values()].filter(x => !x.spec).map(p => p.name) })), time: Date.now() });
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end(body);
+  }
+  // v3.3：局域网联机平台 —— 本机节点 + 发现到的其他电脑（含房间列表与 ping 毫秒）
+  if (u.pathname === '/api/lan') {
+    const body = JSON.stringify({ ok: true, version: VERSION, self: lan.self(), nodes: lan.list(), udpPort: lan.udpPort, time: Date.now() });
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(body);
+  }
+  // v3.2：服务器改房间 HTTP 接口 —— GET /api/move?from=<源房间，可省>=&name=<玩家名，可省=全部>=&to=<目标房间>
+  if (u.pathname === '/api/move') {
+    const from = (u.searchParams.get('from') || '').trim();
+    const to = (u.searchParams.get('to') || u.searchParams.get('room') || '').trim();
+    const who = (u.searchParams.get('name') || u.searchParams.get('id') || '').trim();
+    const out = { ok: false, moved: [], roomMove: ROOM_MOVE_ENABLED };
+    if (!to) { out.error = '缺少 to（目标房间）'; res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' }); return res.end(JSON.stringify(out)); }
+    const cand = from ? [rooms.get(cleanRoomId(from))].filter(Boolean) : [...rooms.values()];
+    for (const r of cand) {
+      for (const pl of [...r.players.values()]) {
+        if (who && pl.name !== who && pl.id !== who) continue;
+        if (movePlayer(r, pl, to, '服务器')) out.moved.push({ name: pl.name, id: pl.id, from: r.id, to: cleanRoomId(to) });
+      }
+    }
+    out.ok = out.moved.length > 0;
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify(out));
   }
 
   let p;
@@ -908,11 +1630,14 @@ server.listen(PORT, '0.0.0.0', () => {
   const ips = lanIPs();
   console.log('');
   console.log('  ╔══════════════════════════════════════════════════════╗');
-  console.log('  ║     CS3D · 局域网对战  服务器已启动 (v2.5)         ║');
+  console.log('  ║     CS3D · 局域网联机平台  已启动 (v3.7)           ║');
   console.log('  ╚══════════════════════════════════════════════════════╝');
   console.log(`  本机访问:   http://localhost:${PORT}`);
   for (const ip of ips) console.log(`  局域网访问: http://${ip}:${PORT}   (同一 Wi-Fi 下的设备用这个)`);
   if (ips.length === 0) console.log('  （未检测到局域网 IP，请确认电脑已连接 Wi-Fi/网线）');
   console.log(`  房间：所有玩家进入同一个房间地址即可（默认 main，可自定义房间名）`);
+  console.log(`  联机平台：节点「${NODE_NAME}」ID ${NODE_ID} · 每台电脑都装 CS3D 客户端 → 主菜单「局域网联机平台」自动发现并一键加入`);
+  try { lan.start(); } catch (e) { console.log('  [lan] 局域网发现启动失败（游戏不受影响）：' + e.message); }
   console.log('');
 });
+process.on('exit', () => { try { lan.stop(); } catch (e) {} });

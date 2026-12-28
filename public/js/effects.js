@@ -106,7 +106,9 @@ export class Effects {
     /* ---------- 燃烧区域 ---------- */
     this.fires = [];    // {group, sprites, light, pos, radius, life, max}
     this.dynamicLights = 0;
+    this.fxExtra = [];       // v3.5：徽章技能临时特效（冲击波 / 光束 / 护盾罩 / 血怒光环 / 残影）
   }
+  _addFx(fn, life, onEnd) { const o = { t: 0, life, fn, onEnd }; this.fxExtra.push(o); return o; }
 
   /* ------------------------------ 贴花 ------------------------------ */
   decal(point, normal, type = 'hole', scale = 0.13) {
@@ -264,6 +266,120 @@ export class Effects {
   }
 
   /* ------------------------------ 每帧更新 ------------------------------ */
+
+  /* ══════════════════════════ v3.5：徽章技能特效 ══════════════════════════ */
+  // 震地冲击波：两圈扩散光环 + 尘环 + 火花 + 闪光
+  shockwave(pos, radius, color = 0xffb347) {
+    const yaw = pos[1] + 0.08;
+    const g1 = new THREE.RingGeometry(0.74, 1, 60), g2 = new THREE.RingGeometry(0.88, 1, 60);
+    const m1 = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+    const m2 = new THREE.MeshBasicMaterial({ color: 0xfff2d0, transparent: true, opacity: 0.55, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+    const ring = new THREE.Mesh(g1, m1), ring2 = new THREE.Mesh(g2, m2);
+    for (const r of [ring, ring2]) { r.rotation.x = -Math.PI / 2; r.position.set(pos[0], yaw, pos[2]); r.renderOrder = 3; this.scene.add(r); }
+    this._addFx((k) => {
+      const s = 0.35 + (radius - 0.35) * Math.pow(k, 0.55);
+      ring.scale.setScalar(s); m1.opacity = Math.max(0, 1 - k) * 0.95;
+      ring2.scale.setScalar(Math.max(0.1, s * 0.7)); m2.opacity = Math.max(0, 1 - k) * 0.6;
+    }, 0.55, () => { this.scene.remove(ring); this.scene.remove(ring2); g1.dispose(); g2.dispose(); m1.dispose(); m2.dispose(); });
+    for (let i = 0; i < 12; i++) { const a = i / 12 * 6.28; this._puff([pos[0] + Math.cos(a) * radius * 0.55, pos[1] + 0.25, pos[2] + Math.sin(a) * radius * 0.55], [Math.cos(a) * 0.9, 0.5, Math.sin(a) * 0.9], 0xa89880, 1, 1.7, 0.5); }
+    this._sparks([pos[0], pos[1] + 0.3, pos[2]], [0, 1, 0], 34, color, 9, false);
+    const fl = this.flashLights[this.flashLightIdx++ % this.flashLights.length];
+    fl.l.position.set(pos[0], pos[1] + 1.0, pos[2]); fl.l.color.setHex(color); fl.l.intensity = 70; fl.l.visible = true; fl.life = 0.35;
+  }
+
+  // 贯日光束：三层叠加圆柱（白芯 + 橙光 + 外晕），从起点到终点
+  beam(from, to, color = 0xff7a59, dur = 0.3) {
+    const a = new THREE.Vector3(from[0], from[1], from[2]), b = new THREE.Vector3(to[0], to[1], to[2]);
+    const dir = new THREE.Vector3().subVectors(b, a); const len = Math.max(0.05, dir.length());
+    const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
+    const geo = new THREE.CylinderGeometry(1, 1, 1, 12, 1, true);
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+    const mk = (r, op, col) => {
+      const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false });
+      const m = new THREE.Mesh(geo, mat); m.position.copy(mid); m.quaternion.copy(q); m.scale.set(r, len, r); m.renderOrder = 4; this.scene.add(m); return { m, mat, r, op };
+    };
+    const core = mk(0.085, 1, 0xffffff), glow = mk(0.24, 0.5, color), halo = mk(0.46, 0.18, color);
+    this._addFx((k) => {
+      const w = Math.max(0.04, 1 - k * 0.85);
+      for (const o of [core, glow, halo]) { o.m.scale.set(o.r * w, len, o.r * w); o.mat.opacity = o.op * (1 - k); }
+    }, dur, () => {
+      for (const o of [core, glow, halo]) { this.scene.remove(o.m); o.mat.dispose(); }
+      geo.dispose();
+    });
+    const fl = this.flashLights[this.flashLightIdx++ % this.flashLights.length];
+    fl.l.position.set(from[0], from[1], from[2]); fl.l.color.setHex(color); fl.l.intensity = 60; fl.l.visible = true; fl.life = 0.26;
+    this._sparks([to[0], to[1], to[2]], [0, 1, 0], 26, color, 8, false);
+  }
+
+  // 圣盾护盾罩：跟着玩家走的金色能量球壳
+  wardBurst(pos, color = 0xffd86b, dur = 6) {
+    const geo = new THREE.SphereGeometry(1.1, 22, 14);
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, wireframe: false, side: THREE.DoubleSide });
+    const m = new THREE.Mesh(geo, mat); m.position.set(pos.x, pos.y + 0.95, pos.z); m.renderOrder = 3; this.scene.add(m);
+    const geo2 = new THREE.IcosahedronGeometry(1.13, 1);
+    const mat2 = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35, wireframe: true, blending: THREE.AdditiveBlending, depthWrite: false });
+    const m2 = new THREE.Mesh(geo2, mat2); m2.position.copy(m.position); this.scene.add(m2);
+    this._addFx((k) => {
+      const t = k * dur;
+      m.position.set(pos.x, pos.y + 0.95, pos.z); m2.position.copy(m.position);
+      m2.rotation.y = t * 1.4; m2.rotation.x = t * 0.7;
+      const pulse = 0.9 + Math.sin(t * 7) * 0.06;
+      m.scale.setScalar(pulse); m2.scale.setScalar(pulse);
+      const fade = Math.min(1, (1 - k) * 8);
+      mat.opacity = (0.16 + 0.1 * Math.sin(t * 7)) * fade; mat2.opacity = 0.32 * fade;
+      if (k > 0.97) { this._sparks([pos.x, pos.y + 0.9, pos.z], [0, 1, 0], 14, color, 4, false); }
+    }, Math.max(0.4, dur), () => { this.scene.remove(m); this.scene.remove(m2); geo.dispose(); geo2.dispose(); mat.dispose(); mat2.dispose(); });
+    this._sparks([pos.x, pos.y + 0.9, pos.z], [0, 1, 0], 20, color, 5, false);
+  }
+
+  // 血怒光环：脚下旋转的红环 + 全身红光
+  furyAura(pos, color = 0xff4d4d, dur = 8) {
+    const g1 = new THREE.RingGeometry(0.55, 0.75, 40), m1 = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+    const ring = new THREE.Mesh(g1, m1); ring.rotation.x = -Math.PI / 2; ring.position.set(pos.x, pos.y + 0.06, pos.z); this.scene.add(ring);
+    const g2 = new THREE.SphereGeometry(0.85, 16, 10), m2 = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false });
+    const aura = new THREE.Mesh(g2, m2); aura.position.set(pos.x, pos.y + 1.0, pos.z); this.scene.add(aura);
+    let acc = 0;
+    this._addFx((k, dt) => {
+      const t = k * dur;
+      ring.position.set(pos.x, pos.y + 0.06, pos.z); ring.rotation.z = t * 2.2; ring.scale.setScalar(1 + Math.sin(t * 9) * 0.08);
+      aura.position.set(pos.x, pos.y + 1.0, pos.z);
+      const fade = Math.min(1, (1 - k) * 10);
+      m1.opacity = 0.75 * fade; m2.opacity = (0.1 + 0.05 * Math.sin(t * 11)) * fade;
+      acc += dt || 0.016;
+      if (acc > 0.09) { acc = 0; this._sparks([pos.x + (Math.random() - 0.5) * 0.5, pos.y + 0.4 + Math.random() * 1.2, pos.z + (Math.random() - 0.5) * 0.5], [0, 1, 0], 2, color, 2.2, false); }
+    }, Math.max(0.3, dur), () => { this.scene.remove(ring); this.scene.remove(aura); g1.dispose(); g2.dispose(); m1.dispose(); m2.dispose(); });
+  }
+
+  // 疾影冲刺：起跳炸环 + 残影
+  dashBurst(pos, color = 0x5fd7ff) {
+    const g = new THREE.RingGeometry(0.5, 0.72, 36), m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+    const ring = new THREE.Mesh(g, m); ring.position.set(pos.x, pos.y + 0.7, pos.z); ring.lookAt(pos.x, pos.y + 0.7 + 0.1, pos.z + 1); this.scene.add(ring);
+    this._addFx((k) => { ring.scale.setScalar(0.5 + k * 2.6); m.opacity = (1 - k) * 0.85; }, 0.26, () => { this.scene.remove(ring); g.dispose(); m.dispose(); });
+    this._sparks([pos.x, pos.y + 0.9, pos.z], [0, 1, 0], 16, color, 6, false);
+  }
+  dashGhost(pos, yaw, color = 0x5fd7ff) {
+    const mat = new THREE.SpriteMaterial({ map: this.tex.glow, color, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false });
+    const s = new THREE.Sprite(mat); s.position.set(pos.x, pos.y + 0.95, pos.z); s.scale.set(0.9, 1.75, 1); this.scene.add(s);
+    this._addFx((k) => { mat.opacity = 0.6 * (1 - k); s.scale.set(0.9 + k * 0.4, 1.75, 1); }, 0.22, () => { this.scene.remove(s); mat.dispose(); });
+  }
+
+  // 蓄力：向身体汇聚的光点 + 脚下小光环（每 0.15s 调一次）
+  charmCharge(pos, k, color = 0xffb347, id = '') {
+    const a = Math.random() * 6.28, r = 0.9 + Math.random() * 0.6;
+    const c = new THREE.Color(color);
+    this._sparks([pos.x + Math.cos(a) * r, pos.y + 0.3 + Math.random() * 1.4, pos.z + Math.sin(a) * r], [-Math.cos(a), 0.4, -Math.sin(a)], 3, color, 3.2 + k * 2, false);
+    const g = new THREE.RingGeometry(0.5, 0.58, 28), m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.5 + k * 0.4, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+    const ring = new THREE.Mesh(g, m); ring.rotation.x = -Math.PI / 2; ring.position.set(pos.x, pos.y + 0.05, pos.z); ring.scale.setScalar(0.6 + k * 0.9); this.scene.add(ring);
+    this._addFx((kk) => { m.opacity = (0.55 + k * 0.4) * (1 - kk); ring.scale.setScalar(0.6 + k * 0.9 + kk * 0.5); }, 0.28, () => { this.scene.remove(ring); g.dispose(); m.dispose(); });
+    if (id === 'ch_quake') this._puff([pos.x, pos.y + 0.08, pos.z], [0, 0.3, 0], 0x8d7f6a, 1, 0.9, 0.35);
+    void c;
+  }
+
+  healPuff(pos) {
+    this._sparks([pos.x, pos.y + 0.5, pos.z], [0, 1, 0], 10, 0x6cf59a, 2.2, false);
+    this._puff([pos.x, pos.y + 1.1, pos.z], [0, 1, 0], 0x6cf59a, 2, 0.8, 0.4);
+  }
+
   update(dt, time) {
     // 曳光
     for (const t of this.tracers) {
@@ -363,6 +479,13 @@ export class Effects {
         this.fires.splice(i, 1);
       }
     }
+    // v3.5：徽章技能特效（临时对象：每条自带生命周期）
+    for (let i = this.fxExtra.length - 1; i >= 0; i--) {
+      const o = this.fxExtra[i]; o.t += dt;
+      const k = Math.min(1, o.t / o.life);
+      try { o.fn(k, dt, o); } catch (e) {}
+      if (o.t >= o.life) { if (o.onEnd) { try { o.onEnd(o); } catch (e) {} } this.fxExtra.splice(i, 1); }
+    }
     this.shake = Math.max(0, this.shake - dt * 1.8);
   }
 
@@ -376,6 +499,8 @@ export class Effects {
   }
 
   clear() {
+    for (const o of this.fxExtra) { if (o.onEnd) { try { o.onEnd(o); } catch (e) {} } }
+    this.fxExtra = [];
     for (const d of this.decals) d.visible = false;
     for (const c of this.smokes) { this.scene.remove(c.group); c.sprites.forEach(sp => sp.s.material.dispose()); }
     this.smokes = [];

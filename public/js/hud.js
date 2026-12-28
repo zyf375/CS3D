@@ -1,10 +1,11 @@
 // HUD：血量护甲金钱 / 弹药与投掷物 / 动扩散准星 / 命中标记 / 受击方向 / 闪光 / 狙击镜 / 雷达 / 计分板 / 购买菜单 / 聊天 / 击杀播报
 import { WEAPONS, BUY_CATEGORIES, ARMOR_ITEMS, NADE_ORDER } from './weapons.js';
 import { ROLES, DEFAULT_ROLE } from './roles.js';
+import { CHARM_MAP } from './charms.js';   // v3.5：徽章系统（技能即徽章）
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
-const NADE_LABEL = { he: 'HE', flash: '闪光', smoke: '烟雾', molotov: '燃烧' };
+const NADE_LABEL = { he: 'HE', frag: '破片', flash: '闪光', stun: '震撼', smoke: '烟雾', molotov: '燃烧瓶', incendiary: '燃烧弹', decoy: '诱饵' };
 
 export class Hud {
   constructor(player, remote, map, effects, sfx) {
@@ -26,7 +27,18 @@ export class Hud {
       radar: $('radar'),
       // v1.9：职业技能面板
       skillBox: $('skill-hud'), skillRole: $('skill-role'), skillName: $('skill-name'), skillState: $('skill-state'), skillBar: $('skill-bar'),
+      // v3.1：功能道具 —— 猎犬指南针罗盘条
+      compass: $('compass-bar'), compassArrow: $('cb-arrow'), compassName: $('cb-name'), compassDist: $('cb-dist'), compassTime: $('cb-time'), compassFill: $('cb-fill'),
+      funcStatus: $('func-status'),
+      // v3.5：徽章系统 —— HUD 徽章栏（3 槽）+ 蓄力条
+      charmHud: $('charm-hud'), chSlots: $('ch-slots'), chCount: $('ch-count'), chStatus: $('ch-status'),
+      chargeBox: $('charge-box'), cgName: $('cg-name'), cgPct: $('cg-pct'), cgFill: $('cg-fill'),
+      // v3.7：操作进度条（安放 / 拆除 C4）+ C4 状态条
+      actionBox: $('action-bar'), actionLabel: $('action-label'), actionFill: $('action-fill'),
+      c4Hud: $('c4-hud'), c4Title: $('c4-title'), c4Time: $('c4-time'), c4Sub: $('c4-sub'), c4Fill: $('c4-fill'),
     };
+    this.c4Pos = null; this.c4Blink = 0;
+    this._chSig = ''; this._chT = 0;
     this.radarCtx = this.el.radar.getContext('2d');
     this.cw = this.el.radar.width; this.ch = this.el.radar.height;
 
@@ -88,6 +100,29 @@ export class Hud {
       d.textContent = `${NADE_LABEL[k]}×${g[k]}`;
       row.appendChild(d);
     }
+  }
+
+  // v3.7：屏幕下方操作进度条（C4 安放 / 拆除）；label 传 null 隐藏
+  setAction(label, pct = 0, color = '#3ee6ff') {
+    const box = this.el.actionBox; if (!box) return;
+    if (!label) { box.classList.add('hidden'); return; }
+    box.classList.remove('hidden');
+    this.el.actionLabel.textContent = label;
+    this.el.actionFill.style.width = Math.max(0, Math.min(1, pct || 0)) * 100 + '%';
+    this.el.actionFill.style.background = color;
+    this.el.actionFill.style.boxShadow = `0 0 12px ${color}`;
+  }
+
+  // v3.7：C4 状态条（顶部）—— info 传 null 隐藏
+  setC4(info) {
+    const box = this.el.c4Hud; if (!box) return;
+    if (!info) { box.classList.add('hidden'); if (this.c4Pos) this.c4Pos = null; return; }
+    box.classList.remove('hidden');
+    box.className = 'c4-state ' + (info.state || '');
+    this.el.c4Title.textContent = info.title || '';
+    this.el.c4Time.textContent = info.time || '';
+    this.el.c4Sub.textContent = info.sub || '';
+    this.el.c4Fill.style.width = Math.round(Math.max(0, Math.min(1, info.pct || 0)) * 100) + '%';
   }
 
   setScope(level, def) {
@@ -198,22 +233,36 @@ export class Hud {
       this.el.timer.textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
       this.el.timer.classList.toggle('low', r.phase === 'live' && t <= 10);
     }
-    const label = r.phase === 'freeze' ? '准备阶段' : r.phase === 'live' ? '战斗中' : r.phase === 'end' ? '团灭结算' : '等待中';
+    // v2.6：按玩法模式显示阶段名 / 计时区（寻墓：双方圣物数；阵地战：双方指挥所耐久）
+    const md = r.mode || 'classic';
+    const mdName = md === 'tomb' ? '寻墓' : md === 'trench' ? '阵地战' : '团战';
+    const label = r.phase === 'freeze' ? '准备阶段' : r.phase === 'live' ? `${mdName} · 战斗中` : r.phase === 'end' ? `${mdName} · 结算` : '等待中';
     this.el.phase.textContent = label;
+    if (md === 'tomb' && r.tomb && r.phase !== 'end') {
+      this.el.timer.textContent = `T 🏺${r.tomb.score.T}/${r.tomb.need} · 🏺${r.tomb.score.CT}/${r.tomb.need} CT`;
+    } else if (md === 'trench' && r.trench && r.phase !== 'end') {
+      this.el.timer.textContent = `T 🏛${Math.round((r.trench.hq.T / (r.trench.hqMax || 4000)) * 100)}% · 🏛${Math.round((r.trench.hq.CT / (r.trench.hqMax || 4000)) * 100)}% CT`;
+    }
     if (r.lives) this.lives = r.lives;
 
     if (r.phase !== this.lastPhase || r.round !== this.lastRound) {
       const prev = this.lastPhase;
       this.lastPhase = r.phase; this.lastRound = r.round;
+      const liveSub = md === 'tomb' ? '⚰ 寻墓模式 · 下到地下 B4 远古遗迹抢圣物 → 送回中央祭坛 · 先交 5 件（或打光对方命数）获胜'
+        : md === 'trench' ? '🛡 阵地战 · 己方阵地光圈内按 V 搭建掩体 / 野战商店 / 前线复活点 · 拆掉敌方指挥所获胜'
+        : '每人 5 条命 · 阵亡 30 秒后在出生点重生 · 全队命数耗尽才算输';
+      const winSub = md === 'tomb' ? '圣物交付达标 / 对方命数耗尽 · 5 秒后开下一局'
+        : md === 'trench' ? '敌方指挥所被摧毁 / 对方命数耗尽 · 5 秒后开下一局'
+        : '对方全队命数耗尽 · 5 秒后开下一局';
       if (r.phase === 'freeze') {
-        this.banner(`第 ${r.round} 局`, '准备阶段 · 按 B 购买装备', '', 2.4);
+        this.banner(`第 ${r.round} 局 · ${mdName}`, '准备阶段 · 按 B 购买装备', '', 2.4);
         this.sfx.play('beep', { vol: 0.6 });
       } else if (r.phase === 'live') {
-        this.banner(`第 ${r.round} 局 · 战斗开始！`, '每人 5 条命 · 阵亡 30 秒后在出生点重生 · 全队命数耗尽才算输', '', 2.2);
+        this.banner(`第 ${r.round} 局 · ${md === 'classic' ? '战斗开始！' : mdName + '开始！'}`, liveSub, '', 2.6);
         this.sfx.play('go', { vol: 0.7 });
       } else if (r.phase === 'end') {
-        if (r.lastWin === 'T') this.banner('恐怖分子胜利', '对方全队命数耗尽 · 5 秒后开下一局', 't', 3.6);
-        else if (r.lastWin === 'CT') this.banner('反恐精英胜利', '对方全队命数耗尽 · 5 秒后开下一局', 'ct', 3.6);
+        if (r.lastWin === 'T') this.banner('恐怖分子胜利', winSub, 't', 3.6);
+        else if (r.lastWin === 'CT') this.banner('反恐精英胜利', winSub, 'ct', 3.6);
         else this.banner('平局', '双方同时团灭', '', 3.2);
         if (r.lastWin === 'T' || r.lastWin === 'CT') this.sfx.play(r.lastWin === this.myTeam ? 'win' : 'lose', { vol: 0.7 });
         this.closeBuy();
@@ -303,7 +352,8 @@ export class Hud {
         const d = WEAPONS[id];
         if (!d) continue;
         let sub;
-        if (d.type === 'grenade') sub = d.cn;
+        if (d.type === 'grenade') sub = d.cn + (d.radius ? ` · 半径 ${d.radius}m` : '');
+        else if (d.type === 'c4') sub = '爆破装备 · 仅 T 可携带 · 35 秒引爆';
         else if (d.type === 'pistol') sub = `伤害 ${d.damage} · ${d.mag}/${d.reserve}`;
         else sub = `伤害 ${d.damage}${d.pellets ? '×' + d.pellets : ''} · ${d.mag}/${d.reserve}`;
         const roleOk = this.player.canRoleUse ? this.player.canRoleUse(id) : true;   // v1.9：职业锁定标注
@@ -473,6 +523,121 @@ export class Hud {
         ctx.fillRect(tx(c.x) - 1.2, tz(c.z) - 1.2, 2.4, 2.4);
       }
     }
+    // v3.7：C4 已安放 —— 雷达上闪烁的红色标记 + 拆除圈
+    if (this.c4Pos) {
+      const cx = tx(this.c4Pos.x), cz = tz(this.c4Pos.z);
+      const bl = 0.55 + 0.45 * Math.abs(Math.sin(performance.now() / 140));
+      ctx.globalAlpha = bl;
+      ctx.save(); ctx.translate(cx, cz); ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = '#ff3b2f'; ctx.fillRect(-4, -4, 8, 8);
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; ctx.strokeRect(-4, -4, 8, 8); ctx.restore();
+      ctx.globalAlpha = 0.5; ctx.strokeStyle = '#ff8a4c'; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(cx, cz, 2.6 * scale, 0, 6.3); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    // v2.6：寻墓模式 —— 圣物（金色菱形）/ 祭坛（◎）；阵地战 —— 双方阵地光圈 + 建筑；故事模式 —— 路径点
+    if (this.tomb && this.tomb.active) {
+      for (const r of this.tomb.relics.values()) {
+        if (r.state !== 'idle') continue;
+        const x = tx(r.x), z = tz(r.z);
+        ctx.save(); ctx.translate(x, z); ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = '#ffd34a'; ctx.strokeStyle = '#7a4a00'; ctx.lineWidth = 1;
+        ctx.fillRect(-3, -3, 6, 6); ctx.strokeRect(-3, -3, 6, 6); ctx.restore();
+      }
+      const bx = tx(90), bz = tz(17);   // 祭坛（与 modes.js TOMB.deposit 一致）
+      ctx.strokeStyle = '#ffc23d'; ctx.lineWidth = 1.6; ctx.globalAlpha = 0.9;
+      ctx.beginPath(); ctx.arc(bx, bz, 4.2, 0, 6.3); ctx.stroke();
+      ctx.beginPath(); ctx.arc(bx, bz, 1.4, 0, 6.3); ctx.fillStyle = '#ffc23d'; ctx.fill(); ctx.globalAlpha = 1;
+    }
+    if (this.trench && this.trench.active) {
+      for (const zz of (this.trench.zones || [])) {
+        const b = zz.team === 'T' ? { x: -27, z: 256 } : { x: 191, z: 247 };
+        ctx.strokeStyle = zz.team === 'T' ? 'rgba(255,138,76,0.9)' : 'rgba(62,230,255,0.9)'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.arc(tx(b.x), tz(b.z), 27 * scale, 0, 6.3); ctx.stroke();
+      }
+      // v3.0：阵地工事点位 —— 每种工事一个小标记（己方亮 / 敌方暗）
+      const FORT_COL = { wire: '#c9d4dc', hesco: '#d6c48a', barrier: '#f2c01e', dragon: '#b8b2a2', bunker: '#9aa0a4', sentry: '#8b8e86', tower: '#ffe066', radar: '#7dffb0', ammo: '#a8e05a', med: '#ff6b6b' };
+      const radars = [];
+      for (const r of this.trench.tb.values()) {
+        if (!r.alive) continue;
+        const x = tx(r.x), z = tz(r.z);
+        if (r.kind === 'hq') { ctx.fillStyle = r.team === 'T' ? '#ff8a4c' : '#3ee6ff'; ctx.fillRect(x - 4, z - 4, 8, 8); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.strokeRect(x - 4, z - 4, 8, 8); }
+        else if (r.kind === 'shop') { ctx.fillStyle = '#7dffb0'; ctx.fillRect(x - 3, z - 3, 6, 6); }
+        else if (r.kind === 'spawn') { ctx.fillStyle = '#ffd27a'; ctx.beginPath(); ctx.moveTo(x, z - 4); ctx.lineTo(x + 3.5, z + 3); ctx.lineTo(x - 3.5, z + 3); ctx.closePath(); ctx.fill(); }
+        else {
+          if (r.kind === 'radar' && r.team === this.myTeam) radars.push(r);
+          ctx.globalAlpha = r.team === this.myTeam ? 0.95 : 0.6;
+          ctx.fillStyle = FORT_COL[r.kind] || '#c9d4dc'; ctx.fillRect(x - 2.2, z - 2.2, 4.4, 4.4);
+          ctx.globalAlpha = 1;
+        }
+      }
+      // v3.0：己方「战场雷达站」60m 内的敌方玩家在雷达上显形（红色菱形，即使不在视野里）
+      if (radars.length) {
+        const RR = 60;   // 与 modes.js TRENCH.radarR 一致
+        for (const rp of this.remote.players.values()) {
+          if (!rp.alive || rp.inVehicle || rp.cop || rp.info.team === this.myTeam) continue;
+          let seen = false;
+          for (const rd of radars) { if (Math.hypot(rp.x - rd.x, rp.z - rd.z) <= RR) { seen = true; break; } }
+          if (!seen) continue;
+          const px = tx(rp.x), pz = tz(rp.z);
+          if (px < 6 || px > W - 6 || pz < 6 || pz > H - 6) continue;
+          ctx.save(); ctx.translate(px, pz); ctx.rotate(Math.PI / 4);
+          ctx.fillStyle = 'rgba(255,82,82,0.85)'; ctx.fillRect(-3.2, -3.2, 6.4, 6.4);
+          ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.strokeRect(-3.2, -3.2, 6.4, 6.4); ctx.restore();
+        }
+        // 雷达站侦测圈（淡绿色虚圈）
+        ctx.save(); ctx.setLineDash([3, 4]);
+        for (const rd of radars) { ctx.strokeStyle = 'rgba(125,255,176,0.30)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(tx(rd.x), tz(rd.z), RR * scale, 0, 6.3); ctx.stroke(); }
+        ctx.restore();
+      }
+    }
+    // v3.1：功能道具 —— 脉冲雷达（50m 内敌人隔墙显形）+ 猎犬指南针（金色菱形锁定特定目标）
+    const pRad = this.player;
+    if (pRad && pRad.alive && this.remote) {
+      if (pRad.scanT > 0) {
+        const SR = pRad.scanR || 50;
+        ctx.save(); ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = 'rgba(62,230,255,0.60)'; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(tx(pRad.pos.x), tz(pRad.pos.z), SR * scale, 0, 6.3); ctx.stroke();
+        ctx.restore();
+        const pulse = 0.62 + 0.32 * Math.sin(time * 6);
+        for (const rp of this.remote.players.values()) {
+          if (!rp.alive || rp.cop || rp.info.team === this.myTeam) continue;
+          if (this.remote.isCloaked && this.remote.isCloaked(rp)) continue;
+          if (Math.hypot(rp.x - pRad.pos.x, rp.z - pRad.pos.z) > SR) continue;
+          const px = tx(rp.x), pz = tz(rp.z);
+          ctx.globalAlpha = pulse; ctx.fillStyle = '#ff5252';
+          ctx.beginPath(); ctx.moveTo(px, pz - 4.8); ctx.lineTo(px + 4.2, pz + 3.4); ctx.lineTo(px - 4.2, pz + 3.4); ctx.closePath(); ctx.fill();
+          ctx.globalAlpha = 1; ctx.strokeStyle = '#fff'; ctx.lineWidth = 0.8; ctx.stroke();
+        }
+      }
+      if (pRad.compassT > 0 && pRad.compassTarget) {
+        const tg = this.remote.players.get(pRad.compassTarget);
+        if (tg && tg.alive) {
+          let cx = tx(tg.x), cz = tz(tg.z);
+          const mg = 10;
+          if (cx < mg || cx > W - mg || cz < mg || cz > H - mg) {       // 超出雷达范围 → 贴在边缘指向目标
+            let ddx = cx - W / 2, ddz = cz - H / 2; const dl = Math.hypot(ddx, ddz) || 1;
+            const k = (Math.min(W, H) / 2 - 10) / dl; cx = W / 2 + ddx * k; cz = H / 2 + ddz * k;
+          }
+          const pulse = 1 + 0.28 * Math.sin(time * 7);
+          ctx.save(); ctx.translate(cx, cz); ctx.rotate(Math.PI / 4);
+          ctx.fillStyle = '#ffd34a'; const hw = 4.6 * pulse; ctx.fillRect(-hw, -hw, hw * 2, hw * 2);
+          ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; ctx.strokeRect(-hw, -hw, hw * 2, hw * 2);
+          ctx.restore();
+          ctx.strokeStyle = 'rgba(255,211,74,0.55)'; ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.arc(cx, cz, 9 + 3 * Math.sin(time * 5), 0, 6.3); ctx.stroke();
+        }
+      }
+    }
+    if (this.story && this.story.active) {
+      const wp = this.story.waypoint && this.story.waypoint();
+      if (wp) {
+        const x = tx(wp.x), z = tz(wp.z);
+        ctx.save(); ctx.translate(x, z); ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = '#ffd34a'; ctx.fillRect(-3.5, -3.5, 7, 7); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.strokeRect(-3.5, -3.5, 7, 7); ctx.restore();
+      }
+    }
     // 包点
     for (const [site, color] of [[this.map.siteA, '#ffcf3d'], [this.map.siteB, '#ff7a45']]) {
       ctx.strokeStyle = color; ctx.globalAlpha = 0.65; ctx.lineWidth = 1.5;
@@ -517,6 +682,7 @@ export class Hud {
         continue;
       }
       const same = r.info.team === this.myTeam;
+      if (!same && this.remote.isCloaked && this.remote.isCloaked(r)) continue;   // v3.1：光学迷彩 → 敌方雷达看不到
       // v1.6：联机被通缉的玩家（服务器广播的 wantedMap）在雷达上始终显示为闪烁红色「★」环
       const wWanted = (this.police && this.police.wantedMap && (this.police.wantedMap.get(r.id) || 0)) || 0;
       if (!same && !this.visibleEnemies.has(r.id) && wWanted <= 0) continue;
@@ -554,12 +720,15 @@ export class Hud {
     for (const r of this.remote.players.values()) {
       if (!r.alive || r.inVehicle) continue;   // v1.8：坐在车里的人不显示旧位置的步行点（车在雷达上是黄点）
       if (r.info.team === this.myTeam) continue;
+      if (this.remote.isCloaked && this.remote.isCloaked(r)) continue;   // v3.1：光学迷彩 → 雷达看不到
       const cx = r.x, cy = r.y + 1.3, cz = r.z;
       const dx = cx - ex, dz = cz - ez;
       if (dx * dx + dz * dz > 60 * 60) continue;
       if (this.effects.inSmoke(cx, cy, cz) && this.effects.inSmoke(ex, ey, ez)) continue;
       // v1.9 侦察兵「红外扫描」：生效期间 35m 内的敌人无视墙体 / 烟雾直接显形
       if (p.role === 'scout' && p.skillT > 0 && dx * dx + dz * dz <= 35 * 35) { vis.add(r.id); continue; }
+      // v3.1 脉冲雷达：生效期间 50m 内敌人无视墙体 / 烟雾显形
+      if (p.scanT > 0 && dx * dx + dz * dz <= (p.scanR || 50) * (p.scanR || 50)) { vis.add(r.id); continue; }
       if (this.map.hasLOS(ex, ey, ez, cx, cy, cz)) vis.add(r.id);
     }
     this.visibleEnemies = vis;
@@ -597,9 +766,131 @@ export class Hud {
     if (this.buyOpen) { this.buyRefreshT -= dt; if (this.buyRefreshT <= 0) { this.buyRefreshT = 0.25; this.refreshBuyMenu(); } }
     // v1.9：职业技能面板（角色 / 技能名 / 就绪 · 生效 · 冷却）
     this._updateSkillHud();
+    // v3.1：猎犬指南针罗盘条（指针方向 / 目标名 / 距离 / 剩余时间）+ 功能道具生效条
+    this._updateCompass();
+    this._updateFuncStatus();
     // 雷达
     this.radarT -= dt;
     if (this.radarT <= 0) { this.radarT = 0.066; this._updateVisibility(time); this._drawRadar(time); }
+  }
+
+  _updateCompass() {
+    const e = this.el; if (!e.compass) return;
+    const p = this.player;
+    let show = false;
+    if (p && p.alive && p.compassT > 0 && p.compassTarget && this.remote) {
+      const t = this.remote.players.get(p.compassTarget);
+      if (t && t.alive) {
+        const dx = t.x - p.pos.x, dz = t.z - p.pos.z;
+        const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
+        const rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
+        const ang = Math.atan2(dx * rx + dz * rz, dx * fx + dz * fz);   // 0 = 正前方 · 正 = 右 · ±π = 背后
+        e.compassArrow.style.transform = `rotate(${(ang * 180 / Math.PI).toFixed(1)}deg)`;
+        e.compassName.textContent = t.info.name || '敌方人员';
+        e.compassDist.textContent = Math.round(Math.hypot(dx, dz)) + 'm';
+        e.compassTime.textContent = Math.ceil(p.compassT) + 's';
+        e.compassFill.style.width = Math.max(0, Math.min(100, p.compassT / (p.compassMax || 30) * 100)).toFixed(1) + '%';
+        show = true;
+      }
+    }
+    e.compass.classList.toggle('hidden', !show);
+  }
+
+  _updateFuncStatus() {
+    const el = this.el.funcStatus; if (!el) return;
+    const p = this.player; const rows = [];
+    if (p && p.alive) {
+      const add = (ico, name, t, max, col) => { if (t > 0) rows.push({ ico, name, t, max: max || Math.max(t, 0.01), col }); };
+      if (p.compassT > 0) {
+        const tg = p.compassTarget && this.remote ? this.remote.players.get(p.compassTarget) : null;
+        add('◎', '猎犬指南针' + (tg ? ' → ' + (tg.info.name || '敌方') : ''), p.compassT, p.compassMax || 30, '#ffd34a');
+      }
+      add('⇪', '御空锁 · 空中悬停', p.hoverT, 1.0, '#7fd8ff');
+      add('↗', '磁力抓钩 · 拉拽中', p.grappleT, 0.7, '#ffb648');
+      add('⌃', '滑翔翼 · 缓降', p.gliderT, 12, '#8ce8b8');
+      add('◌', '光学迷彩 · 隐身', p.cloakT, 10, '#c9b6ff');
+      add('◉', '脉冲雷达 · 50m 显形', p.scanT, 10, '#3ee6ff');
+      add('⚿', '电子开锁器 · 搜索×2', p.lootBoostT, 60, '#ffd27a');
+      add('⤒', '弹簧战靴 · 跳跃+45%', p.bootsT, 15, '#9dff7a');
+      add('⬡', '应急护盾 · 减伤35%', p.guardT, 6, '#7fd8ff');
+      add('⚡', '强心针 / 肾上腺素 · 移速+25%', p.adrenT, 8, '#ffe066');
+    }
+    const sig = rows.map(r => r.ico + '|' + Math.ceil(r.t * 2)).join(',');
+    if (sig === this._funcSig) return;
+    this._funcSig = sig;
+    el.innerHTML = rows.map(r => {
+      const pct = Math.max(0, Math.min(100, r.t / r.max * 100)).toFixed(1);
+      return `<div class="fs-chip" style="--fc:${r.col}"><span class="fs-ico">${r.ico}</span><span class="fs-name">${esc(r.name)}</span><span class="fs-t">${r.t.toFixed(1)}s</span><i style="width:${pct}%"></i></div>`;
+    }).join('');
+  }
+
+  /* ══════════════════════════ v3.5：徽章栏 HUD + 蓄力条 ══════════════════════════ */
+  _ensureCharmHud(p) {
+    const eq = p.charms || [];
+    const sig = eq.join(',');
+    if (this._chSig === sig) return;
+    this._chSig = sig;
+    const e = this.el; if (!e.chSlots) return;
+    e.chCount.textContent = `${eq.length}/3`;
+    let html = '';
+    for (let i = 0; i < 3; i++) {
+      const id = eq[i]; const c = id && CHARM_MAP[id];
+      if (!c) { html += `<div class="ch-slot empty"><span class="chs-ico">◇</span><span class="chs-body"><b>空槽位</b><em>摸「重要武器箱」获得徽章</em></span></div>`; continue; }
+      html += `<div class="ch-slot ${c.kind}" data-id="${id}" style="--cc:${c.color}">
+        <span class="chs-ico">${c.ico}</span>
+        <span class="chs-body"><b>${esc(c.name)}</b><em>${c.kind === 'active' ? `<kbd>${c.keyLabel}</kbd> 按住蓄力 · 松开释放` : '被动 · ' + esc(c.short)}</em><i class="chs-bar"><u></u></i></span>
+      </div>`;
+    }
+    e.chSlots.innerHTML = html;
+    e.charmHud.classList.toggle('on', eq.length > 0);
+  }
+
+  updateCharms(p, dt) {
+    if (!p) return;
+    this._ensureCharmHud(p);
+    const e = this.el; if (!e.chSlots) return;
+    this._chT = (this._chT || 0) - dt;
+    if (this._chT > 0) return; this._chT = 0.06;
+    for (const slot of e.chSlots.querySelectorAll('.ch-slot[data-id]')) {
+      const id = slot.dataset.id, c = CHARM_MAP[id]; if (!c) continue;
+      const bar = slot.querySelector('.chs-bar u'), em = slot.querySelector('em'); if (!bar || !em) continue;
+      if (c.kind === 'active') {
+        const cd = (p.charmCd && p.charmCd[id]) || 0;
+        const charging = p.charmUse && p.charmUse.id === id;
+        slot.classList.toggle('ready', cd <= 0 && !charging && !!p.alive);
+        slot.classList.toggle('cd', cd > 0);
+        slot.classList.toggle('charging', !!charging);
+        if (charging) {
+          const k = Math.min(1, p.charmUse.t / p.charmUse.max);
+          bar.style.width = (k * 100).toFixed(0) + '%';
+          em.innerHTML = `<kbd>${c.keyLabel}</kbd> 蓄力中 ${Math.round(k * 100)}%`;
+        } else if (cd > 0) {
+          const mx = Math.max(1, c.cd * ((p.chPass && p.chPass.cdMul) || 1));
+          bar.style.width = (Math.max(0, 1 - cd / mx) * 100).toFixed(0) + '%';
+          em.innerHTML = `<kbd>${c.keyLabel}</kbd> 冷却 ${Math.ceil(cd)}s`;
+        } else {
+          bar.style.width = '100%';
+          em.innerHTML = `<kbd>${c.keyLabel}</kbd> ${p.alive ? '按住蓄力 · 松开释放' : '等待复活'}`;
+        }
+      } else { bar.style.width = '100%'; }
+    }
+    let st = '';
+    if (p.wardT > 0) st += `🛡 圣盾 ${p.wardT.toFixed(1)}s `;
+    if (p.furyT > 0) st += `🔥 血怒 ${p.furyT.toFixed(1)}s`;
+    if (e.chStatus) e.chStatus.textContent = st;
+  }
+
+  setCharge(k, charm) {
+    const e = this.el; if (!e.chargeBox) return;
+    if (!charm || !(k > 0)) { e.chargeBox.classList.add('hidden'); return; }
+    e.chargeBox.classList.remove('hidden');
+    e.cgName.textContent = `${charm.ico || ''} ${charm.name}`;
+    e.cgName.style.color = charm.color || '#ffd27a';
+    const pc = Math.round(Math.min(1, k) * 100);
+    e.cgPct.textContent = pc + '%';
+    e.cgFill.style.width = pc + '%';
+    e.cgFill.style.background = charm.color || '#ffd27a';
+    e.chargeBox.classList.toggle('full', k >= 0.99);
   }
 
   _updateSkillHud() {

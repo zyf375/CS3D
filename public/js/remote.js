@@ -141,22 +141,101 @@ export const NPC_PALETTES = [
   { shirt: 0x3b5776, pants: 0x23262b, hair: 0x101010, skin: 0xbf8b66, accent: 0x5fb0ff },   // 深蓝 POLO（安保）
 ];
 
-// 每个队伍一套共享材质
-function _charMats(team, style) {
-  const key = team + '|' + (style || '');
+// ══════════════════ v3.4：人物变体表（多套造型）══════════════════
+// T（恐怖分子）5 套：t_hair / t_cap / t_beanie 三套「不戴头盔」（只露头发 / 棒球帽 / 冷帽），t_band 红头巾+面罩，t_shemagh 格纹头巾+墨镜
+// CT（反恐精英）4 套：ct_helmet 战术头盔，ct_balaclava 头盔+巴拉克拉法面罩，ct_cap 棒球帽+耳机（不戴头盔），ct_beanie 冷帽+护目镜（不戴头盔）
+// 警员 2 套：cop_hat 大檐帽+墨镜，cop_bare 大檐帽+胡须
+export const CHAR_VARIANTS = {
+  T:  ['t_hair', 't_cap', 't_band', 't_beanie', 't_shemagh'],
+  CT: ['ct_helmet', 'ct_balaclava', 'ct_cap', 'ct_beanie'],
+};
+export const VARIANT_DEFS = {
+  t_hair:    { label: '红头带·短乱发（不戴头盔）', head: 'none',    hair: 'messy', hairCol: 0x19130f, beard: 'full', headband: 0xb23a2c, skin: 0xc08a62, shirt: 0xa9845a, pants: 0x56483a, shortSleeve: true, build: 1.0 },
+  t_cap:     { label: '棒球帽·墨镜（不戴头盔）',   head: 'cap',     capCol: 0x24262b, hair: 'short', hairCol: 0x1b1512, beard: 'short', sunglasses: true, skin: 0xb98259, shirt: 0x56514b, pants: 0x3b3833, build: 1.02 },
+  t_band:    { label: '红头巾 + 面罩',             head: 'bandana', mask: true, hair: 'short', hairCol: 0x1c1613, skin: 0xc4906a, shirt: 0xb3854f, pants: 0x5d4c38, build: 1.0 },
+  t_beanie:  { label: '冷帽 + 围脖（不戴头盔）',   head: 'beanie',  beanieCol: 0x2f3338, hair: 'short', hairCol: 0x1a1512, beard: 'stubble', scarf: 0x9c8a6c, skin: 0xc9956d, shirt: 0x6f6a4e, pants: 0x4a4436, build: 0.99 },
+  t_shemagh: { label: '格纹头巾 + 墨镜',           head: 'shemagh', hair: 'short', beard: 'short', sunglasses: true, scarf: 0xa8372c, skin: 0xb47e56, shirt: 0xb7a685, pants: 0x5a4a38, build: 1.0 },
+  ct_helmet:    { label: '战术头盔 + 护目镜 + 耳机', head: 'helmet', goggles: true, headset: true, hair: 'short', skin: 0xe2b48c, build: 1.0 },
+  ct_balaclava: { label: '头盔 + 巴拉克拉法面罩',   head: 'helmet', balaclava: true, gogglesUp: true, headset: true, skin: 0xe2b48c, build: 1.0 },
+  ct_cap:       { label: '棒球帽 + 耳机（不戴头盔）', head: 'cap', capCol: 0x1e2c40, hair: 'short', beard: 'short', sunglasses: true, headset: true, skin: 0xe0b086, build: 1.01 },
+  ct_beanie:    { label: '冷帽 + 护目镜（不戴头盔）', head: 'beanie', beanieCol: 0x1c242f, goggles: true, scarf: 0x232d3a, hair: 'short', skin: 0xe2b48c, build: 1.0 },
+  cop_hat:  { label: '警员 · 大檐帽 + 墨镜', head: 'pcap', sunglasses: true, hair: 'short', skin: 0xe2b48c, build: 1.0 },
+  cop_bare: { label: '警员 · 大檐帽 + 胡须', head: 'pcap', mustache: true, beard: 'stubble', hair: 'short', skin: 0xd9a67f, build: 1.0 },
+};
+const _NPC_STYLES = [
+  { hair: 'short', glasses: true, build: 0.98 },
+  { hair: 'long', build: 0.93 },
+  { hair: 'bun', beard: 'stubble', build: 1.0 },
+  { hair: 'short', capCol: 0x2f6a5a, build: 1.0 },
+  { hair: 'short', capCol: 0xd9a531, mustache: true, build: 1.02 },
+  { hair: 'ponytail', glasses: true, build: 0.93 },
+  { hair: 'long', beard: 'full', build: 1.0 },
+  { hair: 'buzz', beard: 'short', build: 1.04 },
+];
+function _hashStr(s) { let h = 2166136261 >>> 0; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h; }
+// 按「名字」哈希选造型：同一名字在所有客户端看到的造型一致；换名字就换一套
+export function pickVariant(team, info = {}) {
+  const nm = String(info.name || info.id || 'player');
+  if (info.cop) return (_hashStr(nm + '|cop') % 3 === 0) ? 'cop_bare' : 'cop_hat';
+  const arr = team === 'T' ? CHAR_VARIANTS.T : CHAR_VARIANTS.CT;
+  return arr[_hashStr(nm) % arr.length];
+}
+function _resolveV(team, style, vkey) {
+  const isCop = style === 'police';
+  const isNpc = typeof style === 'string' && style.indexOf('civilian') === 0;
+  if (isNpc) { const idx = (parseInt(style.slice(8), 10) || 0) % 8; return { key: 'npc' + idx, head: 'none', isNpc: true, ..._NPC_STYLES[idx] }; }
+  if (isCop) { const k = vkey === 'cop_bare' ? 'cop_bare' : 'cop_hat'; return { key: k, ...VARIANT_DEFS[k], isCop: true }; }
+  const k = (vkey && VARIANT_DEFS[vkey]) ? vkey : (team === 'T' ? 't_hair' : 'ct_helmet');
+  return { key: k, ...VARIANT_DEFS[k] };
+}
+function _shade(hex, f) {
+  const r = Math.min(255, ((hex >> 16) & 255) * f | 0), g = Math.min(255, ((hex >> 8) & 255) * f | 0), b = Math.min(255, (hex & 255) * f | 0);
+  return (r << 16) | (g << 8) | b;
+}
+// 阿拉伯格纹头巾（红白格 + 织线 + 暗点）
+function _checkMat(key) {
+  const k = 'chk:' + key;
+  if (_charMat.has(k)) return _charMat.get(k);
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ddd2bb'; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = '#9e2f27';
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) if ((i + j) % 2 === 0) g.fillRect(i * 32, j * 32, 32, 32);
+  g.fillStyle = 'rgba(255,244,228,0.55)';
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) if ((i + j) % 2 === 1) { g.fillRect(i * 32 + 13, j * 32 + 13, 6, 6); g.fillRect(i * 32 + 6, j * 32 + 6, 3, 3); }
+  g.fillStyle = 'rgba(22,12,10,0.45)';
+  for (let i = 0; i < 8; i++) { g.fillRect(i * 16, 0, 2, 128); g.fillRect(0, i * 16, 128, 2); }
+  g.fillStyle = 'rgba(255,250,240,0.10)';
+  for (let i = 0; i < 300; i++) g.fillRect((i * 53) % 128, (i * 97) % 128, 2, 2);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2.2, 2.2); t.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.94, bumpMap: t, bumpScale: 0.012 });
+  _charMat.set(k, m); return m;
+}
+
+// 每个队伍 / 造型一套共享材质（key 含变体，避免不同造型串材质）
+function _charMats(team, style, V) {
+  const vkey = V ? V.key : '';
+  const key = team + '|' + (style || '') + '|' + vkey;
   if (_charMat.has('SET:' + key)) return _charMat.get('SET:' + key);
   const isCop = style === 'police', isT = team === 'T';
   const isNpc = typeof style === 'string' && style.indexOf('civilian') === 0;
   const PAL = isNpc ? NPC_PALETTES[(parseInt(style.slice(8), 10) || 0) % NPC_PALETTES.length] : null;
   const C = isCop ? POLICE_COLORS : (isT ? T_COLORS : CT_COLORS);
   const F = (k, col, o) => clothMat(key + ':' + k, col, o);
+  const D = V || {};
+  const skinHex = isNpc ? PAL.skin : (D.skin !== undefined ? D.skin : (isT ? 0xc4906a : C.head));
+  const shirtHex = isNpc ? PAL.shirt : (D.shirt !== undefined ? D.shirt : (isT ? 0xb3854f : C.body));
+  const pantsHex = isNpc ? PAL.pants : (D.pants !== undefined ? D.pants : (isT ? 0x5d4c38 : C.pants));
+  const plainTee = isT && D.shirt !== undefined;     // T 的非迷彩上衣（纯色衬衫 / 夹克）
+  const hairHex = isNpc ? PAL.hair : (D.hairCol !== undefined ? D.hairCol : 0x1c1613);
   const M = {
-    uniM:   isNpc ? F('uni', PAL.shirt, { kind: 'weave', weave: 5, contrast: 0.06, repeat: 3, rough: 0.84 })
-                : isT ? F('uni', 0xb3854f, { kind: 'camo', weave: 8, contrast: 0.05, repeat: 2 })
-                : F('uni', C.body, { kind: 'weave', weave: 5, contrast: 0.08, repeat: 3, rough: 0.86 }),
-    pantsM: isNpc ? F('pants', PAL.pants, { kind: 'weave', weave: 5, contrast: 0.07, repeat: 3, rough: 0.86 })
-                : isT ? F('pants', 0x5d4c38, { kind: 'camo', weave: 8, contrast: 0.05, repeat: 2 })
-                : F('pants', C.pants, { kind: 'weave', weave: 5, contrast: 0.08, repeat: 3 }),
+    uniM:   isNpc ? F('uni', shirtHex, { kind: 'weave', weave: 5, contrast: 0.06, repeat: 3, rough: 0.84 })
+                : isT ? (plainTee ? F('uni', shirtHex, { kind: 'weave', weave: 4, contrast: 0.1, repeat: 4, rough: 0.9 })
+                                  : F('uni', shirtHex, { kind: 'camo', weave: 8, contrast: 0.05, repeat: 2 }))
+                : F('uni', shirtHex, { kind: 'weave', weave: 5, contrast: 0.08, repeat: 3, rough: 0.86 }),
+    pantsM: isNpc ? F('pants', pantsHex, { kind: 'weave', weave: 5, contrast: 0.07, repeat: 3, rough: 0.86 })
+                : isT ? F('pants', pantsHex, { kind: plainTee ? 'weave' : 'camo', weave: 8, contrast: 0.05, repeat: 2 })
+                : F('pants', pantsHex, { kind: 'weave', weave: 5, contrast: 0.08, repeat: 3 }),
     vestM:  isCop ? F('vest', 0xd8b030, { kind: 'grid', weave: 4, repeat: 2, rough: 0.72 })
                   : (isT ? F('vest', 0x7a5a35, { kind: 'weave', weave: 6, contrast: 0.08, repeat: 2 })
                          : F('vest', 0x1f2b38, { kind: 'grid', weave: 4, repeat: 2, rough: 0.8 })),
@@ -170,34 +249,282 @@ function _charMats(team, style) {
     soleM:  plainMat(key + ':sole', 0x0c0d0f, 0.96, 0.0),
     strapM: F('strap', isT ? 0x3f3222 : 0x15181d, { kind: 'weave', weave: 4, contrast: 0.12, repeat: 3, rough: 0.86 }),
     rubberM: plainMat(key + ':rubber', 0x121418, 0.7, 0.1),
-    skinM:  F('skin', isNpc ? PAL.skin : (isT ? 0xc4906a : C.head), { kind: 'skin', weave: 6, repeat: 2, rough: 0.58, bumpScale: 0.004 }),
+    skinM:  F('skin', skinHex, { kind: 'skin', weave: 6, repeat: 2, rough: 0.56, bumpScale: 0.004 }),
+    skinShadeM: F('skinS', _shade(skinHex, 0.72), { kind: 'skin', weave: 6, repeat: 2, rough: 0.66, bumpScale: 0.003 }),
     helmM:  isCop ? F('cap', 0x1b3457, { kind: 'weave', weave: 4, repeat: 2, rough: 0.7 })
                   : (isT ? F('wrap', 0xa83a2c, { kind: 'weave', weave: 6, contrast: 0.09, repeat: 3, rough: 0.92 })
                          : F('helm', 0x2a3644, { kind: 'grid', weave: 4, repeat: 2, rough: 0.66 })),
-    maskM:  F('mask', 0x2a2724, { kind: 'weave', weave: 6, contrast: 0.07, repeat: 2, rough: 0.93 }),
-    hairM:  plainMat(key + ':hair', isNpc ? PAL.hair : 0x1c1613, 0.88, 0.0),
+    maskM:  F('mask', (D.balaclava ? 0x15161a : 0x232120), { kind: 'weave', weave: 6, contrast: 0.07, repeat: 3, rough: 0.93 }),
+    hairM:  plainMat(key + ':hair', hairHex, 0.88, 0.0),
+    beardM: F('beard', isNpc ? PAL.hair : (D.hairCol !== undefined ? D.hairCol : 0x1d1612), { kind: 'weave', weave: 2, contrast: 0.24, repeat: 6, rough: 0.96 }),
+    capM:   F('capcloth', D.capCol !== undefined ? D.capCol : 0x24262b, { kind: 'weave', weave: 5, contrast: 0.08, repeat: 3, rough: 0.8 }),
+    beanieM: F('beanie', D.beanieCol !== undefined ? D.beanieCol : 0x2c3036, { kind: 'weave', weave: 2, contrast: 0.26, repeat: 8, rough: 0.96 }),
+    scarfM: F('scarf', D.scarf !== undefined ? D.scarf : 0x8f8068, { kind: 'weave', weave: 3, contrast: 0.14, repeat: 5, rough: 0.93 }),
+    headbandM: F('hband', D.headband !== undefined ? D.headband : 0xb23a2c, { kind: 'weave', weave: 4, contrast: 0.1, repeat: 4, rough: 0.9 }),
+    shemaghM: _checkMat('shemagh'),
     gunM:   plainMat('gun:steel', 0x23262b, 0.42, 0.85),
     gunM2:  plainMat(isT ? 'gun:tan' : 'gun:poly', isT ? 0x5a4a36 : 0x1a1c20, 0.72, 0.25),
     steelM: plainMat('gun:bright', 0xb8c0c9, 0.24, 1.0),
     brassM: plainMat('gun:brass', 0xd7a43a, 0.3, 1.0),
     lensM:  plainMat('lens', 0x0b1a2a, 0.06, 0.55, { emissive: 0x1d4a75, emissiveIntensity: 0.55 }),
+    darkLensM: plainMat('lens:dark', 0x05070a, 0.05, 0.7, { emissive: 0x0a1622, emissiveIntensity: 0.3 }),
     accentM: plainMat(key + ':accent', isNpc ? PAL.accent : C.accent, 0.5, 0.2, { emissive: isNpc ? PAL.accent : C.accent, emissiveIntensity: isNpc ? 0.12 : 0.55 }),
     goldM:  plainMat('gold', 0xe7c23a, 0.28, 0.95, { emissive: 0x6b4f0a, emissiveIntensity: 0.35 }),
-    eyeM:   plainMat('eyeWhite', 0xece9e4, 0.3, 0.0),
-    irisM:  plainMat(isT ? 'iris:brown' : 'iris:blue', isT ? 0x3a2415 : 0x2c4a63, 0.25, 0.1),
+    eyeM:   plainMat('eyeWhite', 0xe9e5df, 0.25, 0.0),
+    irisM:  plainMat(isT || isNpc ? 'iris:brown' : 'iris:blue', isT || isNpc ? 0x3a2415 : 0x2c4a63, 0.22, 0.1),
     pupilM: plainMat('pupil', 0x050505, 0.2, 0.0),
-    browM:  plainMat('brow', 0x1d1612, 0.9, 0.0),
-    lipM:   plainMat('lip', isT ? 0x8a5340 : 0x9a5a50, 0.65, 0.0),
+    glintM: plainMat('glint', 0xffffff, 0.1, 0.0, { emissive: 0xffffff, emissiveIntensity: 0.55 }),
+    nostrilM: plainMat('nostril', 0x3a2018, 0.92, 0.0),
+    mouthM: plainMat('mouthline', 0x3a1a16, 0.86, 0.0),
+    browM:  plainMat(key + ':brow', hairHex, 0.9, 0.0),
+    lipM:   plainMat(key + ':lip', (Math.min(255, ((skinHex >> 16) & 255) * 0.86 + 14) << 16) | (Math.min(255, ((skinHex >> 8) & 255) * 0.66) << 8) | Math.min(255, ((skinHex & 255) * 0.68 + 4) | 0), 0.6, 0.0),
     patchM: _patchMat(isNpc ? '访客' : (isCop ? '警察' : (isT ? 'T' : 'CT')), isNpc ? '#d8dde2' : (isCop ? '#7ab8ff' : (isT ? '#ffa040' : '#6fd3ff'))),
   };
   _charMat.set('SET:' + key, M); return M;
 }
 
-export function buildCharacter(team, style = null) {
+/* ───────────── v3.4 写实头雕：发型 / 胡须 / 墨镜 / 头部装备 组件 ───────────── */
+function _buildHair(headG, style, mat, add, RB) {
+  if (!style || style === 'bald') return;
+  const capMesh = (r, th, y, sx, sy, sz, z = 0.01) => add(headG, new THREE.SphereGeometry(r, 26, 14, 0, Math.PI * 2, 0, Math.PI * th), mat, 0, y, z).scale.set(sx, sy, sz);
+  if (style === 'buzz') {
+    capMesh(0.1215, 0.45, 0.052, 0.94, 1.04, 1.02);
+    for (const sx of [-1, 1]) add(headG, RB(0.016, 0.036, 0.03, 0.006), mat, sx * 0.103, 0.025, -0.03);
+    return;
+  }
+  // short / messy / long / bun / ponytail 都有这一层短发底
+  capMesh(0.124, 0.50, 0.05, 0.95, 1.08, 1.04);
+  add(headG, new THREE.SphereGeometry(0.096, 18, 12), mat, 0, 0.018, 0.058).scale.set(0.99, 0.95, 0.8);
+  add(headG, new THREE.SphereGeometry(0.05, 18, 10), mat, 0.004, 0.076, -0.088, 0.25, 0, 0.1).scale.set(2.2, 0.5, 0.56);   // 偏分刘海片
+  if (style === 'messy') {
+    const tufts = [[-0.03, 0.146, -0.045, 0.026], [0.03, 0.15, -0.035, 0.028], [-0.01, 0.158, 0.01, 0.028], [0.038, 0.142, 0.03, 0.024], [-0.045, 0.135, 0.02, 0.024]];
+    for (const [x, y, z, r] of tufts) add(headG, new THREE.SphereGeometry(r, 12, 8), mat, x, y, z).scale.set(1.1, 0.5, 1.1);
+  } else if (style === 'long') {
+    add(headG, RB(0.2, 0.27, 0.07, 0.03), mat, 0, -0.066, 0.086, 0.07, 0, 0);
+    for (const sx of [-1, 1]) { add(headG, RB(0.046, 0.21, 0.078, 0.018), mat, sx * 0.099, -0.05, 0.022, 0, 0, sx * 0.04); add(headG, RB(0.07, 0.064, 0.052, 0.02), mat, sx * 0.048, 0.086, -0.094, 0.45, 0, -sx * 0.2); }
+  } else if (style === 'bun') {
+    add(headG, new THREE.SphereGeometry(0.05, 14, 10), mat, 0, 0.106, 0.112);
+    add(headG, new THREE.TorusGeometry(0.036, 0.008, 6, 14), mmTie(headG, add), 0, 0.085, 0.095, 0.5, 0, 0);
+  } else if (style === 'ponytail') {
+    add(headG, RB(0.064, 0.23, 0.06, 0.026), mat, 0, -0.078, 0.12, -0.14, 0, 0);
+    add(headG, new THREE.TorusGeometry(0.033, 0.009, 6, 14), mmTie(headG, add), 0, 0.032, 0.115, 0.25, 0, 0);
+  }
+}
+let _tieMatCache = null;
+function mmTie() { return _tieMatCache || (_tieMatCache = new THREE.MeshStandardMaterial({ color: 0xc23a2e, roughness: 0.6 })); }
+
+function _buildBeard(headG, kind, mat, add, RB) {
+  if (!kind) return;
+  const full = kind === 'full';
+  add(headG, new THREE.SphereGeometry(0.131, 28, 14, 0, Math.PI * 2, Math.PI * (full ? 0.765 : 0.80), Math.PI * 0.243), mat, 0, 0.03, -0.014).scale.set(0.88, 1.05, 1.12);
+  for (const sx of [-1, 1]) add(headG, new THREE.SphereGeometry(0.03, 12, 8), mat, sx * 0.07, full ? -0.042 : -0.05, -0.058).scale.set(0.24, full ? 0.82 : 0.5, 0.6);
+  add(headG, new THREE.SphereGeometry(0.04, 12, 8), mat, 0, full ? -0.112 : -0.104, -0.075).scale.set(1.0, full ? 0.98 : 0.5, 0.75);
+  add(headG, RB(0.046, full ? 0.012 : 0.009, 0.016, 0.005), mat, 0, -0.0345, -0.119, 0.12, 0, 0);
+  if (full) for (const sx of [-1, 1]) add(headG, RB(0.022, 0.012, 0.016, 0.005), mat, sx * 0.022, -0.039, -0.118, 0.25, 0, sx * 0.42);
+}
+
+function _buildShades(headG, add, RB, lensMat, frameMat) {
+  for (const sx of [-1, 1]) {
+    add(headG, RB(0.058, 0.044, 0.028, 0.013), frameMat, sx * 0.047, 0.023, -0.115);
+    add(headG, RB(0.048, 0.032, 0.014, 0.01), lensMat, sx * 0.047, 0.024, -0.13);
+    add(headG, RB(0.009, 0.012, 0.13, 0.004), frameMat, sx * 0.108, 0.03, -0.045, 0, sx * 0.16, 0);
+  }
+  add(headG, RB(0.03, 0.011, 0.014, 0.004), frameMat, 0, 0.032, -0.128);
+}
+
+function _buildHeadset(headG, add, RB, rubberM, accentM) {
+  for (const sx of [-1, 1]) {
+    add(headG, new THREE.CylinderGeometry(0.034, 0.034, 0.03, 18), rubberM, sx * 0.118, 0.006, 0.014, 0, 0, Math.PI / 2);
+    add(headG, new THREE.CylinderGeometry(0.02, 0.02, 0.036, 16), accentM, sx * 0.122, 0.006, 0.014, 0, 0, Math.PI / 2);
+  }
+  add(headG, new THREE.TorusGeometry(0.123, 0.008, 6, 22, Math.PI), rubberM, 0, 0.055, 0.012, 0, 0, 0).scale.set(1.0, 0.95, 1.05);
+  add(headG, new THREE.CylinderGeometry(0.006, 0.006, 0.14, 6), rubberM, -0.105, -0.05, -0.07, 0.95, 0, 0.55);
+  add(headG, new THREE.SphereGeometry(0.016, 8, 6), rubberM, -0.075, -0.082, -0.126);
+}
+
+/* ───────────── v3.4 写实头雕 + 多种头饰 ───────────── */
+function _buildHeadG(headG, ctx) {
+  const { isT, isCT, isCop, isNpc, V, M, add, RB } = ctx;
+  const { skinM, skinShadeM, hairM, beardM, browM, lipM, eyeM, irisM, pupilM, glintM, nostrilM, mouthM, helmM, maskM, rubberM, strapM, pouchM, gunM, gunM2, goldM, lensM, darkLensM, accentM, capM, beanieM, scarfM, headbandM, shemaghM, steelM } = M;
+  const head = V.head || 'none';
+
+  // ── 脖子：胸锁乳突肌 + 喉结 + 颈根
+  add(headG, new THREE.CylinderGeometry(0.049, 0.062, 0.155, 18), skinM, 0, -0.15, 0.014);
+  for (const sx of [-1, 1]) add(headG, new THREE.CapsuleGeometry(0.011, 0.085, 4, 8), skinM, sx * 0.03, -0.142, -0.03, 0.16, 0, sx * 0.2);
+  add(headG, new THREE.SphereGeometry(0.016, 8, 6), skinShadeM, 0, -0.138, -0.04).scale.set(1.0, 1.3, 0.8);
+  add(headG, new THREE.SphereGeometry(0.07, 14, 10), skinM, 0, -0.195, 0.012).scale.set(1.3, 0.55, 0.9);
+
+  // ── 头骨 / 额头 / 面中部 / 颧骨 / 下颌角 / 下颌 / 下巴（体积拼接出人脸的转折）
+  add(headG, new THREE.SphereGeometry(0.118, 30, 22), skinM, 0, 0.05, 0.008).scale.set(0.925, 1.06, 1.02);
+  add(headG, new THREE.SphereGeometry(0.084, 22, 14), skinM, 0, 0.052, -0.046).scale.set(1.02, 0.82, 0.9);
+  add(headG, new THREE.SphereGeometry(0.084, 22, 14), skinM, 0, -0.014, -0.034).scale.set(0.95, 1.0, 0.92);
+  for (const sx of [-1, 1]) {
+    add(headG, new THREE.SphereGeometry(0.032, 12, 10), skinM, sx * 0.058, -0.068, -0.018).scale.set(0.7, 1.0, 0.85);
+    add(headG, new THREE.SphereGeometry(0.03, 12, 10), skinM, sx * 0.076, 0.052, -0.06).scale.set(0.7, 0.7, 0.7);   // 眉弓外侧隆起
+  }
+  add(headG, new THREE.SphereGeometry(0.074, 22, 14), skinM, 0, -0.064, -0.026).scale.set(0.93, 0.84, 0.96);
+  add(headG, new THREE.SphereGeometry(0.031, 14, 10), skinM, 0, -0.107, -0.084).scale.set(1.15, 0.92, 0.9);
+
+  // ── 五官：眼窝 / 眼球(眼白·虹膜·瞳孔·高光) / 上下眼睑 / 眉毛 / 耳朵 / 鼻梁鼻头鼻翼鼻孔 / 人中 / 双唇 / 嘴线
+  for (const sx of [-1, 1]) {
+    add(headG, new THREE.SphereGeometry(0.026, 14, 10), skinShadeM, sx * 0.046, 0.0235, -0.1).scale.set(1.05, 0.74, 0.42);
+    add(headG, new THREE.SphereGeometry(0.0178, 16, 12), eyeM, sx * 0.046, 0.022, -0.104).scale.set(1.08, 0.68, 0.6);
+    add(headG, new THREE.SphereGeometry(0.0102, 12, 10), irisM, sx * 0.046, 0.0215, -0.1144).scale.set(1, 1, 0.34);
+    add(headG, new THREE.SphereGeometry(0.005, 8, 8), pupilM, sx * 0.046, 0.0215, -0.1166).scale.set(1, 1, 0.32);
+    add(headG, new THREE.SphereGeometry(0.0019, 6, 6), glintM, sx * 0.046 - 0.0038, 0.0258, -0.1182);
+    add(headG, new THREE.SphereGeometry(0.0192, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.36), skinM, sx * 0.046, 0.022, -0.1042).scale.set(1.07, 0.7, 0.64);
+    add(headG, new THREE.SphereGeometry(0.0192, 14, 8, 0, Math.PI * 2, Math.PI * 0.66, Math.PI * 0.2), skinM, sx * 0.046, 0.022, -0.1042).scale.set(1.07, 0.7, 0.64);
+    add(headG, new THREE.CapsuleGeometry(0.0038, 0.032, 4, 8), browM, sx * 0.047, 0.047, -0.113, 0, sx * -0.18, Math.PI / 2 - sx * 0.12);
+    // 耳朵（外耳轮 + 耳甲腔 + 耳垂）
+    add(headG, new THREE.SphereGeometry(0.027, 12, 10), skinM, sx * 0.108, 0.008, 0.012).scale.set(0.36, 1.1, 0.64);
+    add(headG, new THREE.SphereGeometry(0.015, 8, 8), skinShadeM, sx * 0.117, 0.008, 0.0).scale.set(0.32, 0.9, 0.5);
+    add(headG, new THREE.SphereGeometry(0.009, 8, 6), skinM, sx * 0.105, -0.019, 0.004);
+  }
+  const maskFace = head === 'bandana' || (head === 'helmet' && V.balaclava);
+  if (!maskFace) {
+    add(headG, new THREE.CapsuleGeometry(0.0105, 0.04, 6, 10), skinM, 0, 0.018, -0.1215, 0.3, 0, 0).scale.set(0.92, 1, 1.05);
+    add(headG, new THREE.SphereGeometry(0.0152, 12, 10), skinM, 0, -0.016, -0.1335).scale.set(1.05, 0.88, 0.95);
+    for (const sx of [-1, 1]) {
+      add(headG, new THREE.SphereGeometry(0.0098, 8, 8), skinM, sx * 0.013, -0.022, -0.126).scale.set(0.82, 0.8, 0.95);
+      add(headG, new THREE.SphereGeometry(0.0036, 6, 6), nostrilM, sx * 0.0092, -0.0268, -0.1305).scale.set(1.0, 0.7, 0.7);
+    }
+    add(headG, RB(0.011, 0.016, 0.012, 0.004), skinShadeM, 0, -0.036, -0.1205);
+    add(headG, new THREE.CapsuleGeometry(0.006, 0.03, 4, 8), lipM, 0, -0.048, -0.1175, 0, 0, Math.PI / 2).scale.set(1, 1, 0.7);
+    add(headG, new THREE.CapsuleGeometry(0.0068, 0.024, 4, 8), lipM, 0, -0.06, -0.1155, 0, 0, Math.PI / 2).scale.set(1, 1, 0.72);
+    add(headG, RB(0.036, 0.0028, 0.008, 0.001), mouthM, 0, -0.0542, -0.1225);
+  }
+
+  // ── 头饰
+  if (head === 'none') {
+    // 不戴头盔：头发全部/大部分露出来；可选红头带、眼镜、棒球帽（NPC）
+    _buildHair(headG, V.hair, hairM, add, RB);
+    if (V.capCol !== undefined) {
+      add(headG, new THREE.SphereGeometry(0.131, 26, 14, 0, Math.PI * 2, 0, Math.PI * 0.5), capM, 0, 0.055, 0.008).scale.set(0.97, 1.0, 1.04);
+      add(headG, RB(0.176, 0.018, 0.14, 0.02, 3), capM, 0, 0.08, -0.114, 0.16, 0, 0);
+      add(headG, new THREE.SphereGeometry(0.017, 8, 6), capM, 0, 0.19, 0.008);
+    }
+    if (V.headband !== undefined) {
+      add(headG, new THREE.TorusGeometry(0.129, 0.018, 8, 26), headbandM, 0, 0.082, 0.01, Math.PI / 2 + 0.08, 0, 0).scale.set(1.0, 1.05, 0.99);
+      add(headG, new THREE.SphereGeometry(0.022, 8, 6), headbandM, 0.01, 0.08, 0.124);
+      add(headG, RB(0.032, 0.115, 0.013, 0.005), headbandM, 0.028, 0.02, 0.128, -0.16, 0, 0.16);
+      add(headG, RB(0.03, 0.1, 0.013, 0.005), headbandM, -0.012, 0.026, 0.132, -0.1, 0, -0.12);
+    }
+    if (V.glasses) {
+      for (const sx of [-1, 1]) {
+        add(headG, new THREE.TorusGeometry(0.031, 0.0055, 6, 18), gunM, sx * 0.048, 0.023, -0.13);
+        add(headG, new THREE.BoxGeometry(0.011, 0.011, 0.11), gunM, sx * 0.112, 0.03, -0.082, 0, sx * 0.32, 0);
+      }
+      add(headG, new THREE.BoxGeometry(0.03, 0.009, 0.01), gunM, 0, 0.03, -0.134);
+    }
+  } else if (head === 'cap') {
+    // 棒球帽（不戴头盔）：帽冠 + 帽檐 + 顶扣 + 后调节带 + 鬓角头发
+    add(headG, new THREE.SphereGeometry(0.131, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.54), capM, 0, 0.052, 0.008).scale.set(0.97, 0.95, 1.05);
+    add(headG, RB(0.172, 0.014, 0.135, 0.018, 3), capM, 0, 0.072, -0.108, 0.15, 0, 0);
+    add(headG, new THREE.SphereGeometry(0.016, 8, 6), capM, 0, 0.178, 0.008);
+    add(headG, new THREE.TorusGeometry(0.108, 0.01, 6, 20, Math.PI * 0.7), rubberM, 0, 0.062, 0.014, Math.PI / 2, Math.PI * 0.15, 0);
+    for (const sx of [-1, 1]) add(headG, RB(0.012, 0.014, 0.012, 0.004), gunM, sx * 0.02, 0.062, 0.12);
+  } else if (head === 'beanie') {
+    // 针织冷帽（不戴头盔）：帽体 + 翻边 + 鬓角 + 可选护目镜/墨镜
+    add(headG, new THREE.SphereGeometry(0.132, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.54), beanieM, 0, 0.05, 0.01).scale.set(0.97, 1.02, 1.05);
+    add(headG, new THREE.TorusGeometry(0.128, 0.025, 10, 28), beanieM, 0, 0.052, 0.009, Math.PI / 2, 0, 0).scale.set(0.99, 1.0, 1.05);
+    add(headG, new THREE.TorusGeometry(0.121, 0.011, 6, 24), _shadeMat(beanieM, 0.72), 0, 0.03, 0.008, Math.PI / 2, 0, 0).scale.set(0.98, 1.0, 1.05);
+    add(headG, new THREE.SphereGeometry(0.02, 8, 6), _shadeMat(beanieM, 0.8), 0, 0.186, 0.01);
+  } else if (head === 'bandana') {
+    // 红头巾 + 蒙面（只露眼睛）
+    add(headG, new THREE.SphereGeometry(0.133, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.48), helmM, 0, 0.044, 0.01).scale.set(0.965, 0.99, 1.04);
+    add(headG, new THREE.TorusGeometry(0.131, 0.023, 8, 26), helmM, 0, 0.06, 0.006, Math.PI / 2 + 0.08, 0, 0).scale.set(0.98, 1.03, 1.0);
+    add(headG, new THREE.SphereGeometry(0.024, 8, 6), helmM, 0.015, 0.05, 0.128);
+    add(headG, RB(0.07, 0.19, 0.035, 0.014), helmM, 0.03, -0.05, 0.128, 0.16, 0, 0.12);
+    add(headG, RB(0.055, 0.15, 0.035, 0.014), helmM, -0.012, -0.035, 0.136, 0.12, 0, -0.1);
+    const mask = new THREE.Mesh(new THREE.SphereGeometry(0.129, 26, 16, 0, Math.PI * 2, Math.PI * 0.56, Math.PI * 0.44), maskM);
+    mask.position.set(0, 0.034, -0.006); mask.scale.set(0.97, 1.03, 1.07); mask.castShadow = true; headG.add(mask);
+    add(headG, new THREE.TorusGeometry(0.119, 0.011, 6, 22), strapM, 0, 0.03, 0.004, Math.PI / 2, 0, 0).scale.set(0.99, 1.02, 1.0);
+    add(headG, new THREE.SphereGeometry(0.021, 10, 8), maskM, 0, -0.012, -0.146).scale.set(0.85, 1.15, 0.7);
+    add(headG, RB(0.06, 0.05, 0.04, 0.012), pouchM, -0.133, -0.006, 0.004);
+  } else if (head === 'shemagh') {
+    // 格纹头巾（红白头巾披头 + 黑色头箍 agal + 两侧/背后垂布 + 颈围）
+    for (const sx of [-1, 1]) add(headG, RB(0.05, 0.2, 0.1, 0.022), shemaghM, sx * 0.118, -0.045, 0.022, 0, 0, sx * 0.08);
+    add(headG, RB(0.2, 0.27, 0.05, 0.022), shemaghM, 0, -0.075, 0.102, 0.1, 0, 0);
+    add(headG, new THREE.SphereGeometry(0.14, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), shemaghM, 0, 0.052, 0.01).scale.set(0.99, 0.99, 1.05);
+    add(headG, RB(0.2, 0.042, 0.05, 0.018), shemaghM, 0, 0.108, -0.098, 0.35, 0, 0);
+    for (const yy of [0.108, 0.128]) add(headG, new THREE.TorusGeometry(0.127, 0.011, 8, 26), rubberM, 0, yy, 0.01, Math.PI / 2, 0, 0).scale.set(1.0, 1.0, 1.05);
+    add(headG, new THREE.TorusGeometry(0.082, 0.03, 10, 22), scarfM, 0, -0.115, 0.006, Math.PI / 2, 0, 0).scale.set(1.06, 1.0, 1.12);
+  } else if (head === 'pcap') {
+    // 警员藏青大檐帽（帽筒 / 帽顶 / 金帽带 / 黑漆帽檐 / 帽徽）
+    add(headG, new THREE.SphereGeometry(0.126, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.55), hairM, 0, 0.05, 0.012).scale.set(0.95, 1.04, 1.04);
+    add(headG, new THREE.CylinderGeometry(0.14, 0.146, 0.064, 26), helmM, 0, 0.103, 0.008);
+    add(headG, new THREE.CylinderGeometry(0.158, 0.141, 0.026, 26), helmM, 0, 0.146, 0.01);
+    add(headG, new THREE.CylinderGeometry(0.147, 0.147, 0.02, 26), goldM, 0, 0.082, 0.008);
+    add(headG, new THREE.CylinderGeometry(0.162, 0.162, 0.013, 20, 1, false, Math.PI - 0.9, 1.8), plainMat('brim', 0x0d1118, 0.15, 0.5), 0, 0.062, -0.042, 0.14, 0, 0);
+    add(headG, RB(0.05, 0.04, 0.016, 0.006), goldM, 0, 0.112, -0.14);
+    add(headG, new THREE.CylinderGeometry(0.013, 0.013, 0.014, 8), goldM, 0, 0.112, -0.15, Math.PI / 2, 0, 0);
+    if (!V.sunglasses) add(headG, new THREE.TorusGeometry(0.112, 0.008, 6, 24), strapM, 0, 0.046, 0.006, Math.PI / 2, 0, 0).scale.set(0.95, 0.9, 1.0);
+  } else if (head === 'helmet') {
+    // 战术头盔：盔体 + 包边 + 导轨 + NVG 底座 + 魔术贴 + 下巴带 + 护目镜（放下 / 翻起）+ 耳机麦克风
+    if (V.balaclava) {
+      add(headG, new THREE.SphereGeometry(0.126, 26, 14, 0, Math.PI * 2, 0, Math.PI * 0.47), maskM, 0, 0.05, 0.012).scale.set(0.95, 1.05, 1.03);
+      add(headG, new THREE.SphereGeometry(0.129, 26, 16, 0, Math.PI * 2, Math.PI * 0.565, Math.PI * 0.435), maskM, 0, 0.034, -0.006).scale.set(0.97, 1.02, 1.07);
+      for (const sx of [-1, 1]) add(headG, new THREE.SphereGeometry(0.03, 10, 8), maskM, sx * 0.1, 0.02, 0.0).scale.set(0.4, 1.1, 1.2);
+    }
+    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.139, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.56), helmM);
+    helmet.position.set(0, 0.046, 0.008); helmet.scale.set(0.97, 1.02, 1.06); helmet.castShadow = true; headG.add(helmet);
+    add(headG, new THREE.TorusGeometry(0.136, 0.013, 8, 28), rubberM, 0, 0.06, 0.008, Math.PI / 2, 0, 0).scale.set(0.99, 1.0, 1.06);
+    for (const sx of [-1, 1]) add(headG, RB(0.02, 0.032, 0.115, 0.008), rubberM, sx * 0.137, 0.062, 0.0);
+    add(headG, RB(0.05, 0.054, 0.03, 0.01), rubberM, 0, 0.138, -0.092, -0.4, 0, 0);
+    add(headG, RB(0.03, 0.03, 0.022, 0.006), gunM2, 0, 0.152, -0.11, -0.4, 0, 0);
+    add(headG, RB(0.09, 0.012, 0.11, 0.006), pouchM, 0, 0.168, 0.02);
+    add(headG, RB(0.04, 0.014, 0.24, 0.006), pouchM, 0.058, 0.146, 0.03, 0, 0, -0.5);
+    // 下巴带 + 后托
+    add(headG, new THREE.TorusGeometry(0.064, 0.007, 6, 22), strapM, 0, -0.112, -0.02, Math.PI / 2 - 0.12, 0, 0).scale.set(1.05, 1.05, 1.2);
+    for (const sx of [-1, 1]) add(headG, new THREE.CylinderGeometry(0.006, 0.006, 0.1, 6), strapM, sx * 0.1, -0.045, -0.02, 0.14, 0, sx * -0.28);
+    add(headG, RB(0.042, 0.02, 0.022, 0.006), rubberM, 0, -0.13, -0.062, 0.35, 0, 0);
+    if (V.goggles) {
+      for (const sx of [-1, 1]) add(headG, RB(0.054, 0.042, 0.028, 0.012), rubberM, sx * 0.046, 0.024, -0.106);
+      add(headG, RB(0.186, 0.054, 0.044, 0.018), rubberM, 0, 0.026, -0.102);
+      add(headG, RB(0.158, 0.036, 0.018, 0.011), lensM, 0, 0.026, -0.127);
+      add(headG, RB(0.226, 0.016, 0.05, 0.008), accentM, 0, 0.058, -0.106);
+      add(headG, new THREE.TorusGeometry(0.133, 0.012, 6, 24, Math.PI), rubberM, 0, 0.05, 0.01, Math.PI / 2, 0, Math.PI);
+    } else if (V.gogglesUp) {
+      add(headG, RB(0.19, 0.06, 0.05, 0.018), rubberM, 0, 0.118, -0.092, 0.85, 0, 0);
+      add(headG, RB(0.165, 0.04, 0.02, 0.012), lensM, 0, 0.128, -0.115, 0.85, 0, 0);
+      add(headG, new THREE.TorusGeometry(0.133, 0.012, 6, 22), rubberM, 0, 0.118, 0.0, Math.PI / 2, 0, 0).scale.set(0.99, 1.0, 1.06);
+    }
+    if (V.headset) _buildHeadset(headG, add, RB, rubberM, accentM);
+  }
+
+  // ── 胡须 / 墨镜 / 围脖 / 小胡子
+  if (V.beard && !(head === 'bandana') && !(head === 'helmet' && V.balaclava)) _buildBeard(headG, V.beard, beardM, add, RB);
+  if (V.mustache && !V.beard) add(headG, RB(0.06, 0.016, 0.022, 0.007), beardM, 0, -0.044, -0.119, 0.12, 0, 0);
+  if (V.sunglasses) {
+    const underHelmet = head === 'helmet';
+    if (!underHelmet) _buildShades(headG, add, RB, darkLensM, gunM);
+  }
+  if (head === 'beanie' && V.goggles) {
+    for (const sx of [-1, 1]) add(headG, RB(0.058, 0.048, 0.03, 0.012), rubberM, sx * 0.048, 0.023, -0.106);
+    add(headG, RB(0.196, 0.06, 0.048, 0.018), rubberM, 0, 0.026, -0.101);
+    add(headG, RB(0.168, 0.04, 0.02, 0.012), lensM, 0, 0.026, -0.127);
+    add(headG, new THREE.TorusGeometry(0.131, 0.012, 6, 24), rubberM, 0, 0.05, 0.008, Math.PI / 2, 0, 0).scale.set(0.99, 1.0, 1.05);
+  }
+  if (head === 'beanie' && V.sunglasses) _buildShades(headG, add, RB, darkLensM, gunM);
+  if (V.headset && head !== 'helmet') _buildHeadset(headG, add, RB, rubberM, accentM);
+  if (V.scarf !== undefined && head !== 'shemagh') {
+    add(headG, new THREE.TorusGeometry(0.082, 0.03, 10, 22), scarfM, 0, -0.112, 0.006, Math.PI / 2, 0, 0).scale.set(1.06, 1.0, 1.12);
+    add(headG, RB(0.16, 0.1, 0.05, 0.02), scarfM, 0.02, -0.175, -0.082, 0.22, 0, 0.12);
+  }
+}
+let _shadeCache = new Map();
+function _shadeMat(mat, f) {
+  const k = mat.uuid + '|' + f;
+  if (_shadeCache.has(k)) return _shadeCache.get(k);
+  const m = mat.clone(); m.color.multiplyScalar(f); _shadeCache.set(k, m); return m;
+}
+
+export function buildCharacter(team, style = null, variant = null) {
   const isCop = style === 'police', isCT = team === 'CT', isT = !isCT;
   const isNpc = typeof style === 'string' && style.indexOf('civilian') === 0;      // v1.7：市民 NPC（便装，无武器 / 无装具）
-  const M = _charMats(team, style);
-  const { uniM, pantsM, vestM, pouchM, beltM, gloveM, bootM, soleM, strapM, rubberM, skinM, helmM, maskM, hairM, gunM, gunM2, steelM, brassM, lensM, accentM, goldM, eyeM, irisM, pupilM, browM, lipM, patchM } = M;
+  const V = _resolveV(team, style, variant);                                      // v3.4：造型变体（发型 / 胡须 / 头饰 / 袖子 / 配色）
+  const M = _charMats(team, style, V);
+  const { uniM, pantsM, vestM, pouchM, beltM, gloveM, bootM, soleM, strapM, rubberM, skinM, skinShadeM, helmM, maskM, hairM, beardM, gunM, gunM2, steelM, brassM, lensM, darkLensM, accentM, goldM, eyeM, irisM, pupilM, glintM, nostrilM, mouthM, browM, lipM, patchM, capM, beanieM, scarfM, headbandM, shemaghM } = M;
   const g = new THREE.Group();
   const add = (parent, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = true; parent.add(m); return m; };
   const beltP = beltM || pouchM;
@@ -205,22 +532,22 @@ export function buildCharacter(team, style = null) {
 
   /* ─────────────── 腿（髋部枢轴 y=0.84）：大腿 + 侧袋 + 护膝(绑带) + 小腿 + 战术靴 ─────────────── */
   const mkLeg = (sx) => {
-    const hip = new THREE.Group(); hip.position.set(sx * 0.105, 0.84, 0);
-    add(hip, new THREE.CapsuleGeometry(0.088, 0.22, 6, 14), pantsM, 0, -0.2, 0).scale.set(1, 1, 1.06);
+    const hip = new THREE.Group(); hip.position.set(sx * 0.096, 0.84, 0);
+    add(hip, new THREE.CapsuleGeometry(0.082, 0.22, 6, 14), pantsM, 0, -0.2, 0).scale.set(1, 1, 1.06);
     if (!isNpc) {
     add(hip, RB(0.045, 0.155, 0.115, 0.014), pantsM, sx * 0.078, -0.235, 0.005);           // 大腿侧袋
     add(hip, RB(0.05, 0.045, 0.12, 0.01), pouchM, sx * 0.082, -0.165, 0.005);               // 侧袋盖
-    add(hip, new THREE.SphereGeometry(0.09, 14, 10), pouchM, 0, -0.415, -0.04).scale.set(0.9, 1.02, 0.72);   // 护膝
+    add(hip, new THREE.SphereGeometry(0.084, 14, 10), pouchM, 0, -0.415, -0.04).scale.set(0.9, 1.02, 0.72);   // 护膝
     add(hip, RB(0.1, 0.035, 0.06, 0.012), rubberM, 0, -0.415, -0.098);                      // 护膝硬壳
     for (const yy of [-0.375, -0.455]) add(hip, new THREE.TorusGeometry(0.086, 0.011, 5, 16), strapM, 0, yy, 0, Math.PI / 2, 0, 0).scale.set(1, 1, 1.06);
     }
-    add(hip, new THREE.CapsuleGeometry(0.069, 0.22, 6, 14), pantsM, 0, -0.565, 0);           // 小腿
-    add(hip, new THREE.CylinderGeometry(0.079, 0.073, 0.16, 14), bootM, 0, -0.7, 0.004);     // 靴筒
+    add(hip, new THREE.CapsuleGeometry(0.064, 0.22, 6, 14), pantsM, 0, -0.565, 0);           // 小腿
+    add(hip, new THREE.CylinderGeometry(0.074, 0.068, 0.16, 14), bootM, 0, -0.7, 0.004);     // 靴筒
     add(hip, new THREE.TorusGeometry(0.078, 0.012, 6, 14), rubberM, 0, -0.628, 0.004, Math.PI / 2, 0, 0);   // 靴口皮圈
-    add(hip, RB(0.155, 0.11, 0.27, 0.03, 3), bootM, 0, -0.775, -0.045);                      // 靴面
+    add(hip, RB(0.142, 0.11, 0.27, 0.03, 3), bootM, 0, -0.775, -0.045);                      // 靴面
     add(hip, new THREE.SphereGeometry(0.076, 14, 10), bootM, 0, -0.782, -0.155).scale.set(1.0, 0.7, 1.12);  // 钢头
     add(hip, RB(0.15, 0.075, 0.075, 0.02), bootM, 0, -0.788, 0.075);                         // 后跟
-    add(hip, RB(0.17, 0.035, 0.31, 0.012), soleM, 0, -0.838, -0.04);                         // 鞋底
+    add(hip, RB(0.156, 0.035, 0.31, 0.012), soleM, 0, -0.838, -0.04);                         // 鞋底
     for (let i = 0; i < 3; i++) add(hip, new THREE.BoxGeometry(0.115, 0.012, 0.02), rubberM, 0, -0.708 - i * 0.028, -0.105 - i * 0.02, 0.3 + i * 0.2, 0, 0); // 鞋带
     if (isNpc) { /* 市民：无枪套 / 匕首 */ } else if (sx > 0) {   // 右腿快拔枪套（腿挂板 + 手枪握把 + 两条绑带）
       add(hip, RB(0.03, 0.17, 0.11, 0.012), rubberM, 0.086, -0.255, -0.005);
@@ -237,16 +564,16 @@ export function buildCharacter(team, style = null) {
   const legL = mkLeg(-1), legR = mkLeg(1);
 
   /* ─────────────── 躯干（枢轴 y=1.12）：胸腔 + 背心 / 胸挂 + MOLLE + 弹匣包 + 电台 + 背包 + 腰带 ─────────────── */
-  const torso = new THREE.Group(); torso.position.y = 1.12; g.add(torso);
+  const torso = new THREE.Group(); torso.position.y = 1.12; torso.scale.x = 0.86; g.add(torso);
   add(torso, new THREE.CylinderGeometry(0.19, 0.168, 0.28, 18), uniM, 0, 0.06, 0).scale.z = 0.74;              // 腰腹
   add(torso, new THREE.SphereGeometry(0.226, 22, 16), uniM, 0, 0.33, 0).scale.set(1.0, 0.8, 0.68);           // 胸腔
-  add(torso, new THREE.CylinderGeometry(0.11, 0.205, 0.1, 18), uniM, 0, 0.5, 0).scale.z = 0.62;               // 肩线 / 斜方肌
-  add(torso, new THREE.TorusGeometry(0.066, 0.024, 8, 20), uniM, 0, 0.548, 0.004, Math.PI / 2, 0, 0);         // 领口
+  add(torso, new THREE.CylinderGeometry(0.1, 0.2, 0.08, 18), uniM, 0, 0.452, 0).scale.z = 0.64;                // 肩线 / 斜方肌
+  add(torso, new THREE.TorusGeometry(0.056, 0.02, 8, 20), uniM, 0, 0.492, 0.004, Math.PI / 2, 0, 0);          // 领口
   if (isT) {
     // T：胸挂（前面板 + 弹匣袋 ×4 + 肩带）+ 背后帆布包 + 斜挎弹链
     add(torso, RB(0.32, 0.19, 0.07, 0.02, 3), vestM, 0, 0.235, -0.115);
     for (let i = 0; i < 4; i++) { const px = -0.115 + i * 0.077; add(torso, RB(0.066, 0.125, 0.055, 0.012), pouchM, px, 0.205, -0.16); add(torso, RB(0.07, 0.028, 0.06, 0.008), strapM, px, 0.262, -0.162); add(torso, RB(0.024, 0.07, 0.02, 0.006), gunM2, px, 0.275, -0.172, 0.15, 0, 0); }
-    for (const sx of [-1, 1]) add(torso, RB(0.07, 0.03, 0.30, 0.012), vestM, sx * 0.105, 0.5, 0, 0.05, 0, sx * 0.1);
+    for (const sx of [-1, 1]) add(torso, RB(0.07, 0.03, 0.30, 0.012), vestM, sx * 0.105, 0.468, 0, 0.05, 0, sx * 0.1);
     add(torso, RB(0.27, 0.3, 0.13, 0.035, 3), pouchM, 0, 0.3, 0.2);                                           // 帆布背包
     add(torso, RB(0.19, 0.13, 0.05, 0.02), vestM, 0, 0.25, 0.275);
     add(torso, new THREE.CylinderGeometry(0.012, 0.012, 0.3, 8), strapM, 0.11, 0.45, 0.245, 0.55, 0, 0);      // 卷起的毯子
@@ -259,10 +586,10 @@ export function buildCharacter(team, style = null) {
     add(torso, new THREE.BoxGeometry(0.022, 0.42, 0.012), strapM, 0, 0.25, -0.163);                      // 门襟
     for (let i = 0; i < 5; i++) add(torso, new THREE.SphereGeometry(0.011, 8, 6), accentM, 0, 0.44 - i * 0.085, -0.17);
     for (const sx of [-1, 1]) {
-      add(torso, RB(0.075, 0.05, 0.02, 0.008), uniM, sx * 0.075, 0.525, -0.105, 0.3, 0, sx * 0.45);        // 翻领
+      add(torso, RB(0.075, 0.05, 0.02, 0.008), uniM, sx * 0.075, 0.488, -0.1, 0.3, 0, sx * 0.45);        // 翻领
       add(torso, RB(0.06, 0.1, 0.03, 0.01), strapM, sx * 0.105, 0.13, -0.152);                              // 低腰口袋（衬衫下摆）
     }
-    add(torso, new THREE.CylinderGeometry(0.062, 0.07, 0.06, 14), uniM, 0, 0.56, 0.0);                      // 立起的衣领
+    add(torso, new THREE.CylinderGeometry(0.05, 0.062, 0.055, 14), uniM, 0, 0.498, 0.004);                 // 立起的衣领
     add(torso, RB(0.095, 0.065, 0.014, 0.006), accentM, 0.105, 0.36, -0.156);                              // 左胸工牌（彩色边框）
     add(torso, RB(0.07, 0.04, 0.018, 0.006), plainMat('npcbadge', 0xf2f4f6, 0.5, 0.1), 0.105, 0.36, -0.165); // 工牌白底
     add(torso, RB(0.1, 0.09, 0.03, 0.01), pantsM, -0.12, 0.2, -0.148);                                     // 胸袋
@@ -273,118 +600,46 @@ export function buildCharacter(team, style = null) {
     add(torso, RB(isCop ? 0.31 : 0.34, isCop ? 0.31 : 0.36, 0.075, 0.022, 3), vestM, 0, 0.3, -0.115);
     add(torso, RB(isCop ? 0.31 : 0.33, isCop ? 0.32 : 0.37, 0.07, 0.022, 3), vestM, 0, 0.3, 0.13);
     add(torso, RB(isCop ? 0.36 : 0.40, 0.15, 0.28, 0.03), beltP, 0, 0.115, 0);
-    for (const sx of [-1, 1]) add(torso, RB(0.075, 0.035, 0.31, 0.012), vestM, sx * 0.112, 0.5, 0, 0.06, 0, sx * 0.12);
+    for (const sx of [-1, 1]) add(torso, RB(0.075, 0.035, 0.31, 0.012), vestM, sx * 0.112, 0.468, 0, 0.06, 0, sx * 0.12);
     for (let i = 0; i < 4; i++) add(torso, new THREE.BoxGeometry(0.28, 0.014, 0.01), strapM, 0, 0.205 + i * 0.058, -0.155);   // MOLLE 横带
     for (const sx of [-1, 0, 1]) { add(torso, RB(0.088, 0.13, 0.06, 0.014), pouchM, sx * 0.095, 0.15, -0.17); add(torso, RB(0.092, 0.03, 0.066, 0.01), strapM, sx * 0.095, 0.208, -0.172); }
     add(torso, RB(0.17, 0.095, 0.035, 0.01), pouchM, 0.02, 0.395, -0.15);                                      // 胸前面板（贴队章）
     const patch = new THREE.Mesh(new THREE.PlaneGeometry(0.13, 0.058), patchM); patch.position.set(0.02, 0.397, -0.169); torso.add(patch);
-    add(torso, RB(0.058, 0.115, 0.04, 0.012), rubberM, -0.15, 0.39, -0.148);                                   // 电台
+    add(torso, RB(0.058, 0.115, 0.04, 0.012), rubberM, -0.15, 0.37, -0.148);                                   // 电台
     add(torso, new THREE.BoxGeometry(0.03, 0.05, 0.008), accentM, -0.15, 0.405, -0.17);
-    add(torso, new THREE.CylinderGeometry(0.007, 0.007, 0.24, 6), rubberM, -0.155, 0.57, -0.14);
-    add(torso, new THREE.CylinderGeometry(0.012, 0.008, 0.03, 8), rubberM, -0.155, 0.69, -0.14);
+    add(torso, new THREE.CylinderGeometry(0.007, 0.007, 0.24, 6), rubberM, -0.155, 0.53, -0.14);
+    add(torso, new THREE.CylinderGeometry(0.012, 0.008, 0.03, 8), rubberM, -0.155, 0.65, -0.14);
     add(torso, RB(0.075, 0.105, 0.065, 0.016), beltP, 0.15, -0.005, 0.105);                                        // 腰包
     add(torso, RB(0.07, 0.095, 0.06, 0.014), beltP, -0.15, -0.005, 0.095);
     add(torso, new THREE.CylinderGeometry(0.04, 0.04, 0.14, 12), beltP, -0.04, -0.03, 0.15);                  // 水壶
     // 警员：荧光背心 + 反光条；CT：背包
-    if (isCop) { for (const sx of [-1, 1]) { add(torso, RB(0.075, 0.022, 0.11, 0.008), plainMat('epau', 0x1b3457, 0.7, 0.05), sx * 0.125, 0.535, 0); add(torso, new THREE.CylinderGeometry(0.011, 0.011, 0.012, 8), goldM, sx * 0.15, 0.548, 0); } add(torso, RB(0.36, 0.05, 0.022, 0.008), plainMat('refl', 0xdfe8ef, 0.35, 0.1, { emissive: 0x6a7a85, emissiveIntensity: 0.35 }), 0, 0.4, -0.156); add(torso, RB(0.36, 0.05, 0.022, 0.008), plainMat('refl', 0xdfe8ef, 0.35, 0.1, { emissive: 0x6a7a85, emissiveIntensity: 0.35 }), 0, 0.2, -0.156); add(torso, RB(0.30, 0.05, 0.022, 0.008), plainMat('refl', 0xdfe8ef, 0.35, 0.1, { emissive: 0x6a7a85, emissiveIntensity: 0.35 }), 0, 0.3, 0.168); add(torso, RB(0.12, 0.09, 0.03, 0.01), rubberM, 0.12, 0.4, -0.15); }
-    else { for (const sx of [-1, 1]) add(torso, new THREE.SphereGeometry(0.1, 14, 10), pouchM, sx * 0.245, 0.478, -0.01).scale.set(0.98, 0.5, 0.98); add(torso, RB(0.29, 0.31, 0.13, 0.035, 3), pouchM, 0, 0.31, 0.215); add(torso, RB(0.2, 0.14, 0.05, 0.02), vestM, 0, 0.25, 0.29); add(torso, RB(0.22, 0.018, 0.02, 0.006), accentM, 0, 0.345, 0.285); add(torso, new THREE.CylinderGeometry(0.008, 0.008, 0.2, 6), rubberM, 0.11, 0.56, 0.235); }
+    if (isCop) { for (const sx of [-1, 1]) { add(torso, RB(0.075, 0.022, 0.11, 0.008), plainMat('epau', 0x1b3457, 0.7, 0.05), sx * 0.125, 0.5, 0); add(torso, new THREE.CylinderGeometry(0.011, 0.011, 0.012, 8), goldM, sx * 0.15, 0.513, 0); } add(torso, RB(0.36, 0.05, 0.022, 0.008), plainMat('refl', 0xdfe8ef, 0.35, 0.1, { emissive: 0x6a7a85, emissiveIntensity: 0.35 }), 0, 0.4, -0.156); add(torso, RB(0.36, 0.05, 0.022, 0.008), plainMat('refl', 0xdfe8ef, 0.35, 0.1, { emissive: 0x6a7a85, emissiveIntensity: 0.35 }), 0, 0.2, -0.156); add(torso, RB(0.30, 0.05, 0.022, 0.008), plainMat('refl', 0xdfe8ef, 0.35, 0.1, { emissive: 0x6a7a85, emissiveIntensity: 0.35 }), 0, 0.3, 0.168); add(torso, RB(0.12, 0.09, 0.03, 0.01), rubberM, 0.12, 0.4, -0.15); }
+    else { for (const sx of [-1, 1]) add(torso, new THREE.SphereGeometry(0.095, 14, 10), pouchM, sx * 0.245, 0.452, -0.01).scale.set(0.98, 0.45, 0.98); add(torso, RB(0.29, 0.31, 0.13, 0.035, 3), pouchM, 0, 0.31, 0.215); add(torso, RB(0.2, 0.14, 0.05, 0.02), vestM, 0, 0.25, 0.29); add(torso, RB(0.22, 0.018, 0.02, 0.006), accentM, 0, 0.345, 0.285); add(torso, new THREE.CylinderGeometry(0.008, 0.008, 0.18, 6), rubberM, 0.11, 0.52, 0.235); }
   }
   add(torso, RB(0.335, 0.2, 0.255, 0.06, 3), pantsM, 0, -0.185, 0);                                                  // 骨盆 / 胯
   add(torso, RB(0.4, 0.065, 0.285, 0.025), strapM, 0, 0.0, 0);                                                  // 腰带
   add(torso, RB(0.08, 0.05, 0.022, 0.008), steelM, 0, 0.0, -0.148);                                             // 皮带扣
 
-  /* ─────────────── 头（枢轴 y=1.68）：脖子 + 雕刻五官 + 头盔 / 大檐帽 / 头巾面罩 ─────────────── */
+  /* ─────────────── 头（枢轴 y=1.68）：v3.4 写实头雕 + 多套头饰（不戴头盔的 T / 棒球帽 / 冷帽 / 格纹头巾 / 头盔）─────────────── */
   const headG = new THREE.Group(); headG.position.y = 1.68; g.add(headG);
-  add(headG, new THREE.CylinderGeometry(0.052, 0.064, 0.13, 14), skinM, 0, -0.135, 0.006);
-  add(headG, new THREE.SphereGeometry(0.142, 24, 18), skinM, 0, 0.02, 0).scale.set(0.93, 1.08, 1.0);
-  add(headG, new THREE.SphereGeometry(0.086, 16, 12), skinM, 0, -0.048, -0.042).scale.set(0.94, 0.88, 1.0);     // 下颌 / 下巴
-  for (const sx of [-1, 1]) {
-    add(headG, new THREE.SphereGeometry(0.044, 10, 8), skinM, sx * 0.074, -0.008, -0.094).scale.set(0.8, 0.72, 0.8);   // 颧骨
-    add(headG, new THREE.SphereGeometry(0.034, 10, 8), skinM, sx * 0.131, 0.006, 0.012).scale.set(0.4, 1.0, 0.72);    // 耳朵
-  }
-  add(headG, new THREE.ConeGeometry(0.026, 0.062, 8), skinM, 0, 0.002, -0.138, -Math.PI / 2 + 0.3, 0, 0);       // 鼻
-  add(headG, new THREE.SphereGeometry(0.021, 8, 6), skinM, 0, -0.012, -0.143).scale.set(1.0, 0.62, 0.62);        // 鼻头
-  for (const sx of [-1, 1]) {
-    add(headG, new THREE.SphereGeometry(0.0215, 12, 10), eyeM, sx * 0.052, 0.025, -0.117).scale.set(1.0, 0.7, 0.6);
-    add(headG, new THREE.SphereGeometry(0.0105, 10, 8), irisM, sx * 0.052, 0.024, -0.1315).scale.set(1, 1, 0.5);
-    add(headG, new THREE.SphereGeometry(0.0052, 8, 6), pupilM, sx * 0.052, 0.024, -0.1362).scale.set(1, 1, 0.5);
-    add(headG, RB(0.05, 0.011, 0.016, 0.004), browM, sx * 0.052, 0.052, -0.129, 0, 0, -sx * 0.16);
-  }
-  add(headG, RB(0.05, 0.011, 0.012, 0.004), lipM, 0, -0.06, -0.125);
-  if (isCop) {
-    // 警员：藏青大檐帽（帽筒 / 帽顶 / 金帽带 / 黑漆帽檐 / 帽徽）+ 墨镜
-    add(headG, new THREE.CylinderGeometry(0.167, 0.172, 0.085, 22), helmM, 0, 0.1, 0.006);
-    add(headG, new THREE.CylinderGeometry(0.186, 0.17, 0.03, 22), helmM, 0, 0.157, 0.008);
-    add(headG, new THREE.CylinderGeometry(0.174, 0.174, 0.022, 22), goldM, 0, 0.072, 0.006);
-    add(headG, new THREE.CylinderGeometry(0.192, 0.192, 0.016, 18, 1, false, Math.PI - 0.95, 1.9), plainMat('brim', 0x0d1118, 0.15, 0.5), 0, 0.05, -0.045, 0.16, 0, 0);
-    add(headG, RB(0.058, 0.045, 0.018, 0.006), goldM, 0, 0.118, -0.168);
-    add(headG, new THREE.CylinderGeometry(0.014, 0.014, 0.016, 8), goldM, 0, 0.118, -0.178, Math.PI / 2, 0, 0);
-    add(headG, RB(0.225, 0.052, 0.05, 0.016), rubberM, 0, 0.02, -0.124);
-    add(headG, RB(0.2, 0.036, 0.02, 0.012), lensM, 0, 0.02, -0.15);
-    add(headG, new THREE.CylinderGeometry(0.03, 0.03, 0.02, 10), goldM, 0.145, 0.045, 0.0, 0, 0, Math.PI / 2);   // 肩章扣
-  } else if (isNpc) {
-    // v1.7 市民：头发（球冠 + 后脑）+ 可选眼镜 + 可选棒球帽（按配色序号）
-    add(headG, new THREE.SphereGeometry(0.149, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.52), hairM, 0, 0.028, 0.012).scale.set(0.96, 1.06, 1.01);
-    add(headG, new THREE.SphereGeometry(0.13, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.6), hairM, 0, 0.0, 0.06).scale.set(0.98, 1.02, 0.86);
-    add(headG, RB(0.19, 0.05, 0.06, 0.018), hairM, 0, 0.085, -0.105, 0.35, 0, 0);                       // 刘海
-    const idx = (parseInt((style || '').slice(8), 10) || 0) % 8;
-    if (idx === 0 || idx === 1 || idx === 5 || idx === 7) {   // 眼镜
-      for (const sx of [-1, 1]) {
-        add(headG, new THREE.TorusGeometry(0.03, 0.006, 6, 16), gunM, sx * 0.052, 0.025, -0.137, 0, 0, 0);
-        add(headG, new THREE.BoxGeometry(0.012, 0.012, 0.1), gunM, sx * 0.115, 0.03, -0.09, 0, sx * 0.35, 0);
-      }
-      add(headG, new THREE.BoxGeometry(0.032, 0.01, 0.01), gunM, 0, 0.03, -0.142);
-      add(headG, new THREE.CircleGeometry(0.028, 14), new THREE.MeshStandardMaterial({ color: 0x9fd0ff, transparent: true, opacity: 0.25, roughness: 0.1, metalness: 0.4, side: THREE.DoubleSide }), -0.052, 0.025, -0.136);
-      add(headG, new THREE.CircleGeometry(0.028, 14), new THREE.MeshStandardMaterial({ color: 0x9fd0ff, transparent: true, opacity: 0.25, roughness: 0.1, metalness: 0.4, side: THREE.DoubleSide }), 0.052, 0.025, -0.136);
-    }
-    if (idx === 3 || idx === 4) {   // 棒球帽
-      const capM = plainMat('cap:' + (idx === 4 ? 'y' : 'g'), idx === 4 ? 0xd9a531 : 0x2f6a5a, 0.82, 0.02);
-      add(headG, new THREE.SphereGeometry(0.156, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.5), capM, 0, 0.045, 0.008).scale.set(0.98, 1.0, 1.03);
-      add(headG, RB(0.2, 0.022, 0.16, 0.02), capM, 0, 0.07, -0.135, 0.12, 0, 0);                        // 帽檐
-      add(headG, new THREE.SphereGeometry(0.02, 8, 6), capM, 0, 0.2, 0.01);
-    }
-  } else if (isCT) {
-    // CT：战术头盔（盔体 / 包边 / 导轨 / NVG 底座 / 护目镜 / 耳机麦克风 / 下巴带）
-    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.159, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.545), helmM);
-    helmet.position.y = 0.032; helmet.castShadow = true; headG.add(helmet);
-    add(headG, new THREE.TorusGeometry(0.155, 0.014, 8, 26), rubberM, 0, 0.058, 0.004, Math.PI / 2, 0, 0);
-    for (const sx of [-1, 1]) add(headG, RB(0.02, 0.032, 0.13, 0.008), rubberM, sx * 0.159, 0.058, -0.005);
-    add(headG, RB(0.058, 0.062, 0.032, 0.01), rubberM, 0, 0.148, -0.108, -0.4, 0, 0);
-    add(headG, RB(0.1, 0.014, 0.12, 0.006), pouchM, 0, 0.183, 0.012);
-    add(headG, RB(0.228, 0.07, 0.055, 0.022), rubberM, 0, 0.03, -0.12);
-    add(headG, RB(0.2, 0.048, 0.02, 0.014), lensM, 0, 0.03, -0.151);
-    add(headG, RB(0.24, 0.018, 0.06, 0.008), accentM, 0, 0.074, -0.114);
-    for (const sx of [-1, 1]) { add(headG, new THREE.CylinderGeometry(0.047, 0.047, 0.044, 16), rubberM, sx * 0.152, 0.004, 0.012, 0, 0, Math.PI / 2); add(headG, new THREE.CylinderGeometry(0.026, 0.026, 0.05, 16), accentM, sx * 0.159, 0.004, 0.012, 0, 0, Math.PI / 2); }
-    add(headG, new THREE.TorusGeometry(0.158, 0.012, 6, 22, Math.PI), rubberM, 0, 0.035, 0.012);
-    add(headG, new THREE.CylinderGeometry(0.006, 0.006, 0.135, 6), rubberM, -0.115, -0.045, -0.075, 0.95, 0, 0.55);
-    add(headG, new THREE.SphereGeometry(0.016, 8, 6), rubberM, -0.08, -0.075, -0.132);
-    add(headG, new THREE.TorusGeometry(0.113, 0.009, 6, 20), strapM, 0, -0.068, -0.012, Math.PI / 2, 0, 0).scale.set(1.0, 1.12, 1);
-  } else {
-    // T：头发 + 红色头巾（球冠 + 头箍 + 后垂巾）+ 面罩（只露眼）
-    add(headG, new THREE.SphereGeometry(0.148, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.5), hairM, 0, 0.03, 0.012).scale.set(0.96, 1.05, 1.0);
-    add(headG, new THREE.SphereGeometry(0.166, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.46), helmM, 0, 0.05, 0.012).scale.set(0.98, 0.98, 1.02);
-    add(headG, new THREE.TorusGeometry(0.148, 0.024, 8, 24), helmM, 0, 0.062, 0.006, Math.PI / 2 + 0.1, 0, 0);
-    add(headG, RB(0.17, 0.24, 0.06, 0.025, 3), helmM, 0.02, -0.06, 0.135, 0.14, 0, 0.06);
-    const mask = new THREE.Mesh(new THREE.SphereGeometry(0.141, 22, 14, 0, Math.PI * 2, Math.PI * 0.455, Math.PI * 0.545), maskM);
-    mask.position.set(0, 0.045, -0.003); mask.scale.set(0.955, 0.96, 1.02); mask.castShadow = true; headG.add(mask);
-    add(headG, new THREE.TorusGeometry(0.137, 0.01, 6, 20), strapM, 0, 0.046, 0.0, Math.PI / 2, 0, 0).scale.set(1, 1.02, 1);
-    add(headG, RB(0.06, 0.05, 0.04, 0.012), pouchM, -0.14, 0.0, 0.005);             // 耳边对讲耳机
-  }
+  _buildHeadG(headG, { isT, isCT, isCop, isNpc, V, M, add, RB });
 
   /* ─────────────── 手臂（肩部枢轴 y=1.40）：三角肌 + 上臂 + 肘垫 + 前臂 + 手套(掌/四指/拇指) + 步枪 ─────────────── */
   const arms = new THREE.Group(); arms.position.set(0, 1.40, 0); g.add(arms);
   const mkArm = (sx) => {
-    const a = new THREE.Group(); a.position.set(sx * 0.295, 0, 0);
-    add(a, new THREE.SphereGeometry(0.086, 16, 12), uniM, 0, -0.006, -0.02).scale.set(1.0, 0.88, 1.0);
-    add(a, new THREE.CapsuleGeometry(0.056, 0.2, 6, 12), uniM, 0, -0.08, -0.13, -0.78, 0, 0);
-    add(a, new THREE.SphereGeometry(0.058, 12, 9), pouchM, -sx * 0.02, -0.19, -0.245).scale.set(0.88, 1.08, 0.9);
-    add(a, new THREE.CapsuleGeometry(0.05, 0.19, 6, 12), uniM, -sx * 0.13, -0.19, -0.39, -1.25, sx * 0.45, 0);
-    add(a, new THREE.TorusGeometry(0.05, 0.013, 6, 14), gloveM, -sx * 0.158, -0.215, -0.452, -1.25 - Math.PI / 2, sx * 0.45, 0).scale.set(1.0, 1.0, 1.9);
-    if (sx < 0 && !isNpc) add(a, new THREE.CylinderGeometry(0.054, 0.054, 0.022, 14), rubberM, -sx * 0.168, -0.222, -0.478, -1.25, sx * 0.45, 0);   // 左腕战术手表
+    const a = new THREE.Group(); a.position.set(sx * 0.240, 0, 0);
+    add(a, new THREE.SphereGeometry(0.074, 16, 12), uniM, 0, -0.004, -0.02).scale.set(1.06, 0.86, 1.0);
+    add(a, new THREE.CapsuleGeometry(0.05, 0.2, 6, 12), uniM, 0, -0.08, -0.13, -0.78, 0, 0);
+    add(a, new THREE.SphereGeometry(0.052, 12, 9), V.shortSleeve ? skinM : pouchM, -sx * 0.02, -0.19, -0.245).scale.set(0.88, 1.08, 0.9);
+    const foreM = V.shortSleeve ? skinM : uniM;                       // v3.4：卷袖 / 短袖 → 前臂露出皮肤
+    const fingerM = V.shortSleeve ? skinM : gloveM;                  // 无指手套（露指）
+    add(a, new THREE.CapsuleGeometry(0.046, 0.19, 6, 12), foreM, -sx * 0.13, -0.19, -0.39, -1.25, sx * 0.45, 0);
+    add(a, new THREE.TorusGeometry(0.046, 0.012, 6, 14), gloveM, -sx * 0.158, -0.215, -0.452, -1.25 - Math.PI / 2, sx * 0.45, 0).scale.set(1.0, 1.0, 1.9);
+    if (sx < 0 && !isNpc) add(a, new THREE.CylinderGeometry(0.049, 0.049, 0.022, 14), rubberM, -sx * 0.168, -0.222, -0.478, -1.25, sx * 0.45, 0);   // 左腕战术手表
     const hand = new THREE.Group(); hand.position.set(-sx * 0.19, -0.226, -0.528); hand.rotation.set(-0.9, sx * 0.3, sx * 0.2); a.add(hand);
     add(hand, RB(0.07, 0.085, 0.085, 0.022, 3), gloveM, 0, 0, 0);
-    for (let i = 0; i < 4; i++) add(hand, new THREE.CapsuleGeometry(0.0115, 0.052, 4, 8), gloveM, (i - 1.5) * 0.0175, -0.047, -0.028, 1.2, 0, 0);
-    add(hand, new THREE.CapsuleGeometry(0.013, 0.046, 4, 8), gloveM, -sx * 0.043, -0.012, -0.02, 0.65, 0, -sx * 0.95);
+    for (let i = 0; i < 4; i++) add(hand, new THREE.CapsuleGeometry(0.0115, 0.052, 4, 8), fingerM, (i - 1.5) * 0.0175, -0.047, -0.028, 1.2, 0, 0);
+    add(hand, new THREE.CapsuleGeometry(0.013, 0.046, 4, 8), fingerM, -sx * 0.043, -0.012, -0.02, 0.65, 0, -sx * 0.95);
     add(hand, RB(0.048, 0.032, 0.06, 0.012), rubberM, 0, 0.036, 0.006);
     arms.add(a); return a;
   };
@@ -420,7 +675,7 @@ export function buildCharacter(team, style = null) {
 
   if (isNpc) gun.visible = false;
   g.traverse(o => { if (o.isMesh) o.receiveShadow = false; });
-  return { group: g, legL, legR, torso, headG, arms, armL, armR, gun, muzzle, gunBarrel, isNpc };
+  return { group: g, legL, legR, torso, headG, arms, armL, armR, gun, muzzle, gunBarrel, isNpc, variant: V.key, variantLabel: V.label || '', bodyScale: V.build || 1 };
 }
 
 export class RemoteManager {
@@ -440,16 +695,21 @@ export class RemoteManager {
     let r = this.players.get(id);
     if (r) { const wasCop = r.cop; Object.assign(r.info, info); if (info.cop !== undefined) r.cop = !!info.cop; void wasCop; if (info.name || info.role) { r.tag.material.map.dispose(); r.group.remove(r.tag); r.tag = makeTag(r.cop ? info.name : tagName(r.info), r.cop ? '#7ab8ff' : (r.info.team === 'T' ? '#ffb060' : '#6fd3ff')); r.group.add(r.tag); r.tag.material.map.needsUpdate = true; } return r; }
     const team = info.team || 'T';
-    const model = buildCharacter(team, info.cop ? 'police' : (info.npcStyle || null));
+    const variant = info.cop ? pickVariant('CT', { name: info.name || '警员', cop: true })
+      : (info.npc ? null : (info.variant || pickVariant(team, { name: info.name || id, id })));
+    const model = buildCharacter(team, info.cop ? 'police' : (info.npcStyle || null), variant);
     const tag = makeTag(info.cop ? (info.name || '警员') : tagName(info), info.cop ? '#7ab8ff' : (team === 'T' ? '#ffb060' : '#6fd3ff'));
     model.group.add(tag);
     this.scene.add(model.group);
     const body = this.physics ? this.physics.createRemoteBody() : null;
     r = {
       id, body, info: { id, name: info.name || '玩家', team, kills: 0, deaths: 0, score: 0, money: 0 },
-      ...model, tag, buf: [], x: 0, y: 0, z: 0, yaw: 0, pitch: 0, hp: 100, armor: 0, helmet: 0, alive: true,
+      ...model, tag, variant, buf: [], x: 0, y: 0, z: 0, yaw: 0, pitch: 0, hp: 100, armor: 0, helmet: 0, alive: true,
       flags: 0, weapon: 0, walkPhase: 0, lastShotFx: 0, fixed: false, respawnAt: 0, dummyHome: null, hitFlash: 0,
       npc: !!info.npc, npcStyle: info.npcStyle || null, npcSeat: null, inVehicle: false,
+      cloakUntil: 0,   // v3.1：光学迷彩（fx 消息同步；未过期前模型与雷达均不可见）
+      p2pAt: 0, p2pSrc: '',   // v3.2：最近一次收到该玩家的 P2P 直连状态时间（新鲜时优先用 P2P，服务器快照兜底）
+      knock: { x: 0, z: 0, t: 0 },   // v3.5：徽章震地技能的击退冲量（本地短时位移，仅表现）
     };
     this.players.set(id, r);
     return r;
@@ -465,6 +725,51 @@ export class RemoteManager {
   }
 
   clear() { for (const id of [...this.players.keys()]) this.remove(id); }
+
+  // v3.1：功能道具状态（光学迷彩）—— 服务器 fx 广播 → 本地记录到期时间
+  // v3.5：扩展为徽章主动技能视觉（震地冲击波 / 疾影冲刺 / 圣盾罩 / 贯日光束 / 血怒光环）
+  onFx(m) {
+    if (!m || !m.kind) return;
+    const r = this.players.get(m.id);
+    if (m.kind === 'cloak') { if (!r) return; r.cloakUntil = (m.dur > 0) ? (performance.now() + m.dur * 1000) : 0; return; }
+    const fx = this.effects, sfx = this.sfx, num = (v) => Number.isFinite(+v) ? +v : 0;
+    switch (m.kind) {
+      case 'charm_quake': {
+        const p = [num(m.x), num(m.y), num(m.z)], rad = Math.max(1.5, Math.min(12, num(m.r) || 4));
+        if (fx && fx.shockwave) fx.shockwave([p[0], p[1] + 0.1, p[2]], rad, 0xffb347);
+        if (sfx) sfx.play('charm_quake', { vol: Math.max(0.25, 0.9 - this._distToLocal(p) / 60) });
+        if (this.onFxDist) this.onFxDist(p, rad);
+        break;
+      }
+      case 'charm_blitz': {
+        const p = [num(m.x), num(m.y), num(m.z)];
+        if (fx && fx.dashBurst) fx.dashBurst(p, 0x5fd7ff);
+        if (fx && fx.dashGhost) { const yaw = Math.atan2(-num(m.dx), -num(m.dz)); fx.dashGhost(p, yaw, 0x5fd7ff); }
+        if (sfx) sfx.play('charm_blitz', { vol: 0.6 });
+        break;
+      }
+      case 'charm_ward': {
+        const p = [num(m.x), num(m.y), num(m.z)], dur = Math.max(1, Math.min(12, num(m.dur) || 5));
+        if (fx && fx.wardBurst) fx.wardBurst(p, 0xffd86b, dur);
+        if (sfx) sfx.play('charm_ward', { vol: 0.6 });
+        break;
+      }
+      case 'charm_rail': {
+        const a = [num(m.fx), num(m.fy), num(m.fz)], b = [num(m.tx), num(m.ty), num(m.tz)];
+        if (fx && fx.beam) fx.beam(a, b, 0xff7a59, 0.32);
+        if (sfx) sfx.play('charm_rail', { vol: 0.75 });
+        break;
+      }
+      case 'charm_fury': {
+        const p = [num(m.x), num(m.y), num(m.z)], dur = Math.max(1, Math.min(14, num(m.dur) || 6));
+        if (fx && fx.furyAura) fx.furyAura(p, 0xff4d4d, dur);
+        if (sfx) sfx.play('charm_fury', { vol: 0.6 });
+        break;
+      }
+    }
+  }
+  _distToLocal(p) { const c = this.localPos; return c ? Math.hypot(p[0] - c.x, p[2] - c.z) : 0; }
+  isCloaked(r, now = performance.now()) { return !!(r && r.cloakUntil && now < r.cloakUntil); }
 
   addDummy(id, x, z, yaw = 0) {
     const r = this.upsert(id, { name: '训练假人 ' + id, team: id % 2 ? 'T' : 'CT' });
@@ -484,15 +789,37 @@ export class RemoteManager {
     return r;
   }
 
-  // 服务端快照数组
+  // 服务端快照数组（v3.2：如果这个玩家最近 1.2 秒内有 P2P 直连状态，就跳过服务器快照 —— 避免两路数据打架）
   applySnapshot(arr, recvTime) {
     for (const p of arr) {
       const [id, x, y, z, yaw, pitch, hp, armor, helmet, alive, flags, weapon, teamFlag] = p;
       const r = this.players.get(id);
       if (!r || r.fixed) continue;
+      if (r.p2pAt && recvTime - r.p2pAt < 1200) continue;
       r.buf.push({ t: recvTime, x, y, z, yaw, pitch, hp, armor, helmet, alive: !!alive, flags, weapon, teamFlag });
       if (r.buf.length > 16) r.buf.shift();
     }
+  }
+
+  // v3.2：P2P 直连状态（对等端通过 WebRTC DataChannel 直接发来的 20Hz 状态）—— 与服务器快照同一套插值缓冲
+  applyP2PState(id, m, recvTime) {
+    if (!m) return;
+    const r = this.players.get(id || m.id);
+    if (!r || r.fixed) return;
+    const alive = m.alive !== undefined ? (m.alive ? 1 : 0) : (r.alive ? 1 : 0);
+    r.buf.push({
+      t: recvTime, x: +m.x, y: +m.y, z: +m.z, yaw: +m.yaw, pitch: +m.pitch,
+      hp: m.hp, armor: m.armor, helmet: m.helmet, alive: !!alive, flags: m.f, weapon: m.w,
+      teamFlag: m.team === 'T' ? 1 : 0,
+    });
+    if (r.buf.length > 24) r.buf.shift();
+    r.p2pAt = recvTime; r.p2pSrc = m.id || id || '';
+  }
+
+  // v3.2：某玩家是否正走 P2P 直连（供网络面板显示）
+  isP2P(id, now = performance.now()) {
+    const r = this.players.get(id);
+    return !!(r && r.p2pAt && now - r.p2pAt < 1200);
   }
 
   // 立即设置（本地玩家 / 初始）
@@ -502,6 +829,7 @@ export class RemoteManager {
   }
 
   update(dt, now, localPos, localYaw, time) {
+    this.localPos = localPos || this.localPos;
     const renderT = now - 110;
     for (const r of this.players.values()) {
       if (!r.fixed) {
@@ -532,16 +860,21 @@ export class RemoteManager {
         if (r.hitFlash > 0) r.hitFlash -= dt;
       }
 
+      // v3.5：震地击退冲量（短时位移，叠加在插值位置之上）
+      if (r.knock && r.knock.t > 0 && r.alive && !r.inVehicle) {
+        r.knock.t -= dt; r.x += r.knock.x * dt; r.z += r.knock.z * dt;
+        const damp = Math.max(0, 1 - dt * 7); r.knock.x *= damp; r.knock.z *= damp;
+      }
       // 位置与姿态（v1.8：在车里 → 隐藏步行模型与碰撞体，由同步的载具代表位置）
       r.inVehicle = !r.fixed && !!(r.flags & 16);
       r.group.position.set(r.x, r.y, r.z);
       r.group.rotation.y = r.yaw;
-      r.group.visible = r.alive && !r.inVehicle;
+      r.group.visible = r.alive && !r.inVehicle && !this.isCloaked(r, now);   // v3.1：光学迷彩 → 敌方看不到模型
       if (this.physics && r.body) this.physics.syncRemoteBody(r.body, r.x, r.y, r.z, r.alive && !r.inVehicle);
       if (!r.alive || r.inVehicle) continue;
       const crouch = (r.flags & 1) ? 1 : 0;
       const s = crouch ? 0.72 : 1;
-      r.group.scale.set(1, 1, 1);
+      r.group.scale.set(r.bodyScale || 1, r.bodyScale || 1, r.bodyScale || 1);
       r.legL.scale.y = s; r.legR.scale.y = s;
       r.torso.position.y = 1.12 * s; r.torso.scale.y = s;
       r.headG.position.y = 1.68 * s;
@@ -638,7 +971,7 @@ export class RemoteManager {
     } else {
       imp = { x: (Math.random() - 0.5) * 18, y: 14, z: (Math.random() - 0.5) * 18 };
     }
-    this.physics.spawnRagdoll({ x: r.x, y: r.y, z: r.z, yaw: r.yaw, team: r.info.team, impulse: imp, part: part || 'body' });
+    this.physics.spawnRagdoll({ x: r.x, y: r.y, z: r.z, yaw: r.yaw, team: r.info.team, impulse: imp, part: part || 'body', variant: r.variant || r.npcStyle || null, npc: !!r.npc, cop: !!r.cop });
   }
 
   // 雷达 / 击杀提示用

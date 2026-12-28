@@ -34,10 +34,36 @@
   <div class="menu-wrap">
     <header class="menu-head">
       <div class="logo">CS<span>3D</span><em>// LAN</em></div>
-      <div class="tagline">局域网 3D 战术射击 · 高画质版 · 霓虹城大都会（164m × 164m）· 可驾驶载具 · 搜刮 / 背包 / 商店 · 警力通缉系统</div>
+      <div class="tagline">局域网 3D 战术射击 · 高画质版 · 960m 霓虹城大都会 · 室内装修 + 地铁运行 · 114 栋可进入建筑 · 32 栋可办事功能建筑 · 故事模式《黑箱档案》 · 联机寻墓 / 阵地战 / 观战 · <b style="color:#3ee6ff">v3.7 武器扩展：42 把枪 + 8 种手雷 + C4 炸弹 · 枪模全面精修</b> · v3.3 联机平台：每台电脑装同一个客户端 · 局域网自动发现房间 · P2P 直连 · 👁 观战系统 · 四层地下世界</div>
     </header>
 
     <div class="menu-grid">
+      <!-- v3.3：局域网联机平台 —— 每台电脑装同一个客户端，自动发现局域网里的房间并一键加入 -->
+      <section class="panel wide lan-panel" id="lan-panel">
+        <h3><i>00</i> 局域网联机平台 <span class="lan-sub">每台电脑装同一个 CS3D 客户端 · 自动发现局域网房间 · 一键加入 / 直连对方主机</span></h3>
+        <div class="lan-self" id="lan-self">正在检测本机节点…</div>
+        <div class="lan-cols">
+          <div class="lan-col">
+            <div class="lan-col-h">🖥 本机开房（这台电脑当主机，同一 Wi-Fi 下其他人会自动发现）</div>
+            <div id="lan-local-rooms" class="lan-rooms"></div>
+            <div class="lan-new">
+              <input id="lan-new-room" maxlength="16" placeholder="新房间名（如 sq1）" value="lan1" />
+              <button type="button" id="btn-lan-host" class="btn small primary">＋ 在本机开房并进入</button>
+            </div>
+            <div class="lan-code">本机联机地址 / 房间码：<code id="lan-code">…</code> <button type="button" id="btn-lan-copy" class="btn tiny">复制</button></div>
+          </div>
+          <div class="lan-col">
+            <div class="lan-col-h">📡 局域网里发现的其他电脑 <button type="button" id="btn-lan-refresh" class="btn tiny">🔄 刷新</button><span id="lan-scan-tip" class="lan-scan-tip"></span></div>
+            <div id="lan-nodes" class="lan-nodes"><div class="lan-empty">正在扫描局域网内的 CS3D 电脑…</div></div>
+            <div class="lan-manual">
+              <input id="lan-manual-addr" placeholder="手动连接：对方 IP:端口（如 192.168.1.23:8090）" />
+              <button type="button" id="btn-lan-manual" class="btn small">前往该主机</button>
+            </div>
+          </div>
+        </div>
+        <div class="lan-note">同一 Wi-Fi / 网线下的每台电脑都解压运行 CS3D（Windows 双击 <b>start.bat</b> · macOS 双击 <b>start.command</b> · Linux 运行 <b>start.sh</b>）→ 每台都会启动本机节点并在局域网 <b>UDP 45654</b> 广播自己的房间 → 这里自动列出其他电脑的<b>房间 / 人数 / 延迟 ping</b>，点「加入」直接切到那台电脑开玩（对方电脑就是主机；房间内你们之间还会用 WebRTC P2P 直连同步状态）。不需要公网服务器，也支持「手动 IP:端口」直连。</div>
+      </section>
+
       <section class="panel">
         <h3><i>01</i> 玩家</h3>
         <label class="field"><span>昵称</span><input id="name-input" maxlength="12" placeholder="输入你的代号" value="玩家" /></label>
@@ -59,9 +85,28 @@
           </div>
           <div id="role-desc" class="role-desc"></div>
         </div>
+        <div class="field"><span>联机玩法模式</span>
+          <div class="team-btns mode-btns" id="mode-btns">
+            <button type="button" data-mode="classic" class="on">⚔ 经典团战</button>
+            <button type="button" data-mode="tomb">⚰ 寻墓模式</button>
+            <button type="button" data-mode="trench">🛡 阵地战</button>
+          </div>
+          <div id="mode-desc" class="role-desc"></div>
+        </div>
         <button id="btn-join" class="btn primary big">⚔ 加入局域网对战</button>
-        <div class="field-note" style="font-size:12px;opacity:.72;margin:2px 0 8px">同一个 IP 每一局只能进入一次游戏（同一台电脑开第二个标签页 / 浏览器会被拒绝；这一局完整结束、新一局开始后重置）</div>
+        <div class="field spec-field">
+          <label class="p2p-label"><input type="checkbox" id="spec-check" /> <span><b>👁 观战模式</b>（只看不打：自由飞行 / 跟随视角看别人打，不占队、不消耗命数、不进战绩表；也可以点下面的「观战入口」直接进）</span></label>
+        </div>
+        <button id="btn-spectate" class="btn ghost big">👁 以观战身份进入（只看不打）</button>
+        <div class="field p2p-field">
+          <label class="p2p-label"><input type="checkbox" id="p2p-check" checked /> <span><b>P2P 直连</b>（WebRTC DataChannel · 用房间当信令聊天室，局域网内玩家两两直连；连不上自动回退服务器中继）</span></label>
+        </div>
+        <div class="field-note" style="font-size:12px;opacity:.72;margin:2px 0 8px">同一个 IP 不再限制「一局只能进一次」：服务器按 IP 记住席位（剩余命数 / 金钱 / 击杀 / 队伍 / 职业）—— 刷新、断线重连、重新进入都按原来的命数继续；同一台电脑再开新页面会顶掉旧页面（旧页面回主菜单，新页面接手剩余命数）· 离线席位保留 180 秒</div>
         <button id="btn-solo" class="btn ghost big">🎯 单机训练场（离线试枪）</button>
+        <div class="story-enter">
+          <select id="story-select" title="选择章节"></select>
+          <button id="btn-story" class="btn story big">📖 故事模式 · 开启剧情战役</button>
+        </div>
         <div id="menu-error"></div>
       </section>
 
@@ -97,7 +142,7 @@
         <div class="tips" style="margin-top:10px">按 <kbd>F</kbd> 搜索发光的箱子 / 柜子（军需箱 / 医疗柜 / 工具箱 / 保险箱 / 金库大保险柜 / 办公桌抽屉 / 文件柜）——<b>搜索需要时间</b>，搜索时双手会伸进去翻找，移动或再按 F 会打断；搜完后箱盖 / 柜门 / 抽屉会真实打开，拿物品也有伸手抓取动作（越稀有越慢）；贵重品到商店「回收出售」换现金；办公室职员 / 前台 / 街头行人等 23 个 NPC 可在全城遇见；公寓楼外挂楼梯可上屋顶。</div>
       </section>
     </div>
-    <footer class="menu-foot">CS3D v2.5 · Three.js WebGL2 + Rapier3D 物理 · 24 种武器全套弹药 · 720m 大地图（内城 164m + 外城四大区：航天基地 / 联合军事基地 / 港务工业区 / 山脊新城 / 30 栋可进入建筑 / 22 辆可驾驶载具 / 250 个搜刮容器 / 68 个 NPC 点位 / 61 节点路网）· 人物模型 2.0 · 背包 / 搜刮（搜索需时间 + 开盖 / 开门 / 抽屉 / 拿取可见动作）/ 商店 · 警力通缉（巡警 / 警车 / 追捕 / 增援 · 单机 + 联机）· 31 个 CC0 外部家具模型（Kenney Furniture Kit）· 载具位置联机同步（claim / 15Hz pose / release · 远端运动学回放 · 迟加入对齐）· 5 大职业（突击兵 / 狙击手 / 医疗兵 / 爆破兵 / 侦察兵）：专属 X 键技能 + 职业限定武器 + 不同初始武器 · 初始金币下调（联机 $300 / 单机 $1000）· v2.0 可破坏建筑（墙体分块 / 子弹 + 爆炸拆墙 / 外墙拆掉 55% 上层坍塌）+ 空地「废弃工地」+ 搭建掩体（沙袋 / 木板 / 混凝土路障 / 钢板 · 4 种蓝图 · 施工耗时）+ 建筑材料（木板 / 沙袋 / 混凝土块 / 钢板）</b> · <b>v2.1 720m×720m 超级大地图（原 164m 内城 + 外城四大区：北·航天基地 / 东·联合军事基地 / 南·港务工业区 / 西·山脊新城 + 四角荒野 · 30 栋可进入建筑 / 250 个搜刮容器 / 22 辆可驾驶载具 + 18 辆静态车 / 环城路 + 十字高速 + 外环高速 61 节点路网 · 警车 + 巡警外城巡逻 · 玩家居中战术雷达 · 阴影跟随玩家）</b> · <b>v2.2 岛屿城市（圆角方形小岛 + 海洋 / 沙滩 / 环岛礁石 / 远海灯塔）+ 外城粗粝风化风格（破窗木板 / 雨渍锈斑 / 落水管空调 / 女儿墙）& 外城全部建筑可进入（43 栋）+ 外城错落 6 块空地（按 V 搭建掩体）+ 可驾驶直升机「海鹰」（停机坪 · 空格上升 · Shift/C 下降 · 联机同步）+ 外城 21 条行人路线 / 更多 NPC + 击杀尸体可搜刮（按区域 / 身份掉落 · 120 秒消失）+ 区域专属装备掉落 + 击杀自动报警 ★2 追捕</b> · <b>v2.3 门禁卡锁门（军械库·金库隔间：F 刷门禁卡 → 滑门打开 / 碰撞移除 / 读卡器红转绿 / 联机同步）+ 联机去回合制（死亡 30 秒在出生点重生 · 阵亡期间可按 B 购物 · 每人 5 条命 · 全队命数耗尽才判负 · 平局判定）+ 死亡掉落盒（背包物品掉成战利品盒 · 没摸完一直留在原地 · 摸完才消失 · 联机同步）+ 共享容器物资全服统一（确定性掉落 · 拿一件少一件 · 局内搜空不恢复 · 一局完整结束进入新一局才重置）</b> · <b>v2.4 同一个 IP 一局只能进入一次游戏（服务器按来源 IP 占座；同 IP 第二个人直接被拒绝并提示原因；新一局开始才释放；CS3D_ONE_IP=0 可关）</b> · <b>v2.5 地下世界 + 大量 NPC：6 个地面入口玻璃亭 → 四层地下城（B1 地下商业街 12 家店铺 + 地下拳台 / B2 中央地铁站 + 4 中途站 + 4 终点站 + 1·2 号线隧道 + 停靠列车 / B3 黑箱研究所 + 下水道网 + 泵房 / B4 远古遗迹大厅 + 祭坛 + 深渊裂缝 + 墓室）· 地面开洞 + 楼梯井真 3D 连通 · 全图 NPC 373 个（地下 171 个：路人 / 地铁职员 / 保安 / 研究员 / 下水道工人 / 守墓人）+ 地下 92 个专属掉落容器（5 个地下区域掉落表）· 地下死亡盒 / 尸体 / 容器按真实楼层高度</b></footer>
+    <footer class="menu-foot"><b>v3.7 武器扩展 —— 32 → 42 把枪：新增 双持贝瑞塔 / 92 式手枪 / 短剑冲锋枪 / MP5SD 消音冲锋枪 / 截短霰弹枪 / SPAS-12 / HK416 战术步枪 / AK-74M / M82 反器材步枪 / PKM 通用机枪；全部程序化枪模精修（皮卡汀尼导轨齿槽 / 散热孔 / 弹匣肋条 / 荧光机瞄夜光点 / 消音器 / 全息瞄具 / 两脚架 / 战术灯 / 铭牌螺丝）。新增 4 种手雷：破片手雷（大范围高伤）、震撼弹（减速 50% + 闪光）、燃烧弹（8 秒火区）、诱饵手雷（模拟枪声诱敌）；新增 C4 炸弹（T 阵营 $800 购买 · 按 5 切换 · 按住左键 3.2 秒安放 · 35 秒倒计时红灯蜂鸣 · 爆炸半径 19m 直接判定回合胜负；CT 靠近按住 F 5 秒拆弹，拆弹进度全房间可见）。</b> v3.6 天际线 3.0 —— 星耀广场·环球购物中心（智能选址 · 中庭休息区 / 品牌专柜 / 超市货架 / 大屏 / 10 个搜刮容器 / 9 名导购·顾客·收银·保安 / 屋顶花园），全城 114 栋楼屋顶精修（碎石地坪 + 女儿墙霓虹压顶 + 空调机组 + 水箱 + 通气管 + 太阳能板 + 玻璃采光顶 + 广告牌 + 直升机坪 / 卫星天线，共 493 件屋顶道具），24 座天桥（10 座 7.2m 高带室外楼梯可上桥通行，14 座 12.8~18m 高空玻璃连廊）。</b> v3.5 徽章系统：15 枚徽章（技能即徽章）—— 6 枚主动蓄力（G/T/U/J/K/L）+ 9 枚被动，最多佩戴 3 枚，徽章藏在 6 个重要武器箱里。v3.4 人物建模 3.0 —— 人物头雕重做（头骨/下颌/颧骨/眼窝/上下眼睑/虹膜瞳孔+高光/鼻梁鼻头鼻翼鼻孔/双唇/耳朵/喉结/胸锁乳突肌），身形收窄更接近真人比例并露出脖子；11 套造型按名字哈希稳定分配：恐怖分子 5 套（短乱发+红头带 / 棒球帽+墨镜 / 冷帽+围脖 这三套不戴头盔；红头巾+面罩；格纹头巾+墨镜），反恐精英 4 套（头盔+护目镜 / 头盔+巴拉法面罩 / 棒球帽+耳机 / 冷帽+护目镜），警员 2 套，市民 8 套发型（长发/丸子头/马尾/胡须/眼镜/棒球帽）；T 短袖卷袖露前臂、无指手套；布娃娃头部按变体（不戴头盔的掉头发）。</b> v3.3 联机平台 · 观战系统 —— 每台电脑都装同一个 CS3D 客户端（桌面窗口打开），启动即为一个局域网节点（UDP 45654 广播）；主菜单「局域网联机平台」自动发现同一 Wi-Fi 下其他电脑的房间（房间 / 人数 / 状态 / 延迟 ping），点一下直接加入对方主机；房间内继续用 WebRTC P2P 直连（连不上自动回退中继）。新增 👁 观战系统：自由飞行视角 + 跟随玩家（第三人称环绕）+ 观战面板，观战者不占队 / 不消耗命数 / 不进战绩表。网络层更稳更快：10Hz 快照、pong 看门狗 3.5 秒强制重连、更短退避、断网恢复立即重连、连接后自动续接原席位。</b> 上一版 v3.2：P2P 直连 · 按 IP 席位续命 · 服务器改房间。</footer>
   </div>
 </div>
 
@@ -115,6 +160,16 @@
     </div>
   </div>
 
+  <!-- v3.1：功能道具 · 猎犬指南针罗盘条（锁定敌方特定人员：方向指针 / 名字 / 距离 / 剩余时间） -->
+  <div id="compass-bar" class="hidden">
+    <div class="cb-arrow-wrap"><span id="cb-arrow">▲</span></div>
+    <div class="cb-info">
+      <span class="cb-tag">◎ 猎犬指南针</span>
+      <span id="cb-name">敌方人员</span><span class="cb-sep">·</span><span id="cb-dist">0m</span><span class="cb-sep">·</span><span id="cb-time">30s</span>
+    </div>
+    <div class="cb-bar"><i id="cb-fill"></i></div>
+  </div>
+
   <div id="radar-wrap">
     <canvas id="radar" width="184" height="184"></canvas>
     <div class="radar-tag">TACTICAL RADAR</div>
@@ -123,16 +178,51 @@
   <!-- v1.9：职业技能面板（角色 · 技能名 · X 键 · 状态 / 进度条） -->
   <!-- v2.0：搭建掩体面板（空地 · 废弃工地） -->
   <div id="build-hud">
-    <div class="bh-title"><span>🏗 搭建掩体 · 空地</span><span class="bh-key">V 退出</span></div>
+    <div class="bh-title"><span id="build-title">🏗 搭建掩体 · 空地</span><span class="bh-key">V 退出</span></div>
     <div id="build-list"></div>
     <div id="build-msg"></div>
-    <div class="bh-tip">1-4 选蓝图 · <b>R</b> 旋转 45° · <b>G</b> 搭建（施工中别走开）· 掩体会被子弹 / 爆炸破坏</div>
+    <div class="bh-tip">1-9 / <b>[ ]</b> 选蓝图（阵地战 16 项）· <b>R</b> 旋转 45° · <b>G</b> 修筑（施工中别走开）· 掩体 / 工事会被子弹 / 爆炸破坏</div>
   </div>
+  <!-- v2.6：寻墓模式面板 -->
+  <div id="tomb-hud"></div>
+  <!-- v2.6：阵地战面板 -->
+  <div id="trench-hud"></div>
+  <!-- v2.6：故事模式任务面板 + 对话字幕框 -->
+  <div id="story-hud"></div>
+  <div id="story-dialogue"></div>
   <div id="skill-hud">
     <div class="sk-top"><span id="skill-role">⚔ 突击兵</span><span id="skill-key">X</span></div>
     <div class="sk-name" id="skill-name">疾风冲刺</div>
     <div class="sk-bar"><i id="skill-bar"></i></div>
     <div class="sk-state" id="skill-state">就绪</div>
+  </div>
+
+  <!-- v3.5：徽章栏（最多 3 枚 · 技能即徽章：主动技能显示按键 / 蓄力 / 冷却，被动属性直接加成） -->
+  <div id="charm-hud">
+    <div class="ch-head"><span>✦ 徽章 <em id="ch-count">0/3</em></span><span class="ch-sub">重要武器箱掉落 · 全图一局 6 枚</span></div>
+    <div id="ch-slots"></div>
+    <div id="ch-status"></div>
+  </div>
+  <!-- v3.5：蓄力条（按住 G / T / U / J / K / L 蓄力 · 松开释放 · 屏幕中下方） -->
+  <div id="charge-box" class="hidden">
+    <div class="cg-top"><span id="cg-name">震地徽章</span><span id="cg-pct">0%</span></div>
+    <div class="cg-bar"><i id="cg-fill"></i></div>
+    <div class="cg-tip">按住蓄力 · 松开释放（蓄满威力最大）</div>
+  </div>
+
+  <!-- v3.1：功能道具生效条（指南针 / 御空锁 / 滑翔翼 / 光学迷彩 / 脉冲雷达 / 开锁器 / 弹簧战靴 / 应急护盾 …） -->
+  <div id="func-status"></div>
+
+  <!-- v3.2：网络状态（常驻小徽标 + F9 详细面板） -->
+  <div id="net-chip" class="hidden"></div>
+  <div id="net-panel" class="hidden"></div>
+
+  <!-- v3.3：观战面板（自由视角 / 跟随目标 / 玩家列表） -->
+  <div id="spec-hud" class="hidden">
+    <div class="sh-head">👁 观战模式 <span id="spec-count"></span></div>
+    <div id="spec-info">自由视角</div>
+    <div id="spec-list"></div>
+    <div class="sh-tip">自由视角：WASD 飞行 · 空格/CTRL 升降 · SHIFT 加速 · 滚轮调速<br>跟随视角：左键 / [ ] / Q E / 滚轮 切换目标 · F 自由 ↔ 跟随 · 点列表里的名字也能跟随</div>
   </div>
 
   <div id="killfeed"></div>
@@ -168,6 +258,16 @@
   <div id="chat-log"></div>
   <div id="chat-input-wrap" class="hidden"><span>说：</span><input id="chat-input" maxlength="70" autocomplete="off" /></div>
   <div id="hint-bar"></div>
+  <!-- v3.7：C4 状态条（顶部）与操作进度条（安放 / 拆除 C4） -->
+  <div id="c4-hud" class="hidden">
+    <div class="c4-row"><span class="c4-dot"></span><span id="c4-title">C4 已安放</span><span id="c4-time">35.0</span></div>
+    <div class="c4-bar"><i id="c4-fill"></i></div>
+    <div id="c4-sub"></div>
+  </div>
+  <div id="action-bar" class="hidden">
+    <div id="action-label"></div>
+    <div class="ab-track"><i id="action-fill"></i></div>
+  </div>
   <div id="banner" class="hidden"><div id="banner-main"></div><div id="banner-sub"></div></div>
 
   <div id="death-screen" class="hidden">
