@@ -5,7 +5,8 @@
 //   · 餐馆 / 食堂（+30 HP）· 修车行 / 抢修站（扶正检修附近载具）· 加油站（扶正载具 + 能量饮料）
 //   · 网咖（+20 HP + 能量饮料）· 书店（领技术文档）
 //   · 每栋：粗粝风化 EB 建筑 + 柜台 / 货架 / 桌椅 / 病床 / 保险柜等陈设 + 2 个搜刮容器 + 2~4 名 NPC（含 1 名店员 + 顾客 / 行人）
-//   · 全部 32 栋建筑坐标经过 /tmp/v28_occ.json 全图碰撞体/道路/海岸线网格校验（不压任何既有物体）
+//   · v4.4 城市布局 2.0：全部 32 栋重新选址，全岛 8 方位片区均匀分布（每区 4 栋）、7 大类轮转交错；
+//     坐标经占用网格求解（碰撞体 / 道路 / 空地 / 载具全避让 + 岛形 SDF 校验），门朝向最近道路、门前 2.4m 场坪无遮挡
 // 由 districts.js 在 buildExpansion + buildElevated 之后、区域归属之前调用：buildServices(m, H)
 // 运行时交互：export class ServiceSystem（main.js：G.services = new ServiceSystem(G)；F 键办事）
 // ═══════════════════════════════════════════════════════════
@@ -14,43 +15,41 @@ import { SHOP_SPEC, npcStyleFor } from './shop_theme.js';   // v4.1：每店独�
 
 /* ───────────── 32 栋功能建筑清单： [id, 名称, 副标题, 霓虹色, 类型, x0, z0, x1, z1, 高, 门朝向] ───────────── */
 const BUILDINGS = [
-  // —— 内城环线旁（人流最密）——
-  ['svc_police',   '城东派出所',     'POLICE STATION · 消除通缉', '#3b82f6', 'police',   70, -90, 94, -76, 9.0, 'west'],
-  ['svc_bank',     '城市商业银行',   '24H SELF-SERVICE · 自助银行', '#f2c531', 'bank',   -94, -90, -70, -76, 9.0, 'east'],
-  ['svc_clinic0',  '仁济社区诊所',   'COMMUNITY CLINIC · 免费急救', '#22c55e', 'clinic', -94, 74, -70, 88, 8.0, 'east'],
-  ['svc_market0',  '惠民超市',       'HUI MIN MARKET · 便利补给', '#f97316', 'market',  70, 74, 94, 88, 8.0, 'west'],
-  ['svc_courier0', '极速快递驿站',   'EXPRESS STATION · 领补给', '#a855f7', 'courier',  25, -95, 41, -85, 6.5, 'south'],
-  ['svc_lottery',  '幸运彩站',       'LUCKY LOTTERY · $50 一注', '#ef4444', 'lottery', -39, -95, -23, -85, 6.5, 'south'],
-  ['svc_hardware0','老兵五金店',     'HARDWARE · 领建筑材料', '#eab308', 'hardware',  25, 84, 41, 94, 6.5, 'north'],
-  ['svc_pharmacy', '康宁药房',       'PHARMACY · +40HP + 绷带', '#14b8a6', 'pharmacy', -39, 84, -23, 94, 6.5, 'north'],
-  ['svc_food0',    '阿婆面馆',       'NOODLES · 热面 +30HP', '#f43f5e', 'food',   -93, 36, -71, 49, 7.0, 'east'],
-  ['svc_netcafe',  '星辰网咖',       'NET CAFE · 休息充电', '#38bdf8', 'netcafe',  70, -51, 94, -37, 8.0, 'west'],
-  // —— 航天基地 / 军区 ——
-  ['svc_book',     '航天科普书店',   'BOOKSTORE · 领技术文档', '#818cf8', 'book',   -51, -129, -29, -116, 7.0, 'south'],
-  ['svc_post0',    '航天城邮局',     'POST OFFICE · 领补给', '#22c55e', 'courier',  21, -129, 45, -115, 7.5, 'south'],
-  ['svc_market1',  '军区军供服务社', 'PX STORE · 便利补给', '#f59e0b', 'market',  225, -174, 249, -160, 8.0, 'west'],
-  ['svc_food1',    '军属食堂',       'MESS HALL · 热饭 +30HP', '#f97316', 'food',  209, -152, 233, -138, 8.0, 'south'],
-  ['svc_post1',    '联合基地邮局',   'BASE POST · 领补给', '#22c55e', 'courier',  243, -148, 267, -134, 7.0, 'west'],
-  ['svc_garage1',  '电力抢修站',     'POWER REPAIR · 检修载具', '#eab308', 'garage',  243, 146, 267, 160, 8.0, 'west'],
-  ['svc_market2',  '基地军人服务社', 'SERVICE STORE · 便利补给', '#f59e0b', 'market',  257, 130, 281, 144, 8.0, 'west'],
-  // —— 荒原遗迹 NW ——
-  ['svc_clinic1',  '矿区急救站',     'MINE FIRST AID · 免费急救', '#22c55e', 'clinic', -369, -292, -345, -278, 7.0, 'east'],
-  ['svc_garage0',  '荒野修车铺',     'JUNK GARAGE · 检修载具', '#eab308', 'garage', -227, -170, -203, -156, 7.0, 'east'],
-  ['svc_courier1', '废土补给站',     'WASTELAND DEPOT · 领补给', '#a855f7', 'courier', -183, -158, -159, -144, 6.5, 'east'],
-  ['svc_hardware1','荒原五金铺',     'SCRAP HARDWARE · 领建材', '#eab308', 'hardware', -197, -178, -173, -164, 6.5, 'east'],
-  // —— 南湾滨海 ——
-  ['svc_food2',    '南湾海鲜大排档', 'SEAFOOD · 海鲜 +30HP', '#f43f5e', 'food', -281, 352, -257, 366, 7.0, 'east'],
-  ['svc_hardware2','南湾渔具五金',   'FISHING & TOOLS · 领建材', '#eab308', 'hardware', -265, 328, -241, 342, 6.5, 'east'],
-  ['svc_market3',  '滨海便利店',     'SUPERMARKET · 便利补给', '#f97316', 'market',  77, 372, 101, 386, 7.0, 'north'],
-  ['svc_market4',  '南湾冲浪装备店', 'SURF SHOP · 便利补给', '#0ea5e9', 'market',  35, 364, 59, 378, 6.5, 'north'],
-  ['svc_clinic2',  '南湾社区诊所',   'BAY CLINIC · 免费急救', '#22c55e', 'clinic', -161, 348, -137, 362, 7.0, 'east'],
-  // —— 西郊农场 / 湿地 / 港区 / 奥体 ——
-  ['svc_garage2',  '西郊农机维修站', 'FARM REPAIR · 检修载具', '#eab308', 'garage', -353, 286, -329, 300, 7.0, 'east'],
-  ['svc_courier2', '湿地生态驿站',   'ECO STATION · 领补给', '#22c55e', 'courier', -359, 310, -335, 324, 6.5, 'east'],
-  ['svc_food3',    '港务食堂',       'DOCK CANTEEN · 热饭 +30HP', '#f97316', 'food',  107, 220, 131, 234, 7.0, 'north'],
-  ['svc_fuel0',    '城南加油站',     'GAS STATION · 修车 + 续航', '#ef4444', 'fuel',  151, 240, 175, 254, 8.0, 'north'],
-  ['svc_courier3', '奥体新城市民驿站', 'CITY SERVICE · 领补给', '#a855f7', 'courier',  165, 206, 189, 220, 6.5, 'north'],
-  ['svc_hardware3','山脊五金建材店', 'BUILDING SUPPLY · 领建材', '#eab308', 'hardware', -247, 146, -223, 160, 7.5, 'east'],
+  // —— v4.4：32 栋功能建筑全部重新选址 —— 沿全岛路网均匀分布（8 方位片区 × 4 栋）· 相邻片区 / 相邻建筑类别交错（医疗 / 餐饮 / 零售 / 物流 / 建材 / 政务 / 维修 轮转混排）
+  //     坐标经占用网格求解：不压任何既有碰撞体 / 道路 / 空地 / 载具，地基在岛内（离线 SDF 校验），每栋门都正对最近道路
+  // [id, 名称, 副标题, 霓虹色, 类型, x0, z0, x1, z1, 高, 门朝向]
+  ['svc_police', '平安派出所', 'POLICE STATION · 消除通缉', '#3b82f6', 'police', 17, -446, 39, -434, 9.0, 'south'],
+  ['svc_bank', '城市商业银行', '24H SELF-SERVICE · 自助银行', '#f2c531', 'bank', -407, 153, -383, 167, 9.0, 'west'],
+  ['svc_clinic0', '仁济社区诊所', 'COMMUNITY CLINIC · 免费急救', '#22c55e', 'clinic', 273, 13, 287, 37, 8.0, 'north'],
+  ['svc_market0', '惠民超市', 'HUI MIN MARKET · 便利补给', '#f97316', 'market', -458, -123, -434, -109, 8.0, 'east'],
+  ['svc_courier0', '极速快递驿站', 'EXPRESS STATION · 领补给', '#a855f7', 'courier', 434, -397, 444, -381, 6.5, 'west'],
+  ['svc_lottery', '幸运彩站', 'LUCKY LOTTERY · $50 一注', '#ef4444', 'lottery', 359, 434, 369, 450, 6.5, 'east'],
+  ['svc_hardware0', '老兵五金店', 'VETERAN HARDWARE · 领建筑材料', '#eab308', 'hardware', -394, -445, -378, -435, 6.5, 'south'],
+  ['svc_pharmacy', '康宁药房', 'PHARMACY · +40HP + 绷带', '#14b8a6', 'pharmacy', -127, -124, -117, -108, 6.5, 'east'],
+  ['svc_food0', '阿婆面馆', 'GRANDMA NOODLES · 热面 +30HP', '#f43f5e', 'food', -445, 432, -423, 446, 7.0, 'north'],
+  ['svc_netcafe', '星辰网咖', 'STAR NET CAFE · 休息充电', '#38bdf8', 'netcafe', -157, 12, -135, 26, 8.0, 'north'],
+  ['svc_book', '星海科普书店', 'STARSEA BOOKSTORE · 领技术文档', '#818cf8', 'book', -26, 179, -14, 201, 7.0, 'east'],
+  ['svc_post0', '星城邮局', 'STAR CITY POST · 领补给', '#a855f7', 'courier', -224, 273, -200, 287, 7.5, 'south'],
+  ['svc_market1', '军民服务社', 'PX STORE · 便利补给', '#f97316', 'market', 433, 201, 457, 215, 8.0, 'west'],
+  ['svc_food1', '市民大食堂', 'CITY CANTEEN · 热饭 +30HP', '#f43f5e', 'food', 208, -327, 232, -313, 8.0, 'south'],
+  ['svc_post1', '联合邮局', 'UNION POST · 领补给', '#a855f7', 'courier', 433, 33, 457, 47, 7.0, 'west'],
+  ['svc_garage1', '快修汽修站', 'QUICK AUTO REPAIR · 检修载具', '#eab308', 'garage', 63, -140, 77, -116, 8.0, 'south'],
+  ['svc_market2', '优品生活超市', 'SERVICE STORE · 便利补给', '#f97316', 'market', -153, -458, -139, -434, 8.0, 'south'],
+  ['svc_clinic1', '仁和急救站', 'COMMUNITY FIRST AID · 免费急救', '#22c55e', 'clinic', -458, -291, -434, -277, 7.0, 'east'],
+  ['svc_garage0', '老李修车铺', 'LAO LI GARAGE · 检修载具', '#eab308', 'garage', -458, 21, -434, 35, 7.0, 'east'],
+  ['svc_courier1', '顺达补给站', 'SHUNDA DEPOT · 领补给', '#a855f7', 'courier', -30, -272, -16, -248, 6.5, 'east'],
+  ['svc_hardware1', '鑫达五金铺', 'XINDA HARDWARE · 领建材', '#eab308', 'hardware', 129, 433, 143, 457, 6.5, 'north'],
+  ['svc_food2', '海港海鲜大排档', 'HARBOR SEAFOOD · 海鲜 +30HP', '#f43f5e', 'food', -287, -141, -263, -127, 7.0, 'west'],
+  ['svc_hardware2', '海钓渔具五金', 'FISHING & TOOLS · 领建材', '#eab308', 'hardware', 433, -153, 457, -139, 6.5, 'west'],
+  ['svc_market3', '邻里便利店', 'NEIGHBORHOOD MART · 便利补给', '#f97316', 'market', 273, -176, 287, -152, 7.0, 'east'],
+  ['svc_market4', '极限运动装备店', 'EXTREME SPORTS · 便利补给', '#f97316', 'market', -43, 394, -21, 406, 6.5, 'south'],
+  ['svc_clinic2', '康乐社区诊所', 'KANGLE CLINIC · 免费急救', '#22c55e', 'clinic', 291, -458, 305, -434, 7.0, 'south'],
+  ['svc_garage2', '兴农农机维修站', 'FARM REPAIR · 检修载具', '#eab308', 'garage', 115, 93, 139, 107, 7.0, 'west'],
+  ['svc_courier2', '绿洲市民驿站', 'ECO STATION · 领补给', '#a855f7', 'courier', 305, 312, 327, 326, 6.5, 'north'],
+  ['svc_food3', '蓝领食堂', 'WORKERS CANTEEN · 热饭 +30HP', '#f43f5e', 'food', 172, 273, 196, 287, 7.0, 'south'],
+  ['svc_fuel0', '环城加油站', 'GAS STATION · 修车 + 续航', '#ef4444', 'fuel', -194, -288, -170, -274, 8.0, 'north'],
+  ['svc_courier3', '市民服务驿站', 'CITY SERVICE · 领补给', '#a855f7', 'courier', 149, -446, 171, -434, 6.5, 'south'],
+  ['svc_hardware3', '宏发五金建材店', 'BUILDING SUPPLY · 领建材', '#eab308', 'hardware', -446, 287, -434, 309, 7.5, 'east'],
 ];
 
 /* 类型 → 主题配置：门面色 / 室内地板色 / 店员称呼 / 搜刮容器 / 办事说明 / 办事冷却 / 台词 */

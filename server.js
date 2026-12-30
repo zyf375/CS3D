@@ -24,7 +24,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { LanDiscovery } = require('./lan-discovery');
 
-const VERSION = '4.3';
+const VERSION = '4.4';
 const PORT = parseInt(process.env.PORT || '8090', 10);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const TICK_MS = 50;               // 20Hz 逻辑帧
@@ -854,10 +854,10 @@ const lan = new LanDiscovery({
 function roomsChanged() { try { lan.announceSoon(); } catch (e) {} }
 
 function clampPos(p) {
-  // v2.3：坐标范围放宽到整座岛 + 直升机高度上限 140；v2.7：岛屿扩容到 ±470（960m 世界），坐标范围 ±468
-  p.pos.x = Math.max(-468, Math.min(468, +p.pos.x || 0));
+  // v2.3：坐标范围放宽到整座岛 + 直升机高度上限 140；v2.7：±468；v4.4：新岛岬角伸到 ~700m，放宽到 ±720
+  p.pos.x = Math.max(-720, Math.min(720, +p.pos.x || 0));
   p.pos.y = Math.max(-40, Math.min(140, +p.pos.y || 0));     // v2.5：地下最深 B4 在 y=-22，下限放到 -40
-  p.pos.z = Math.max(-468, Math.min(468, +p.pos.z || 0));
+  p.pos.z = Math.max(-720, Math.min(720, +p.pos.z || 0));
 }
 
 // v2.4：把 IPv4-mapped IPv6（::ffff:1.2.3.4）和 IPv6 回环（::1）归一成普通 IPv4，方便按 IP 判重

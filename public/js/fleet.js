@@ -25,14 +25,15 @@ export function buildFleet(m) {
   for (const s of m.vehicleSpawns) taken.push({ x: s.x, z: s.z, r: 3.0 + Math.hypot(VEHICLE_SPECS[s.kind]?.hz || 2, VEHICLE_SPECS[s.kind]?.hx || 1) * 0.5 });
   for (const s of m.staticCars) taken.push({ x: s.x, z: s.z, r: 2.6 });
   const island = m.island || { half: 470, r: 128 };
-  const inIsland = (x, z) => {
+  const sdf = (m.islandSDF) ? m.islandSDF : (x, z) => {
     const qx = Math.abs(x) - (island.half - island.r), qz = Math.abs(z) - (island.half - island.r);
     const ox = Math.max(qx, 0), oz = Math.max(qz, 0);
     return Math.hypot(ox, oz) + Math.min(Math.max(qx, qz), 0) - island.r;
   };
+  const inIsland = (x, z) => sdf(x, z);
   // 车体（OBB）是否停得下：沿车身长/宽每 1.0m 取一个采样点，采样点不得落入任何地面碰撞盒，也不得贴近其它车
   const fits = (x, z, yaw, hx, hz, pad = 0.45) => {
-    if (inIsland(x, z) > -(island.r * 0.14)) return false;
+    if (inIsland(x, z) > -12) return false;   // v4.4：新岛岸线缓冲固定 12m
     const s = Math.sin(yaw), c = Math.cos(yaw);
     const wx = hx + pad, wz = hz + pad;
     const nx = Math.max(1, Math.ceil(wx * 2 / 1.0)), nz = Math.max(1, Math.ceil(wz * 2 / 1.0));

@@ -15,13 +15,42 @@ import { dressFacade3D } from './facade3d.js';   // v4.2：立面 3D 精修（�
 const MAT_RESIST = { brick: 1.0, wood: 0.55, metal: 1.6, concrete: 1.2, container: 1.45, sand: 0.9, glass: 0.35 };
 const CITY = 82;                           // 内城（霓虹城）半径：±82 → 164m × 164m（v2.1 起是 720m 世界的中心城区）
 const WORLD = 480;                         // v2.7：世界半边长 → 960m × 960m（v2.1~v2.6 为 720m）
-// v2.2：整座城市搬上一座「小岛」—— 圆角方形岛；v2.7 扩容：轴半长 348m → 470m，圆角半径 96m → 128m（岛面 940m 见方）
-export const ISLAND = { half: 470, r: 128, water: -0.75 };// half=岛轴半长, r=圆角半径, water=海平面高度
-// 岛屿 SDF：返回点到岛边界的距离（<0 在岛内，>0 在海里）
-export function islandSDF(x, z, half = ISLAND.half, r = ISLAND.r) {
+// v2.2：整座城市搬上一座「小岛」—— 圆角方形岛；v2.7 扩容 half 470 r 128；v4.4「蝶岛」：不再是方形，改自然有机轮廓
+// v4.4：在旧圆角方形核心（保证全部既有街区/建筑/三环道路完整在岛内）之外，向外生长出 5 个岬角（海角）+ 海湾 + 离岛，
+//       海岸线成为一条不规则的自然海岛轮廓（南北东西半径 470~700m 不等，带凹湾与凸角）。
+const D2R = Math.PI / 180;
+export const ISLAND = {
+  half: 470, r: 128, water: -0.75,
+  // 岬角（圆形隆起）：a=方位角(度, x=cos, z=sin), d=离中心距离, r=半径；尖端 = d + r
+  capes: [
+    { name: '北岬望海台', a: -98, d: 548, r: 152 },   // 北岬：观景平台
+    { name: '东岬灯塔',   a: -22, d: 560, r: 142 },   // 东北偏东：灯塔岬
+    { name: '东南礁岬',   a:  68, d: 548, r: 130 },   // 东南：礁石岬
+    { name: '西南海角',   a: 143, d: 555, r: 140 },   // 西南：松林海角
+    { name: '西岬观海亭', a: 203, d: 555, r: 138 },   // 西偏北：观海亭
+  ].map(c => ({ ...c, x: Math.cos(c.a * D2R) * c.d, z: Math.sin(c.a * D2R) * c.d })),
+  // 海湾（圆形挖除）：只削平岬角之间的外侧连线（内缘 ≥ 640m，绝不侵入 470m 核心）
+  bays: [
+    { a: -128, d: 750, r: 105 }, { a: -62, d: 750, r: 105 }, { a: 30, d: 750, r: 110 },
+    { a: 105, d: 750, r: 105 }, { a: 173, d: 750, r: 105 },
+  ].map(b => ({ ...b, x: Math.cos(b.a * D2R) * b.d, z: Math.sin(b.a * D2R) * b.d })),
+  // 近岸离岛（纯装饰礁岛）
+  islets: [[658, 486, 26], [508, -636, 30], [-392, 742, 22], [-704, 250, 18]],
+};
+const _smin = (a, b, k) => { const h = clamp(0.5 + 0.5 * (b - a) / k, 0, 1); return b + (a - b) * h - k * h * (1 - h); };
+const _smax = (a, b, k) => -_smin(-a, -b, k);
+// 岛屿「核心」SDF（旧圆角方形）：返回点到岛边界的有向距离（<0 在岛内，>0 在海里）
+export function islandCoreSDF(x, z, half = ISLAND.half, r = ISLAND.r) {
   const qx = Math.abs(x) - (half - r), qz = Math.abs(z) - (half - r);
   const ox = Math.max(qx, 0), oz = Math.max(qz, 0);
   return Math.hypot(ox, oz) + Math.min(Math.max(qx, qz), 0) - r;
+}
+// v4.4 岛屿 SDF：核心圆角方形 ⊕ 5 个岬角（平滑并集）⊖ 5 个海湾（平滑差集）→ 自然不规则海岛
+export function islandSDF(x, z, half = ISLAND.half, r = ISLAND.r) {
+  let d = islandCoreSDF(x, z, half, r);
+  for (const c of ISLAND.capes) d = _smin(d, Math.hypot(x - c.x, z - c.z) - c.r, 46);
+  for (const b of ISLAND.bays) d = _smax(d, -(Math.hypot(x - b.x, z - b.z) - b.r), 28);
+  return d;
 }
 const ROAD_C = [-60, -30, 0, 30, 60];      // 道路中心线（5×5 路网，16 个街区）
 const ROAD_HW = 4;                         // 道路半宽
@@ -50,7 +79,8 @@ export class GameMap {
     this.windowOpenings = []; this._winBars = []; this._winPanes = []; this.stairZones = [];
     this.rampCols = this.rampCols || [];
     this.walkPaths = [];         // v2.2：外城街头行人路线（districts.js 追加）[{ name, pts: [[x,z],...] }]
-    this.island = ISLAND;        // v2.2：岛屿参数
+    this.island = ISLAND;        // v2.2：岛屿参数（v4.4 有机形状）
+    this.islandSDF = (x, z) => islandSDF(x, z);   // v4.4：供 fleet.js 等外部模块复用有机岛屿 SDF
     this.models = new ModelLib(scene);   // v1.7：外部 CC0 家具模型库（GLB）
     this.models.load();
     this.cityHalf = WORLD;       // v2.1：世界半径（雷达 / 玩家边界限制用）
@@ -425,28 +455,28 @@ export class GameMap {
     const sea = new THREE.Mesh(new THREE.PlaneGeometry(3400, 3400), new THREE.MeshStandardMaterial({ map: seaTex, color: 0xa6d4e2, roughness: 0.16, metalness: 0.38 }));
     sea.rotation.x = -Math.PI / 2; sea.position.y = WY; this.group.add(sea); this.sea = sea;
     // ② 浅滩泡沫圈（比岛大 2.8m 的白色半透明带）
-    const foam = new THREE.Mesh(new THREE.ShapeGeometry(this.islandShape(I.half + 3.0, I.r + 3.0), 20), new THREE.MeshBasicMaterial({ color: 0xcdeef5, transparent: true, opacity: 0.5, depthWrite: false }));
+    const foam = new THREE.Mesh(new THREE.ShapeGeometry(this.islandShape(3.0), 20), new THREE.MeshBasicMaterial({ color: 0xcdeef5, transparent: true, opacity: 0.5, depthWrite: false }));
     foam.rotation.x = -Math.PI / 2; foam.position.y = WY + 0.04; this.group.add(foam);
     // ③ 沙滩（比岛面大 6m，低 0.55m，湿沙色）
     const sandTex = T.sand.map.clone(); sandTex.needsUpdate = true; sandTex.wrapS = sandTex.wrapT = THREE.RepeatWrapping; sandTex.repeat.set(1 / 9, 1 / 9);
-    const beach = new THREE.Mesh(new THREE.ShapeGeometry(this.islandShape(I.half + 6.0, I.r + 6.0), 24), new THREE.MeshStandardMaterial({ map: sandTex, color: 0xd9c592, roughness: 1.0 }));
+    const beach = new THREE.Mesh(new THREE.ShapeGeometry(this.islandShape(6.0), 24), new THREE.MeshStandardMaterial({ map: sandTex, color: 0xd9c592, roughness: 1.0 }));
     beach.rotation.x = -Math.PI / 2; beach.position.y = WY + 0.14; beach.receiveShadow = true; this.group.add(beach);
     // ④ 岛体：圆角矩形挤出 0.9m（顶面 = 沙地地形，侧面 = 护岸悬崖伸进海里）
     const landTex = T.sand.map.clone(); landTex.needsUpdate = true; landTex.wrapS = landTex.wrapT = THREE.RepeatWrapping; landTex.repeat.set(1 / 11, 1 / 11);
     const topMat = new THREE.MeshStandardMaterial({ map: landTex, color: 0x84775d, roughness: 1.0 });
     const sideMat = new THREE.MeshStandardMaterial({ map: T.concrete.map, color: 0x5f5a50, roughness: 0.98 });
-    const land = new THREE.Mesh(new THREE.ExtrudeGeometry(this.islandShape(I.half, I.r), { depth: 0.9, bevelEnabled: false, curveSegments: 20 }), [topMat, sideMat]);
+    const land = new THREE.Mesh(new THREE.ExtrudeGeometry(this.islandShape(0), { depth: 0.9, bevelEnabled: false, curveSegments: 20 }), [topMat, sideMat]);
     land.rotation.x = -Math.PI / 2; land.position.y = -0.9; land.receiveShadow = true; this.group.add(land);
     // ⑤ 环岛礁石（半沉在海里，纯装饰）—— v2.7：按岛屿 SDF 沿整条海岸线自动布点（岛扩容到 ±470 后一共 30 块）
     const rockMat = new THREE.MeshStandardMaterial({ color: 0x5d5b55, roughness: 0.95, flatShading: true });
     const rocks = [];
     {
-      const N = 30;
+      const N = 46;
       for (let i = 0; i < N; i++) {
         const ang = (i / N) * Math.PI * 2 + (this.rnd() - 0.5) * 0.12;
         const cx = Math.cos(ang), cz = Math.sin(ang);
         // 沿方向二分找海岸线（islandSDF=0）
-        let lo = 200, hi = 760;
+        let lo = 100, hi = 900;
         for (let k = 0; k < 22; k++) { const mid = (lo + hi) / 2; if (islandSDF(cx * mid, cz * mid) < 0) lo = mid; else hi = mid; }
         const rr = lo + 2 + this.rnd() * 5;
         rocks.push([cx * rr, cz * rr, 3.4 + this.rnd() * 3.4]);
@@ -455,6 +485,115 @@ export class GameMap {
     for (const [rx, rz, rs] of rocks) {
       const m = new THREE.Mesh(new THREE.DodecahedronGeometry(rs, 0), rockMat);
       m.position.set(rx, WY + rs * 0.15, rz); m.rotation.set(this.rnd() * 2, this.rnd() * 6, this.rnd() * 2); m.scale.set(1.3, 0.7 + this.rnd() * 0.4, 1); m.castShadow = false; this.group.add(m);
+    }
+    this._buildCoastExtras();       // v4.4：环岛木栈道 / 五岬角地标 / 近岸离岛
+  }
+
+  /* ═══════════════════════ v4.4：新海岸线配套 —— 环岛滨海木栈道 + 五岬角地标 + 近岸离岛 ═══════════════════════ */
+  _buildCoastExtras() {
+    const g = this.group, WY = ISLAND.water;
+    // ① 环岛滨海木栈道：沿新海岸线内缩 13m 的一圈木板步道（168 段 InstancedMesh 合批）
+    const N = 168, pts = [];
+    for (let i = 0; i < N; i++) { const a = i / N * Math.PI * 2, r = Math.max(40, this.islandRadius(a) - 13); pts.push([Math.cos(a) * r, Math.sin(a) * r]); }
+    // v4.4：深色防腐木主道 + 两侧浅色封边木 + 栈道桩基 + 临海侧护栏（全部 InstancedMesh 合批，颜色与土黄地面明显区分）
+    const wood = new THREE.MeshStandardMaterial({ color: 0x5e3b1f, roughness: 0.86, metalness: 0.03 });
+    const woodEdge = new THREE.MeshStandardMaterial({ color: 0xb58752, roughness: 0.9 });
+    const woodDeep = new THREE.MeshStandardMaterial({ color: 0x3d2715, roughness: 0.95 });
+    const deck = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), wood, N); deck.receiveShadow = true;
+    const edge = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), woodEdge, N * 2); edge.receiveShadow = true;
+    const railPost = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), woodDeep, N); railPost.castShadow = true;
+    const railBar = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), woodEdge, N);
+    const pile = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.16, 1.1, 6), woodDeep, Math.ceil(N / 3));
+    const o3 = new THREE.Object3D();
+    let ei = 0, pi = 0;
+    for (let i = 0; i < N; i++) {
+      const p0 = pts[i], p1 = pts[(i + 1) % N];
+      const dx = p1[0] - p0[0], dz = p1[1] - p0[1], len = Math.hypot(dx, dz), ang = -Math.atan2(dz, dx);
+      const mx = (p0[0] + p1[0]) / 2, mz = (p0[1] + p1[1]) / 2;
+      const nx = Math.cos(i / N * Math.PI * 2), nz = Math.sin(i / N * Math.PI * 2);   // 向外法线（大致）
+      o3.rotation.set(0, ang, 0);
+      o3.position.set(mx, 0.06, mz); o3.scale.set(len + 0.55, 0.12, 2.4);
+      o3.updateMatrix(); deck.setMatrixAt(i, o3.matrix);
+      for (const sd of [-1, 1]) {     // 两侧封边木条
+        o3.position.set(mx + nx * sd * 1.28, 0.085, mz + nz * sd * 1.28); o3.scale.set(len + 0.55, 0.14, 0.22);
+        o3.updateMatrix(); edge.setMatrixAt(ei++, o3.matrix);
+      }
+      // 临海侧护栏：立柱 + 上横杆
+      o3.position.set(mx + nx * 1.32, 0.62, mz + nz * 1.32); o3.scale.set(0.11, 1.15, 0.11);
+      o3.updateMatrix(); railPost.setMatrixAt(i, o3.matrix);
+      o3.position.set(mx + nx * 1.32, 1.16, mz + nz * 1.32); o3.scale.set(len + 0.55, 0.09, 0.13);
+      o3.updateMatrix(); railBar.setMatrixAt(i, o3.matrix);
+      // 每 3 段一根栈道桩
+      if (i % 3 === 0) { o3.rotation.set(0, 0, 0); o3.position.set(mx, 0.2, mz); o3.scale.set(1, 1, 1); o3.updateMatrix(); pile.setMatrixAt(pi++, o3.matrix); }
+    }
+    deck.instanceMatrix.needsUpdate = true; edge.instanceMatrix.needsUpdate = true; railPost.instanceMatrix.needsUpdate = true; railBar.instanceMatrix.needsUpdate = true; pile.instanceMatrix.needsUpdate = true; pile.count = pi;
+    g.add(deck, edge, railPost, railBar, pile);
+    // 栈道沿线：观景路灯 + 长椅
+    const poleM = new THREE.MeshStandardMaterial({ color: 0x2e343c, roughness: 0.5, metalness: 0.7 });
+    const lampM = new THREE.MeshStandardMaterial({ color: 0xfff2cc, emissive: 0xffe2a0, emissiveIntensity: 1.6, roughness: 0.4 });
+    const benchM = new THREE.MeshStandardMaterial({ color: 0x7a5a3a, roughness: 0.85 });
+    for (let i = 0; i < N; i += 7) {
+      const [x, z] = pts[i], a = i / N * Math.PI * 2, nx = Math.cos(a), nz = Math.sin(a);
+      const lx = x - nx * 1.3, lz = z - nz * 1.3;
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 4.6, 6), poleM); pole.position.set(lx, 2.3, lz); g.add(pole);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 6), lampM); head.position.set(lx, 4.68, lz); g.add(head);
+      const bx = x + nx * 0.5, bz = z + nz * 0.5, bary = -Math.atan2(nz, nx) + Math.PI / 2;
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.09, 0.48), benchM); seat.position.set(bx, 0.48, bz); seat.rotation.y = bary; g.add(seat);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.42, 0.07), benchM); back.position.set(bx - nx * 0.22, 0.76, bz - nz * 0.22); back.rotation.y = bary; g.add(back);
+    }
+    // ② 五座岬角地标（各具特色）
+    const stone = new THREE.MeshStandardMaterial({ color: 0x9a958c, roughness: 0.95 });
+    const roofM = new THREE.MeshStandardMaterial({ color: 0x7a3b32, roughness: 0.75 });
+    const whiteM = new THREE.MeshStandardMaterial({ color: 0xe9e4d8, roughness: 0.8 });
+    const redM = new THREE.MeshStandardMaterial({ color: 0xb8362b, roughness: 0.75 });
+    const treeM = new THREE.MeshStandardMaterial({ color: 0x2f7a46, roughness: 0.88 });
+    const trunkM = new THREE.MeshStandardMaterial({ color: 0x5a4230, roughness: 0.95 });
+    const addCape = (cape, inset, kind) => {
+      const a = cape.a * D2R, r = cape.d + cape.r - inset, x = Math.cos(a) * r, z = Math.sin(a) * r;
+      if (kind === 'deck') {           // 北岬望海台：圆形观景平台 + 围栏 + 旗杆 + 长椅
+        const dk = new THREE.Mesh(new THREE.CylinderGeometry(9.5, 10.2, 0.5, 24), stone); dk.position.set(x, 0.25, z); dk.receiveShadow = true; g.add(dk);
+        for (let k = 0; k < 12; k++) { const b = k / 12 * Math.PI * 2, px = x + Math.cos(b) * 9.2, pz = z + Math.sin(b) * 9.2; const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.05, 6), poleM); post.position.set(px, 1.02, pz); g.add(post); }
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(9.2, 0.055, 5, 40), poleM); ring.rotation.x = Math.PI / 2; ring.position.set(x, 1.5, z); g.add(ring);
+        const flag = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 9.5, 7), poleM); flag.position.set(x, 4.75, z); g.add(flag);
+        const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.4, 2.3), redM); cloth.position.set(x, 8.4, z + 1.2); g.add(cloth);
+        this.addBox(x - 9.5, 0, z - 9.5, x + 9.5, 0.5, z + 9.5, 'concrete');
+        for (const [ox, oz] of [[-5, 0], [5, 0], [0, 5]]) { const bs = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.1, 0.5), benchM); bs.position.set(x + ox, 0.95, z + oz); g.add(bs); }
+      } else if (kind === 'lighthouse') { // 东岬灯塔
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.8, 4, 14), stone); base.position.set(x, 2, z); base.castShadow = true; g.add(base);
+        const tw = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 3.0, 22, 14), whiteM); tw.position.set(x, 15, z); tw.castShadow = true; g.add(tw);
+        for (const yy of [9, 17]) { const bd = new THREE.Mesh(new THREE.CylinderGeometry(2.5 - yy * 0.035, 2.62 - yy * 0.035, 3.2, 14), redM); bd.position.set(x, yy, z); g.add(bd); }
+        const gal = new THREE.Mesh(new THREE.CylinderGeometry(3.0, 3.0, 0.4, 14), poleM); gal.position.set(x, 26.2, z); g.add(gal);
+        const lampR = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 1.8, 2.2, 12), new THREE.MeshStandardMaterial({ color: 0x1b3b52, emissive: 0xffe066, emissiveIntensity: 1.4, roughness: 0.25 })); lampR.position.set(x, 27.5, z); g.add(lampR);
+        const cap2 = new THREE.Mesh(new THREE.ConeGeometry(2.3, 1.8, 12), redM); cap2.position.set(x, 29.5, z); g.add(cap2);
+        this.addBox(x - 3.4, 0, z - 3.4, x + 3.4, 30, z + 3.4, 'concrete');
+      } else if (kind === 'rocks') {      // 东南礁岬：礁石群
+        for (const [ox, oz, rr] of [[-12, -6, 3.4], [8, 10, 4.2], [-4, 14, 2.6], [14, -10, 2.8], [0, 0, 5.2], [-18, 8, 2.2]]) {
+          const rk = new THREE.Mesh(new THREE.DodecahedronGeometry(rr, 0), stone); rk.position.set(x + ox, rr * 0.35, z + oz); rk.rotation.set(ox, oz, rr); rk.scale.set(1.2, 0.75, 1); rk.castShadow = true; g.add(rk);
+          if (rr > 3.6) this.addBox(x + ox - rr * 0.8, 0, z + oz - rr * 0.8, x + ox + rr * 0.8, rr * 0.9, z + oz + rr * 0.8, 'concrete');
+        }
+      } else if (kind === 'pines') {      // 西南海角：松林小丘
+        const mound = new THREE.Mesh(new THREE.CylinderGeometry(16, 21, 2.6, 20), new THREE.MeshStandardMaterial({ color: 0x5c7d48, roughness: 1 })); mound.position.set(x, 1.0, z); g.add(mound);
+        for (const [ox, oz, sc2] of [[-8, -4, 1.3], [7, -6, 1.5], [2, 8, 1.2], [-10, 7, 1.1], [10, 5, 1.0]]) {
+          const tx = x + ox, tz = z + oz;
+          const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.15 * sc2, 0.24 * sc2, 3.2 * sc2, 7), trunkM); tr.position.set(tx, 2.3 + 1.2 * sc2, tz); g.add(tr);
+          for (let lv = 0; lv < 3; lv++) { const lf = new THREE.Mesh(new THREE.ConeGeometry((2.3 - lv * 0.5) * sc2, 2.5 * sc2, 8), treeM); lf.position.set(tx, 4.3 + 2.3 * (lv + 1.0) * sc2, tz); lf.castShadow = true; g.add(lf); }
+        }
+      } else if (kind === 'pavilion') {   // 西岬观海亭
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 5.8, 0.5, 8), stone); base.position.set(x, 0.25, z); g.add(base);
+        for (let k = 0; k < 4; k++) { const b = k / 4 * Math.PI * 2 + Math.PI / 4, px = x + Math.cos(b) * 3.8, pz = z + Math.sin(b) * 3.8; const col = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 3.6, 8), redM); col.position.set(px, 2.3, pz); g.add(col); }
+        const rf = new THREE.Mesh(new THREE.ConeGeometry(6.4, 2.8, 4), roofM); rf.position.set(x, 5.5, z); rf.rotation.y = Math.PI / 4; g.add(rf);
+        this.addBox(x - 5.2, 0, z - 5.2, x + 5.2, 0.5, z + 5.2, 'concrete');
+      }
+    };
+    const CK = ['deck', 'lighthouse', 'rocks', 'pines', 'pavilion'];
+    ISLAND.capes.forEach((c, i) => addCape(c, 44, CK[i]));
+    // ③ 近岸离岛（纯装饰礁岛）
+    const isleRock = new THREE.MeshStandardMaterial({ color: 0x5d5b55, roughness: 1, flatShading: true });
+    const isleGrass = new THREE.MeshStandardMaterial({ color: 0x4f6e44, roughness: 1, flatShading: true });
+    for (const [ix, iz, ir] of ISLAND.islets) {
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(ir * 1.08, ir * 1.5, 14, 10), isleRock); base.position.set(ix, WY + 1.5, iz); base.rotation.y = ix * 0.01; g.add(base);
+      const cap3 = new THREE.Mesh(new THREE.CylinderGeometry(ir * 0.86, ir * 1.04, 2.2, 10), isleGrass); cap3.position.set(ix, WY + 8.2, iz); g.add(cap3);
+      for (let k = 0; k < 4; k++) { const b = k * 1.57 + ix * 0.03, rr = ir * 0.55, px = ix + Math.cos(b) * rr, pz = iz + Math.sin(b) * rr; const tr = new THREE.Mesh(new THREE.IcosahedronGeometry(ir * 0.2, 1), treeM); tr.position.set(px, WY + 11.2, pz); g.add(tr); }
     }
   }
 
@@ -1843,23 +1982,29 @@ export class GameMap {
   // 把玩家（竖直圆柱半径 r）从墙体里推出来（修改并返回 pos）
   // v2.2：把点约束在岛内（margin = 距离海岸线的最小留白；负数 = 允许稍微出界）
   constrainIsland(pos, margin = 0.8) {
-    const I = this.island || ISLAND; const h = I.half - margin, r = I.r;
-    const ax = Math.abs(pos.x), az = Math.abs(pos.z);
-    const qx = ax - (h - r), qz = az - (h - r);
-    const ox = Math.max(qx, 0), oz = Math.max(qz, 0);
-    const d = Math.hypot(ox, oz) + Math.min(Math.max(qx, qz), 0) - r;
+    // v4.4：任意有机岛屿轮廓 —— 用 SDF + 数值梯度把越界点沿法线推回岛内（留出 margin 米岸线缓冲）
+    let d = islandSDF(pos.x, pos.z) + margin;
     if (d <= 0) return false;
-    if (ox > 0 || oz > 0) { const l = Math.hypot(ox, oz) || 1; pos.x -= Math.sign(pos.x) * (ox / l) * d; pos.z -= Math.sign(pos.z) * (oz / l) * d; }
-    else { pos.x = clamp(pos.x, -(h - r), h - r); pos.z = clamp(pos.z, -(h - r), h - r); }
+    const e = 0.5, gx = (islandSDF(pos.x + e, pos.z) - islandSDF(pos.x - e, pos.z)) / (2 * e), gz = (islandSDF(pos.x, pos.z + e) - islandSDF(pos.x, pos.z - e)) / (2 * e);
+    const gl = Math.hypot(gx, gz) || 1;
+    for (let it = 0; it < 2 && d > 0; it++) {
+      pos.x -= (gx / gl) * d; pos.z -= (gz / gl) * d;
+      d = islandSDF(pos.x, pos.z) + margin;
+    }
     return true;
   }
   inIsland(x, z, margin = 0) { return islandSDF(x, z) <= -margin; }
-  // v2.2：圆角矩形岛屿轮廓（Shape），供海面 / 海滩 / 岛面网格用
-  islandShape(half = ISLAND.half, r = ISLAND.r) {
-    const s = new THREE.Shape(); const x = half - r;
-    s.moveTo(-x, -half); s.lineTo(x, -half); s.quadraticCurveTo(half, -half, half, -x); s.lineTo(half, x); s.quadraticCurveTo(half, half, x, half);
-    s.lineTo(-x, half); s.quadraticCurveTo(-half, half, -half, x); s.lineTo(-half, -x); s.quadraticCurveTo(-half, -half, -x, -half);
-    return s;
+  // v4.4：沿方位角二分求岛岸线半径（岛屿对中心星形，适用于全部岬角/海湾）
+  islandRadius(ang) { const cx = Math.cos(ang), cz = Math.sin(ang); let lo = 100, hi = 900; for (let k = 0; k < 26; k++) { const mid = (lo + hi) / 2; if (islandSDF(cx * mid, cz * mid) < 0) lo = mid; else hi = mid; } return lo; }
+  // v4.4：有机岛屿轮廓（Shape 采样多边形，delta>0 向外扩一圈：沙滩 / 浪花带）
+  islandShape(delta = 0) {
+    const N = 240, s = new THREE.Shape();
+    for (let i = 0; i < N; i++) {
+      const a = i / N * Math.PI * 2, r = this.islandRadius(a) + delta;
+      const px = Math.cos(a) * r, pz = Math.sin(a) * r;
+      if (i === 0) s.moveTo(px, -pz); else s.lineTo(px, -pz);       // 形状 Y = -世界 Z（绕 X 旋转 -90° 后回到世界 Z）
+    }
+    s.closePath(); return s;
   }
   collideXZ(pos, radius, height, stepUp = 0.42) {
     const cols = this.colliders;
