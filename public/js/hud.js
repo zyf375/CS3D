@@ -1,7 +1,7 @@
 // HUD：血量护甲金钱 / 弹药与投掷物 / 动扩散准星 / 命中标记 / 受击方向 / 闪光 / 狙击镜 / 雷达 / 计分板 / 购买菜单 / 聊天 / 击杀播报
 import { WEAPONS, BUY_CATEGORIES, ARMOR_ITEMS, NADE_ORDER } from './weapons.js';
 import { ROLES, DEFAULT_ROLE } from './roles.js';
-import { CHARM_MAP } from './charms.js';   // v3.5：徽章系统（技能即徽章）
+import { CHARM_MAP, CHARM_SLOT_LABELS, MAX_CHARMS } from './charms.js';   // v3.5：徽章系统（技能即徽章）· v4.7：2 槽 2 键
 import { STATUS, DEBUFF_IDS } from './status.js';   // v4.0：状态系统（运动 / 画面 / 持续伤害）
 
 const $ = (id) => document.getElementById(id);
@@ -35,7 +35,7 @@ export class Hud {
       // v3.1：功能道具 —— 猎犬指南针罗盘条
       compass: $('compass-bar'), compassArrow: $('cb-arrow'), compassName: $('cb-name'), compassDist: $('cb-dist'), compassTime: $('cb-time'), compassFill: $('cb-fill'),
       funcStatus: $('func-status'),
-      // v3.5：徽章系统 —— HUD 徽章栏（3 槽）+ 蓄力条
+      // v3.5：徽章系统 —— HUD 徽章栏（v4.7：2 槽 · 槽1=G / 槽2=T）+ 蓄力条
       charmHud: $('charm-hud'), chSlots: $('ch-slots'), chCount: $('ch-count'), chStatus: $('ch-status'),
       chargeBox: $('charge-box'), cgName: $('cg-name'), cgPct: $('cg-pct'), cgFill: $('cg-fill'),
       // v3.7：操作进度条（安放 / 拆除 C4）+ C4 状态条
@@ -914,14 +914,14 @@ export class Hud {
     if (this._chSig === sig) return;
     this._chSig = sig;
     const e = this.el; if (!e.chSlots) return;
-    e.chCount.textContent = `${eq.length}/3`;
+    e.chCount.textContent = `${eq.length}/${MAX_CHARMS}`;
     let html = '';
-    for (let i = 0; i < 3; i++) {
-      const id = eq[i]; const c = id && CHARM_MAP[id];
-      if (!c) { html += `<div class="ch-slot empty"><span class="chs-ico">◇</span><span class="chs-body"><b>空槽位</b><em>摸「重要武器箱」获得徽章</em></span></div>`; continue; }
-      html += `<div class="ch-slot ${c.kind}" data-id="${id}" style="--cc:${c.color}">
+    for (let i = 0; i < MAX_CHARMS; i++) {
+      const id = eq[i]; const c = id && CHARM_MAP[id]; const lbl = CHARM_SLOT_LABELS[i];
+      if (!c) { html += `<div class="ch-slot empty"><span class="chs-ico">${lbl}</span><span class="chs-body"><b>空槽位 ${i + 1}</b><em><kbd>${lbl}</kbd> 空 · 背包里点徽章装上</em></span></div>`; continue; }
+      html += `<div class="ch-slot ${c.kind}" data-id="${id}" data-slot="${i}" style="--cc:${c.color}">
         <span class="chs-ico">${c.ico}</span>
-        <span class="chs-body"><b>${esc(c.name)}</b><em>${c.kind === 'active' ? `<kbd>${c.keyLabel}</kbd> 按住蓄力 · 松开释放` : '被动 · ' + esc(c.short)}</em><i class="chs-bar"><u></u></i></span>
+        <span class="chs-body"><b>${esc(c.name)}</b><em>${c.kind === 'active' ? `<kbd>${lbl}</kbd> 按住蓄力 · 松开释放` : '被动 · ' + esc(c.short)}</em><i class="chs-bar"><u></u></i></span>
       </div>`;
     }
     e.chSlots.innerHTML = html;
@@ -937,6 +937,7 @@ export class Hud {
     for (const slot of e.chSlots.querySelectorAll('.ch-slot[data-id]')) {
       const id = slot.dataset.id, c = CHARM_MAP[id]; if (!c) continue;
       const bar = slot.querySelector('.chs-bar u'), em = slot.querySelector('em'); if (!bar || !em) continue;
+      const lbl = CHARM_SLOT_LABELS[+slot.dataset.slot] || '?';   // v4.7：按键按槽位显示（槽1=G / 槽2=T）
       if (c.kind === 'active') {
         const cd = (p.charmCd && p.charmCd[id]) || 0;
         const charging = p.charmUse && p.charmUse.id === id;
@@ -946,14 +947,14 @@ export class Hud {
         if (charging) {
           const k = Math.min(1, p.charmUse.t / p.charmUse.max);
           bar.style.width = (k * 100).toFixed(0) + '%';
-          em.innerHTML = `<kbd>${c.keyLabel}</kbd> 蓄力中 ${Math.round(k * 100)}%`;
+          em.innerHTML = `<kbd>${lbl}</kbd> 蓄力中 ${Math.round(k * 100)}%`;
         } else if (cd > 0) {
           const mx = Math.max(1, c.cd * ((p.chPass && p.chPass.cdMul) || 1));
           bar.style.width = (Math.max(0, 1 - cd / mx) * 100).toFixed(0) + '%';
-          em.innerHTML = `<kbd>${c.keyLabel}</kbd> 冷却 ${Math.ceil(cd)}s`;
+          em.innerHTML = `<kbd>${lbl}</kbd> 冷却 ${Math.ceil(cd)}s`;
         } else {
           bar.style.width = '100%';
-          em.innerHTML = `<kbd>${c.keyLabel}</kbd> ${p.alive ? '按住蓄力 · 松开释放' : '等待复活'}`;
+          em.innerHTML = `<kbd>${lbl}</kbd> ${p.alive ? '按住蓄力 · 松开释放' : '等待复活'}`;
         }
       } else { bar.style.width = '100%'; }
     }

@@ -6,7 +6,7 @@ import { STATUS, DOT_IDS, DEBUFF_IDS, statusName, statusIcon } from './status.js
 // v3.7：投掷物背包（8 种手雷）+ C4
 const NEW_NADES = () => ({ he: 0, frag: 0, flash: 0, stun: 0, smoke: 0, molotov: 0, incendiary: 0, decoy: 0, gas: 0, cryo: 0 });
 import { ROLES, DEFAULT_ROLE } from './roles.js';
-import { CHARM_MAP, CHARM_KEYS, computePassives, MAX_CHARMS } from './charms.js';   // v3.5：徽章系统（技能即徽章）
+import { CHARM_MAP, CHARM_SLOT_KEYS, CHARM_SLOT_LABELS, charmAtSlot, computePassives, MAX_CHARMS } from './charms.js';   // v3.5：徽章系统（技能即徽章）· v4.7：2 槽 2 键装卸
 
 const R = Math.PI / 180;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -33,6 +33,7 @@ export class Player {
     this.char = this.physics ? this.physics.createCharacter(this.pos.x, this.pos.y, this.pos.z) : null;
     this.yaw = 0; this.pitch = 0;
     this.onGround = true; this.crouch = false; this.crouchT = 0; this.eyeH = 1.66;
+    this.pose = 'stand'; this.sit = null;   // v4.6：姿态（stand / crouch / prone 趴 / supine 仰躺）与就座状态
     this.bobPhase = 0; this.bobAmp = 0; this.speedH = 0; this.stepDist = 0;
     this.jumpHeld = false;
 
@@ -49,7 +50,7 @@ export class Player {
     this.hoverT = 0; this.gliderT = 0; this.cloakT = 0; this.scanT = 0; this.scanR = 50;
     this.lootBoostT = 0; this.bootsT = 0; this.guardT = 0;
     this.grappleT = 0; this.grapple = null;
-    // v3.5：徽章系统 —— 已佩戴徽章（最多 3 枚）/ 被动属性聚合 / 主动技能蓄力与冷却
+    // v3.5：徽章系统 —— 已佩戴徽章（v4.7：最多 2 枚，2 个槽位）/ 被动属性聚合 / 主动技能蓄力与冷却
     this.charms = [];
     this.chPass = computePassives([]);
     this.charmCd = {};            // id -> 剩余冷却秒
@@ -84,6 +85,33 @@ export class Player {
 
   /* -------------------------------- 输入 -------------------------------- */
 
+  /* ── v4.6：姿态系统（点按 C 循环：站 → 蹲 → 趴 → 仰躺）与就座 ── */
+  cyclePose() {
+    if (this.sit) { this.standUp(); return; }
+    const seq = ['stand', 'crouch', 'prone', 'supine'];
+    const cur = seq.indexOf(this.pose || 'stand');
+    this.setPose(seq[(cur + 1) % seq.length]);
+  }
+  setPose(p) {
+    if (!this.alive) return;
+    if (p !== 'stand' && p !== 'crouch' && this.sit) this.standUp();
+    this.pose = p;
+    const label = p === 'crouch' ? '🧎 蹲下（再按 C 趴下）' : p === 'prone' ? '🫃 趴下（匍匐前进 · 再按 C 仰躺）' : p === 'supine' ? '😴 仰躺在地（几乎不能移动 · 再按 C 起身）' : '🧍 站立';
+    if (this.hud && this.hud.notify) this.hud.notify(label, '');
+    if (this.sfx && this.sfx.play && p !== 'stand') this.sfx.play('step', { vol: 0.25 });
+  }
+  standUp() {
+    if (!this.sit) return false;
+    const ex = this.sit.exit || { x: this.sit.x, z: this.sit.z, yaw: this.yaw };
+    this.pos.x = ex.x; this.pos.z = ex.z; this.pos.y = 0.02;
+    if (ex.yaw !== undefined) this.yaw = ex.yaw;
+    this.sit = null; this.crouchT = 0; this.eyeH = Math.max(this.eyeH, 0.9);
+    this.vel.set(0, 0, 0); this._px = ex.x; this._pz = ex.z; this._px = this.pos.x; this._pz = this.pos.z;   // v4.6：同步物理上一位置，避免起身瞬间被「位移反推速度」弹飞
+    if (this.hud && this.hud.notify) this.hud.notify('🚶 起身', '');
+    if (this.sfx && this.sfx.play) this.sfx.play('step', { vol: 0.3 });
+    if (this.physics && this.char) this.physics.teleportCharacter && this.physics.teleportCharacter(this.char, this.pos.x, this.pos.y, this.pos.z);
+    return true;
+  }
   _bindInput() {
     window.addEventListener('keydown', (e) => {
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
@@ -98,11 +126,15 @@ export class Player {
       else if (e.code === 'Digit5') this.switchTo('c4');
       else if (e.code === 'KeyQ') { const l = this.lastWeapon; if (l) this.switchTo(l); }
       else if (e.code === 'KeyX') { this.useSkill(); e.preventDefault(); }   // v1.9：职业技能
-      else if (CHARM_KEYS[e.code]) { if (this.startCharm(CHARM_KEYS[e.code])) e.preventDefault(); }   // v3.5：主动徽章技能（按住蓄力）
+      else if (e.code === 'KeyC' && !e.repeat) { this.cyclePose(); }          // v4.6：点按 C 切换姿态 站 → 蹲 → 趴 → 仰躺；按住 Ctrl 仍是蹲
+      else if (CHARM_SLOT_KEYS.includes(e.code)) {                                 // v4.7：徽章只有 2 个驱动键（槽1=G / 槽2=T），按槽位里的主动徽章蓄力
+        const c = charmAtSlot(this.charms, CHARM_SLOT_KEYS.indexOf(e.code));
+        if (c && this.startCharm(c.id)) e.preventDefault();
+      }
     });
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
-      if (CHARM_KEYS[e.code]) this.releaseCharmByKey(e.code);      // v3.5：松开 = 释放蓄力技能
+      if (CHARM_SLOT_KEYS.includes(e.code)) this.releaseCharmByCode(e.code);      // v4.7：松开槽位键 = 释放该槽正在蓄力的徽章
     });
     window.addEventListener('blur', () => { this.keys.clear(); this.mouse.left = false; this.mouse.right = false; this.cancelCharm(); });
 
@@ -298,15 +330,15 @@ export class Player {
     if (this.charms.length >= MAX_CHARMS) return { ok: false, why: `最多佩戴 ${MAX_CHARMS} 枚徽章（先在背包徽章栏里点一枚卸下）` };
     this.charms.push(id);
     this.recomputeCharms(); this.syncCharms();
-    const tip = c.kind === 'active' ? `按住 ${c.keyLabel} 蓄力，松开释放` : c.short;
-    return { ok: true, msg: `已佩戴「${c.name}」：${tip}` };
+    const tip = c.kind === 'active' ? `装在徽章槽 ${this.charms.length}（按住 ${CHARM_SLOT_LABELS[this.charms.length - 1]} 蓄力，松开释放）` : c.short;
+    return { ok: true, msg: `已装上「${c.name}」：${tip}` };
   }
 
   unequipCharm(id) {
     const i = this.charms.indexOf(id);
     if (i < 0) return { ok: false, why: '没有佩戴这枚徽章' };
     this.charms.splice(i, 1);
-    if (this.charmUse && this.charmUse.id === id) this.cancelCharm();
+    if (this.charmUse && (this.charmUse.id === id || this.charms[this.charmUse.slot] !== this.charmUse.id)) this.cancelCharm();   // v4.7：卸下或槽位前移导致按键变化 → 取消蓄力
     this.recomputeCharms(); this.syncCharms();
     return { ok: true, msg: `已卸下「${CHARM_MAP[id].name}」（放回背包）` };
   }
@@ -330,7 +362,7 @@ export class Player {
     if (this.charmUse) return false;
     const cd = this.charmCd[id] || 0;
     if (cd > 0) { this.hud.notify(`${c.name} 冷却中（${Math.ceil(cd)} 秒）`, 'warn'); this.sfx.play('deny', { vol: 0.5 }); return false; }
-    this.charmUse = { id, t: 0, max: c.charge, tick: 0, snd: 0, healed: 0, fullSnd: false };
+    this.charmUse = { id, slot: this.charms.indexOf(id), t: 0, max: c.charge, tick: 0, snd: 0, healed: 0, fullSnd: false };   // v4.7：记住槽位
     this.sfx.play('charge', { vol: 0.6 });
     return true;
   }
@@ -341,9 +373,10 @@ export class Player {
     if (this.hud && this.hud.setCharge) this.hud.setCharge(0, null);
   }
 
-  releaseCharmByKey(code) {
-    const id = CHARM_KEYS[code];
-    if (!id || !this.charmUse || this.charmUse.id !== id) return;
+  releaseCharmByCode(code) {
+    const slot = CHARM_SLOT_KEYS.indexOf(code); if (slot < 0) return;
+    const c = charmAtSlot(this.charms, slot);
+    if (!c || !this.charmUse || this.charmUse.id !== c.id) return;
     this.releaseCharm();
   }
 
@@ -389,7 +422,7 @@ export class Player {
     const u = this.charmUse;
     if (u) {
       const c = CHARM_MAP[u.id];
-      if (!this.alive || this.frozen || !this.charms.includes(u.id)) { this.cancelCharm(); }
+      if (!this.alive || this.frozen || this.charms[u.slot] !== u.id) { this.cancelCharm(); }   // v4.7：卸下/换槽立即中断蓄力
       else {
         u.t = Math.min(u.max, u.t + dt);
         const k = u.t / u.max;
@@ -740,6 +773,7 @@ export class Player {
     if (this.char) this.physics.teleportCharacter(this.char, x, y, z);
     this._px = x; this._pz = z;
     this.yaw = yaw || 0; this.pitch = 0; this.onGround = true; this.crouch = false; this.crouchT = 0; this.eyeH = 1.66;
+    this.pose = 'stand'; this.sit = null;   // v4.6：重生恢复站姿 / 清除就座
     this.recoverPitch = 0; this.recoverYaw = 0; this.alive = true; this.hp = 100;
     this.wounds = {}; this.severedLocal = {}; this.painFx = 0; this.painRoll = 0; this.heartT = 0;   // v3.9：重生清除疼痛 / 断肢
     this.st = {}; this.regenT = 0; this.kdK = 0; this._stCoughT = 0;                                   // v4.0：重生清除全部状态 / 持续伤害
@@ -1688,11 +1722,19 @@ export class Player {
     if (this.charmUse && (this.blocked() || !this.enabled)) this.cancelCharm();
     const canMove = inputActive && !this.frozen;
     const K = this.keys;
-    const wantCrouch = canMove && (K.has('ControlLeft') || K.has('KeyC'));
+    if (this.sit) {   // v4.6：坐在椅上 —— 移动 / 跳 / 开火以外的动作键回应为起身
+      if (canMove && (K.has('KeyW') || K.has('KeyA') || K.has('KeyS') || K.has('KeyD') || K.has('Space'))) this.standUp();
+    }
+    if (this.pose !== 'stand' && this.pose !== 'crouch' && !this.onGround && this.vel.y < -2 && this.pose !== 'stand') this.setPose('stand');   // 被炸飞 / 高处下落自动起身
+    const holdCrouch = canMove && K.has('ControlLeft');
+    const lowPose = this.pose === 'prone' || this.pose === 'supine';
+    const wantCrouch = holdCrouch || this.pose === 'crouch' || lowPose;
     this.crouch = wantCrouch;
     this.crouchT += ((this.crouch ? 1 : 0) - this.crouchT) * Math.min(1, dt * 12);
-    const eyeTarget = (this.hasStatus('knockdown') ? 0.58 : 1.66) - 0.54 * this.crouchT;   // v4.0：倒地时镜头贴地
-    this.eyeH += (eyeTarget - this.eyeH) * Math.min(1, dt * 14);
+    const eyeTarget = this.sit ? this.sit.eyeH
+      : this.pose === 'prone' ? 0.46 : this.pose === 'supine' ? 0.27
+      : (this.hasStatus('knockdown') ? 0.58 : 1.66) - 0.54 * this.crouchT;   // v4.0：倒地时镜头贴地；v4.6：趴 / 仰躺贴地
+    this.eyeH += (eyeTarget - this.eyeH) * Math.min(1, dt * (this.sit ? 9 : 14));
 
     let maxSpeed = 5.1 * (def.speed || 1);
     if (this.adrenT > 0) maxSpeed *= 1.25;   // 肾上腺素：移速 +25%
@@ -1706,6 +1748,8 @@ export class Player {
     if (this.furyT > 0) maxSpeed *= 1.22;                                               // v3.5 血怒：移速 +22%
     maxSpeed *= this._stMoveMul();                                                      // v4.0：状态移速倍率（眩晕 0.5 / 倒地 0.28 / 冻伤 0.65 / 燃烧 0.9 / 中毒 0.85 / 呛烟 0.88 / 致盲 0.8）
     if (this.wounds.legL || this.wounds.legR) maxSpeed *= (this.severedLocal.legL || this.severedLocal.legR) ? 0.58 : 0.8;   // v3.9：腿部受伤 / 断腿 → 瘸腿减速
+    if (this.pose === 'prone') maxSpeed *= 0.38; else if (this.pose === 'supine') maxSpeed *= 0.14;   // v4.6：匍匐 / 仰躺蠕行
+    if (this.sit) maxSpeed = 0;
     if (this.charmUse && CHARM_MAP[this.charmUse.id]) maxSpeed *= (CHARM_MAP[this.charmUse.id].chargeSlow || 0.75);   // 蓄力时减速
     if (this.dash) maxSpeed = 0;                                                        // 冲刺期间由冲刺速度接管
 
@@ -1715,6 +1759,7 @@ export class Player {
       if (K.has('KeyS') || K.has('ArrowDown')) f -= 1;
       if (K.has('KeyD') || K.has('ArrowRight')) r += 1;
       if (K.has('KeyA') || K.has('ArrowLeft')) r -= 1;
+      if (this.sit) { f = 0; r = 0; }
     }
     const fwdH = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     const rightH = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
@@ -1727,7 +1772,7 @@ export class Player {
       const k = Math.min(1, dt * 11);
       this.vel.x += (wish.x - this.vel.x) * k;
       this.vel.z += (wish.z - this.vel.z) * k;
-      if (canMove && K.has('Space') && !this.jumpHeld && !this._stBlocksJump()) {   // v4.0：眩晕 / 倒地禁止起跳
+      if (canMove && K.has('Space') && !this.jumpHeld && !this._stBlocksJump() && this.pose === 'stand' && !this.sit) {   // v4.0：眩晕 / 倒地禁止起跳；v4.6 蹲/趴/仰躺/就座不许跳
         this.vel.y = 5.75 * (this.bootsT > 0 ? 1.45 : 1) * this._stJumpMul(); this.onGround = false; this.jumpHeld = true;   // v3.1 弹簧战靴 +45%；v4.0 冻伤跳跃变矮
         this.sfx.play('jump', { vol: 0.6 });
       }
@@ -1802,6 +1847,7 @@ export class Player {
       if (this.onGround) { if (floor <= this.pos.y + 0.46 && floor >= this.pos.y - 0.5) this.pos.y = floor; else if (floor < this.pos.y - 0.5) this.onGround = false; }
       else if (this.pos.y <= floor) { this.pos.y = floor; this.vel.y = 0; this.onGround = true; }
     }
+    if (this.sit) { this.pos.x = this.sit.x; this.pos.z = this.sit.z; this.pos.y = 0.02; this.vel.x = 0; this.vel.z = 0; }   // v4.6：就座锁定座位
     this.speedH = this.char && dt > 1e-4 ? Math.hypot(movedX, movedZ) / dt : Math.hypot(this.vel.x, this.vel.z);
 
     // v3.8：玻璃已碎的窗洞 → 朝窗户跑过去时自动撑窗翻越（向上小跳 ≈0.75m，轻松跨过 0.42m 窗台）
@@ -1890,7 +1936,8 @@ export class Player {
       this.pos.y + this.eyeH + bobY + (Math.random() - 0.5) * shake * 0.05,
       this.pos.z + (Math.random() - 0.5) * shake * 0.05
     );
-    this.camera.rotation.set(this.pitch + (Math.random() - 0.5) * shake * 0.02 + stPitch + kdPitch, this.yaw + (Math.random() - 0.5) * shake * 0.02 + stYaw, Math.sin(this.bobPhase) * 0.004 * this.bobAmp + (Math.random() - 0.5) * shake * 0.03 + (this.painRoll || 0) * this.painFx + limpRoll + stRoll + kdRoll);
+    const poseRoll = this.pose === 'prone' ? 0.10 : this.pose === 'supine' ? -0.16 : this.sit ? (this.sit.type === 'lounge' ? -0.08 : -0.025) : 0;   // v4.6：趴/仰躺/坐躺的镜头倾角
+    this.camera.rotation.set(this.pitch + (Math.random() - 0.5) * shake * 0.02 + stPitch + kdPitch + (this.sit && this.sit.type === 'lounge' ? -0.10 : 0), this.yaw + (Math.random() - 0.5) * shake * 0.02 + stYaw, Math.sin(this.bobPhase) * 0.004 * this.bobAmp + (Math.random() - 0.5) * shake * 0.03 + (this.painRoll || 0) * this.painFx + limpRoll + stRoll + kdRoll + poseRoll);
 
     // FOV（开镜）
     const targetFov = (75 + (this.adrenT > 0 ? 6 : 0)) / (this.scopeLevel ? this.scopeZoom : 1);   // v4.0：兴奋状态 FOV +6（视野变宽）
@@ -1900,7 +1947,7 @@ export class Player {
     }
 
     /* ---------- 开火 / 动作 ---------- */
-    if (canMove) {
+    if (canMove && !this.sit) {
       if (!this.mouse.left) this.fireLatch = false;
       const autoLike = def.auto || def.slot === 'knife' || def.type === 'grenade';
       const wantFire = autoLike ? this.mouse.left : (this.mouse.left && !this.fireLatch);

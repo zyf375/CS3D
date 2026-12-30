@@ -1,6 +1,8 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // v3.5 徽章系统（Charm）—— 「技能即徽章，徽章即护符」
-//   · 灵感来自《空洞骑士》的护符（徽章）：最多同时佩戴 3 枚
+//   · 灵感来自《空洞骑士》的护符（徽章）：最多同时佩戴 2 枚（2 个徽章槽）
+//   · v4.7：徽章改「装卸」制 —— 只有 2 个槽位、2 个驱动键：槽1 = G，槽2 = T
+//     任意主动徽章装进哪个槽位就用哪个键驱动（别再占 U / J / K / L 的键位）；被动徽章装上即生效
 //   · 两类徽章：
 //       主动技能徽章（kind:'active'）—— 按住指定按键蓄力，松开释放（可蓄力，有冷却）
 //       被动属性徽章（kind:'passive'）—— 直接提升整体属性（移速 / 换弹 / 扩散 / 减伤 / 赏金…）
@@ -10,55 +12,64 @@
 //   · 徽章不可出售、商店不出售（只能摸箱子获得）
 // ═══════════════════════════════════════════════════════════════════════════
 
-export const MAX_CHARMS = 3;
+export const MAX_CHARMS = 2;
 
-// 每个主动技能徽章的固定触发键（装备后生效；按住蓄力，松开释放）
-// G 震地 / T 疾影 / U 回春 / J 圣盾 / K 贯日炮 / L 血怒
-// （避开 C 蹲、V 建造、F 交互、R 换弹、X 职业技能、Z 功能道具、Y 聊天、B 商店、I 背包、H 治疗）
-export const CHARM_KEYS = { KeyG: 'ch_quake', KeyT: 'ch_blitz', KeyU: 'ch_mend', KeyJ: 'ch_ward', KeyK: 'ch_rail', KeyL: 'ch_fury' };
+// v4.7：徽章驱动键只保留 2 个 —— 槽位 1 = G，槽位 2 = T（装到哪个槽就用哪个键；避开了 U/J/K/L）
+export const CHARM_SLOT_KEYS = ['KeyG', 'KeyT'];
+export const CHARM_SLOT_LABELS = ['G', 'T'];
+export function charmSlotOfCode(code) { return CHARM_SLOT_KEYS.indexOf(code); }
+export function charmAtSlot(ids, slot) {
+  const id = (ids || [])[slot];
+  const c = id && CHARM_MAP[id];
+  return c && c.kind === 'active' ? c : null;
+}
+export function charmSlotLabel(ids, id) {
+  const i = (ids || []).indexOf(id);
+  return i >= 0 && i < CHARM_SLOT_LABELS.length ? CHARM_SLOT_LABELS[i] : '—';
+}
 
 export const CHARM_LIST = [
   /* ───────────── 主动技能徽章（6 枚 · 蓄力释放） ───────────── */
   {
-    id: 'ch_quake', name: '震地徽章', kind: 'active', rarity: 'legendary', key: 'KeyG', keyLabel: 'G',
+    id: 'ch_quake', name: '震地徽章', kind: 'active', rarity: 'legendary',
     ico: '🌋', color: '#ffb347', cd: 14, charge: 1.8, minFrac: 0.15,
-    short: '按住 G 蓄力 · 松开释放震地冲击波',
-    desc: '按住 G 蓄力（最长 1.8 秒），松开以自身为中心引爆震地冲击波：半径 3.2 → 7.8 米，伤害 20 → 90 + 击退，能震裂墙体与掩体。蓄力时移速 -35%。冷却 14 秒。',
+    short: '按住槽位键蓄力 · 松开释放震地冲击波',
+    desc: '装在哪个徽章槽就用哪个键（槽1 = G / 槽2 = T）。按住蓄力（最长 1.8 秒），松开以自身为中心引爆震地冲击波：半径 3.2 → 7.8 米，伤害 20 → 90 + 击退，能震裂墙体与掩体。蓄力时移速 -35%。冷却 14 秒。',
     fx: 'quake', chargeSlow: 0.65, cdMin: 2.5,
   },
   {
-    id: 'ch_blitz', name: '疾影徽章', kind: 'active', rarity: 'epic', key: 'KeyT', keyLabel: 'T',
+    id: 'ch_blitz', name: '疾影徽章', kind: 'active', rarity: 'epic',
     ico: '⚡', color: '#5fd7ff', cd: 12, charge: 1.2, minFrac: 0.15,
-    short: '按住 T 蓄力 · 松开向前瞬闪冲刺',
-    desc: '按住 T 蓄力（最长 1.2 秒），松开向准星方向瞬闪冲刺 4.5 → 15.5 米，冲刺途中无敌 0.3 秒并留下蓝色残影，穿过的敌人受到 25 → 45 伤害。冷却 12 秒。',
+    short: '按住槽位键蓄力 · 松开向前瞬闪冲刺',
+    desc: '装在哪个徽章槽就用哪个键（槽1 = G / 槽2 = T）。按住蓄力（最长 1.2 秒），松开向准星方向瞬闪冲刺 4.5 → 15.5 米，冲刺途中无敌 0.3 秒并留下蓝色残影，穿过的敌人受到 25 → 45 伤害。冷却 12 秒。',
     fx: 'blitz', chargeSlow: 0.8, cdMin: 3,
   },
   {
-    id: 'ch_mend', name: '回春徽章', kind: 'active', rarity: 'rare', key: 'KeyU', keyLabel: 'U',
+    id: 'ch_mend', name: '回春徽章', kind: 'active', rarity: 'rare',
     ico: '💚', color: '#6cf59a', cd: 16, charge: 2.0, minFrac: 0.1, channel: true,
-    short: '按住 U 引导治疗 · 每秒回复 24 生命',
-    desc: '按住 U 持续引导生命能量（最多 2 秒）：每秒回复 24 点生命值，松开即停止并进入冷却（至少引导 0.2 秒才消耗冷却）。引导时移速 -45%。冷却 16 秒。',
+    short: '按住槽位键引导治疗 · 每秒回复 24 生命',
+    desc: '装在哪个徽章槽就用哪个键（槽1 = G / 槽2 = T）。按住持续引导生命能量（最多 2 秒）：每秒回复 24 点生命值，松开即停止并进入冷却（至少引导 0.2 秒才消耗冷却）。引导时移速 -45%。冷却 16 秒。',
     fx: 'mend', chargeSlow: 0.55, cdMin: 2,
   },
   {
-    id: 'ch_ward', name: '圣盾徽章', kind: 'active', rarity: 'rare', key: 'KeyJ', keyLabel: 'J',
+    id: 'ch_ward', name: '圣盾徽章', kind: 'active', rarity: 'rare',
     ico: '🛡', color: '#ffd86b', cd: 18, charge: 1.5, minFrac: 0.15,
-    short: '按住 J 蓄力 · 松开获得护盾与减伤',
-    desc: '按住 J 蓄力（最长 1.5 秒），松开立刻获得 20 → 65 点护甲护盾，并在 5 → 7 秒内受到的伤害 -25%，身边展开金色护盾罩。冷却 18 秒。',
+    short: '按住槽位键蓄力 · 松开获得护盾与减伤',
+    desc: '装在哪个徽章槽就用哪个键（槽1 = G / 槽2 = T）。按住蓄力（最长 1.5 秒），松开立刻获得 20 → 65 点护甲护盾，并在 5 → 7 秒内受到的伤害 -25%，身边展开金色护盾罩。冷却 18 秒。',
     fx: 'ward', chargeSlow: 0.7, cdMin: 2.5,
   },
   {
-    id: 'ch_rail', name: '贯日徽章', kind: 'active', rarity: 'legendary', key: 'KeyK', keyLabel: 'K',
+    id: 'ch_rail', name: '贯日徽章', kind: 'active', rarity: 'legendary',
     ico: '☀', color: '#ff7a59', cd: 16, charge: 2.0, minFrac: 0.2,
-    short: '按住 K 蓄力 · 松开射出贯日高能光束',
-    desc: '按住 K 蓄力（最长 2 秒），松开射出一道 70 米长的高能光束：穿透沿途所有敌人，伤害 30 → 120，并在终点爆开；可熔断墙体与掩体。冷却 16 秒。',
+    short: '按住槽位键蓄力 · 松开射出贯日高能光束',
+    desc: '装在哪个徽章槽就用哪个键（槽1 = G / 槽2 = T）。按住蓄力（最长 2 秒），松开射出一道 70 米长的高能光束：穿透沿途所有敌人，伤害 30 → 120，并在终点爆开；可熔断墙体与掩体。冷却 16 秒。',
     fx: 'rail', chargeSlow: 0.6, cdMin: 3,
   },
   {
-    id: 'ch_fury', name: '血怒徽章', kind: 'active', rarity: 'epic', key: 'KeyL', keyLabel: 'L',
+    id: 'ch_fury', name: '血怒徽章', kind: 'active', rarity: 'epic',
     ico: '🔥', color: '#ff4d4d', cd: 22, charge: 1.0, minFrac: 0.3,
-    short: '按住 L 蓄力 · 松开进入 6~9 秒血怒',
-    desc: '按住 L 蓄力（最长 1 秒），松开后进入 6 → 9 秒的血怒状态：移速 +22%、射速 +30%、换弹速度 +30%，全身泛起红色怒气。冷却 22 秒。',
+    short: '按住槽位键蓄力 · 松开进入 6~9 秒血怒',
+    desc: '装在哪个徽章槽就用哪个键（槽1 = G / 槽2 = T）。按住蓄力（最长 1 秒），松开后进入 6 → 9 秒的血怒状态：移速 +22%、射速 +30%、换弹速度 +30%，全身泛起红色怒气。冷却 22 秒。',
     fx: 'fury', chargeSlow: 0.75, cdMin: 3,
   },
 
@@ -117,6 +128,43 @@ export const CHARM_LIST = [
     desc: 'X 键职业技能的冷却时间缩短 25%，所有主动徽章技能的冷却时间缩短 20%。',
     passive: { skillCdMul: 0.75, cdMul: 0.8 },
   },
+  /* ───────────── v4.6 新增 6 枚被动徽章（6 主动 + 15 被动 = 21 枚） ───────────── */
+  {
+    id: 'ch_steady', name: '沉稳徽章', kind: 'passive', rarity: 'rare', ico: '🎖', color: '#8fb8ff',
+    short: '扩散 -12% · 换弹速度 +8%',
+    desc: '所有武器子弹扩散降低 12%，换弹时间缩短 8%。佩戴即生效，中远距离点射更稳。',
+    passive: { spread: 0.88, reload: 0.92 },
+  },
+  {
+    id: 'ch_medic', name: '战地医师徽章', kind: 'passive', rarity: 'uncommon', ico: '⚕', color: '#7dffb0',
+    short: '击杀回复 10 生命 · 受伤 -5%',
+    desc: '每击杀一名敌人回复 10 点生命，同时受到的所有伤害降低 5%。',
+    passive: { killHeal: 10, dmgTaken: 0.95 },
+  },
+  {
+    id: 'ch_miser', name: '勤俭徽章', kind: 'passive', rarity: 'common', ico: '🧾', color: '#e6c46a',
+    short: '出售回收 +15% · 搜刮快 15%',
+    desc: '商店出售物品的回收价 +15%，翻找容器与尸体耗时缩短 15%。',
+    passive: { sellMul: 1.15, searchMul: 1.15 },
+  },
+  {
+    id: 'ch_jugg', name: '重装徽章', kind: 'passive', rarity: 'epic', ico: '🛡', color: '#9aa8b8',
+    short: '受伤 -10% · 移速 -4%',
+    desc: '沉甸甸的钢板护符：受到的所有伤害降低 10%，但移动速度略降 4%。适合硬扛正面火力的重装打法。',
+    passive: { dmgTaken: 0.90, move: 0.96 },
+  },
+  {
+    id: 'ch_rapid', name: '快手徽章', kind: 'passive', rarity: 'rare', ico: '⚡', color: '#ffd166',
+    short: '换弹快 15% · 切枪快 12%',
+    desc: '换弹速度提升 15%，切枪 / 掏枪速度提升 12%。',
+    passive: { reload: 0.85, draw: 0.88 },
+  },
+  {
+    id: 'ch_luck', name: '幸运徽章', kind: 'passive', rarity: 'uncommon', ico: '🍀', color: '#6ee7a8',
+    short: '击杀赏金 +10% · 搜刮快 20%',
+    desc: '击杀敌人的赏金 +10%，翻找容器 / 开保险柜 / 拿取物品的耗时缩短 20%。',
+    passive: { killMul: 1.10, searchMul: 1.20 },
+  },
 ];
 
 export const CHARM_MAP = Object.fromEntries(CHARM_LIST.map(c => [c.id, c]));
@@ -161,11 +209,6 @@ export function activeCharms(ids) {
   return (ids || []).filter(id => CHARM_MAP[id] && CHARM_MAP[id].kind === 'active');
 }
 
-export function charmByKey(ids, code) {
-  const id = CHARM_KEYS[code];
-  if (!id) return null;
-  return (ids || []).includes(id) ? CHARM_MAP[id] : null;
-}
 
 /* ───────────── 全图徽章分配（确定性 · 全服统一） ─────────────
  * 重要武器箱 id 形如 wcase_1 … wcase_6（slot 1..6）。

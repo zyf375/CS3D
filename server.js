@@ -7,7 +7,7 @@
  *  - v3.0：阵地战工事大全 —— 新增 10 种可被摧毁工事（铁丝网 / HESCO / 钢铁路障 / 龙牙 / 碉堡 / 哨卡 / 哨塔 / 雷达站 / 弹药箱 / 急救站）
  *  - v3.1：功能道具大全 —— 商店 10 种功能道具 + 隐身 fx 联机同步
  *  - v3.2：P2P 网络层 —— 按 IP 记席位（命数 / 金钱 / 击杀，断线重进续接原命数，同 IP 顶号）；WebRTC 房间信令中转（rtc）；服务器改房间（/room /move · HTTP /api/move · roomchange）
- *  - v3.5：徽章系统（技能即徽章）—— 15 枚徽章（6 主动蓄力 G/T/U/J/K/L + 9 被动），最多佩戴 3 枚；6 个重要武器箱每局各 1 枚；服务端白名单 charms / skillHit / 铁壁减伤 / 血玉回血 / 贪婪赏金
+ *  - v3.5：徽章系统（技能即徽章）—— 21 枚徽章（6 主动 + 15 被动），v4.7 起 2 槽装卸、主动徽章只用 G/T 两键驱动；6 个重要武器箱每局各 1 枚；服务端白名单 charms / skillHit / 铁壁减伤 / 血玉回血 / 贪婪赏金
  *  - v3.9：全场景粒子 · 人物疼痛 · 断肢系统 —— 血雾/血滴/血泊贴花/枪口硝烟/爆炸余烬尘浪烟柱/火焰余烬/脚步扬尘/空气浮尘；受击后仰硬直+闷哼+弹孔血迹+屏幕血溅+濒死心跳；左右臂/左右腿细分命中、肢体耐久（服务器手臂 65 / 腿 90 权威结算）、断肢（隐藏肢体+血肉白骨断面+断肢 Rapier3D 刚体飞出+持续滴血+布娃娃缺肢+重生恢复），联机广播 {t:'limb',id,part,by}
  *  - v3.8：真实窗户与物理破碎 —— 全部 114 栋可进入建筑 2848 扇可破坏玻璃窗（子弹/近战/爆炸一枪整扇碎、碎后可翻窗穿过、联机 destr 同步）；楼梯隐形斜坡（公寓外挂梯 + 6 座地铁/地下街入口）；室内/地下/楼梯/高架声学总线（低通+混响+回声）与 7 种材质脚步；Rapier3D 分材质碎片（玻璃/木板条/金属片/混凝土块）与动态道具耐久（木箱/高箱/油桶）
  *  - v3.7：武器扩展 —— 32 → 42 把枪（+10 把：双持贝瑞塔/92式/短剑/MP5SD/截短霰弹/SPAS-12/HK416/AK-74M/M82/PKM）+ 程序化枪模精修（导轨/散热孔/弹匣肋条/夜光机瞄/消音器/全息瞄具/两脚架/战术灯）+ 4 种新手雷（破片/震撼/燃烧弹/诱饵）+ C4 炸弹（T 购买 · 埋设 35s 引爆 · CT 按住 F 拆弹 5s · 服务器权威裁定回合胜负）
@@ -24,7 +24,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { LanDiscovery } = require('./lan-discovery');
 
-const VERSION = '4.5';
+const VERSION = '4.7';
 const PORT = parseInt(process.env.PORT || '8090', 10);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const TICK_MS = 50;               // 20Hz 逻辑帧
@@ -165,12 +165,13 @@ const KILL_REWARD = {
   he: 300, frag: 300, molotov: 300, incendiary: 300, stun: 300, decoy: 150, c4: 300, gas: 300, cryo: 300, default: 300,
 };
 // ══════════ v3.5：徽章系统（技能即徽章）—— 严格白名单（与客户端 public/js/charms.js 一致）══════════
-//   佩戴上限 3 枚；短 cd：ch_iron（铁壁：受伤 -12%）/ ch_vital（血玉：击杀回 25 血）/ ch_greed（贪婪：击杀赏金 +15%）
+//   佩戴上限 v4.7 起 2 枚（2 槽装卸 · 驱动键只留 G/T）；短 cd：ch_iron（铁壁：受伤 -12%）/ ch_vital（血玉：击杀回 25 血）/ ch_greed（贪婪：击杀赏金 +15%）
 const CHARM_IDS = new Set([
   'ch_quake', 'ch_blitz', 'ch_mend', 'ch_ward', 'ch_rail', 'ch_fury',
   'ch_iron', 'ch_vital', 'ch_swift', 'ch_hunter', 'ch_eagle', 'ch_greed', 'ch_scav', 'ch_ammo', 'ch_focus',
+  'ch_steady', 'ch_medic', 'ch_miser', 'ch_jugg', 'ch_rapid', 'ch_luck',   // v4.6：+6 枚被动徽章
 ]);
-const CHARM_MAX = 3;
+const CHARM_MAX = 2;   // v4.7：徽章改为 2 槽装卸制（槽1=G / 槽2=T）
 function sanitizeCharms(list) {
   if (!Array.isArray(list)) return [];
   const out = [];
@@ -467,7 +468,7 @@ class Room {
         resumed: !!p.resumed,                                                                        // v3.2：本局续接席位进来的
         lives: p.lives === undefined ? LIVES_PER_PLAYER : p.lives,                                   // v2.3：剩余命数
         respawnIn: (!p.alive && p.respawnAt) ? Math.max(0, Math.ceil((p.respawnAt - Date.now()) / 1000)) : 0,
-        charms: Array.isArray(p.charms) ? p.charms : [],                                              // v3.5：佩戴的徽章（最多 3 枚）
+        charms: Array.isArray(p.charms) ? p.charms : [],                                              // v3.5：佩戴的徽章（v4.7：最多 2 枚）
       });
     }
     return arr;
@@ -1054,6 +1055,8 @@ function onMessage(ws, raw) {
         dmg = afterArmor;
       }
       if (hasCharm(target, 'ch_iron')) dmg *= 0.88;          // v3.5 铁壁徽章：受伤 -12%
+      if (hasCharm(target, 'ch_jugg')) dmg *= 0.90;          // v4.6 重装徽章：受伤 -10%
+      if (hasCharm(target, 'ch_medic')) dmg *= 0.95;         // v4.6 战地医师徽章：受伤 -5%
       dmg = Math.max(1, Math.round(dmg));
       target.hp = Math.max(0, target.hp - dmg);
       if (armorLoss > 0) target.armor = Math.max(0, target.armor - armorLoss);
@@ -1309,7 +1312,7 @@ function onMessage(ws, raw) {
       break;
     }
     case 'charms': {
-      // v3.5：同步佩戴的徽章（最多 3 枚 · 白名单校验 · 上限 3）→ 写入席位（重进续接）→ 广播 roster
+      // v4.7：同步装配的徽章（2 槽 · 白名单校验 · 上限 2）→ 写入席位（重进续接）→ 广播 roster
       const list = sanitizeCharms(msg.list || msg.charms);
       const old = Array.isArray(p.charms) ? p.charms : [];
       if (list.length === old.length && list.every((x, i) => x === old[i])) return;

@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { WEAPONS } from './weapons.js';
-import { CHARM_LIST, CHARM_MAP, MAX_CHARMS, badgeIdForCase } from './charms.js';   // v3.5：徽章系统（技能即徽章）
+import { CHARM_LIST, CHARM_MAP, MAX_CHARMS, CHARM_SLOT_LABELS, badgeIdForCase } from './charms.js';   // v3.5：徽章系统（技能即徽章）· v4.7：2 槽 2 键
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -92,13 +92,13 @@ export const ITEMS = {
     desc: '立刻展开能量护盾：+70 护甲，且 6 秒内受到的伤害 -35%' },
 };
 
-// ── v3.5：徽章（Charm）—— 技能即徽章、徽章即护符；「主动技能」按住对应键蓄力松开释放，「被动属性」佩戴即生效；每人最多佩戴 3 枚 ──
+// ── v3.5：徽章（Charm）—— 技能即徽章、徽章即护符；「主动技能」按住槽位键（槽1=G / 槽2=T）蓄力松开释放，「被动属性」装上即生效；v4.7 每人 2 个徽章槽（装卸式）──
 //    只能从「重要武器箱」（全图一局固定 6 个）里摸到，不能购买、不可出售
 for (const c of CHARM_LIST) {
   ITEMS[c.id] = {
     name: c.name, rarity: c.rarity, cat: 'badge', value: 0, stack: 1, ico: c.ico, charm: true,
-    kindLabel: c.kind === 'active' ? `主动技能 · 按 ${c.keyLabel} 蓄力` : '被动属性',
-    desc: '【' + (c.kind === 'active' ? `主动技能 · 按住 ${c.keyLabel} 蓄力 / 松开释放` : '被动属性') + '】' + c.desc,
+    kindLabel: c.kind === 'active' ? '主动技能 · 装入槽位后按住 G / T 蓄力' : '被动属性',
+    desc: '【' + (c.kind === 'active' ? '主动技能 · 装入槽位 1 用 G、槽位 2 用 T（按住蓄力 / 松开释放）' : '被动属性') + '】' + c.desc,
   };
 }
 
@@ -1078,7 +1078,7 @@ _buildContainerMesh(kind) {
         const d = ITEMS[s.id]; const r = RARITY[d.rarity];
         const badge = d.cat === 'badge';
         return `<button type="button" class="inv-tile${badge ? ' charm-tile' : ''}" data-c="${c.key}" data-i="${i}" style="--rc:${badge ? (CHARM_MAP[s.id] || {}).color || r.color : r.color}" title="${esc(d.name)}：${esc(d.desc || '')}">
-          <span class="it-ico">${d.ico}</span><span class="it-n">${esc(d.name)}</span>${s.n > 1 ? `<span class="it-c">×${s.n}</span>` : ''}<span class="it-v">${badge ? '点击佩戴' : '$' + (d.value || 0) * s.n}</span>
+          <span class="it-ico">${d.ico}</span><span class="it-n">${esc(d.name)}</span>${s.n > 1 ? `<span class="it-c">×${s.n}</span>` : ''}<span class="it-v">${badge ? '点击装上' : '$' + (d.value || 0) * s.n}</span>
         </button>`;
       }).join('');
       return `<div class="inv-sec"><h6>${c.name} <small>${c.arr.filter(Boolean).length}/${c.arr.length}</small></h6><div class="inv-grid">${tiles}</div></div>`;
@@ -1101,7 +1101,7 @@ _buildContainerMesh(kind) {
     }
   }
 
-  // v3.5：背包顶部「徽章栏」（3 格）—— 已佩戴的徽章点击即可卸下；盒内提示主动技能按键与冷却
+  // v3.5：背包顶部「徽章栏」（v4.7：2 格 · 槽1=G / 槽2=T）—— 点击已装徽章卸下；盒内提示主动技能按键与冷却
   _charmBarHtml() {
     const p = this.player;
     const eq = (p && p.charms) || [];
@@ -1111,13 +1111,13 @@ _buildContainerMesh(kind) {
       if (!id || !CHARM_MAP[id]) { slots.push(`<div class="charm-slot empty"><span class="cs-ico">◇</span><span class="cs-name">空槽位</span></div>`); continue; }
       const c = CHARM_MAP[id];
       const cdLeft = p && p.charmCd && p.charmCd[id] > 0 ? p.charmCd[id] : 0;
-      const tag = c.kind === 'active' ? `<kbd>${c.keyLabel}</kbd> 主动 · 蓄力` : '被动属性';
+      const tag = c.kind === 'active' ? `<kbd>${CHARM_SLOT_LABELS[i]}</kbd> 主动 · 蓄力` : '被动属性';
       slots.push(`<button type="button" class="charm-slot${c.kind === 'active' ? ' active' : ''}" data-id="${id}" style="--cc:${c.color}" title="${esc(c.name)}：${esc(c.desc)}（点击卸下）">
         <span class="cs-ico">${c.ico}</span><span class="cs-name">${esc(c.name)}<em>${tag}</em></span>${cdLeft > 0 ? `<span class="cs-cd">${cdLeft.toFixed(0)}s</span>` : ''}
       </button>`);
     }
-    const activeHelp = eq.map(id => CHARM_MAP[id]).filter(c => c && c.kind === 'active').map(c => `<b style="color:${c.color}">[${c.keyLabel}]</b> ${esc(c.short)}`).join(' · ');
-    return `<div class="inv-sec charm-sec"><h6>徽章栏 <small>${eq.length}/${MAX_CHARMS} 枚 · 点击卸下 · 被动佩戴即生效 / 主动按住按键蓄力松开释放</small></h6>
+    const activeHelp = eq.map((id, i) => ({ c: CHARM_MAP[id], k: CHARM_SLOT_LABELS[i] })).filter(x => x.c && x.c.kind === 'active').map(x => `<b style="color:${x.c.color}">[${x.k}]</b> ${esc(x.c.short)}`).join(' · ');
+    return `<div class="inv-sec charm-sec"><h6>徽章栏 <small>${eq.length}/${MAX_CHARMS} 枚 · 点徽章装卸 · 被动装上即生效 / 主动按住槽位键（槽1=G · 槽2=T）蓄力松开释放</small></h6>
       <div id="charm-bar" class="charm-bar">${slots.join('')}</div>
       ${activeHelp ? `<div class="charm-help">${activeHelp}</div>` : ''}
       <div class="charm-tips">徽章只在「重要武器箱」里出（一局全图固定 6 枚，金色军械箱，先到先得；新一局刷新）；已佩戴的徽章死亡不会掉落。</div>
@@ -1141,14 +1141,14 @@ _buildContainerMesh(kind) {
 
     if (d.cat === 'valuable') { this.hud.notify('贵重物品：在商店「回收出售」里换成现金', ''); return; }
 
-    // v3.5：徽章 → 佩戴（最多 3 枚；已佩戴的徽章不占背包、死亡也不掉落）
+    // v3.5：徽章 → 装上（v4.7：最多 2 枚；已装上的徽章不占背包、死亡也不掉落）
     if (d.cat === 'badge') {
-      if (this.lootOpen) { this.hud.notify('先把徽章拿进背包，再打开背包（I）点击佩戴', ''); return; }
+      if (this.lootOpen) { this.hud.notify('先把徽章拿进背包，再打开背包（I）点击装上（徽章槽 2 个）', ''); return; }
       if (p.equipCharm) {
         const r = p.equipCharm(s.id);
         if (!r.ok) { this.hud.notify(r.why || '无法佩戴', 'warn'); this.sfx.play('deny', { vol: 0.6 }); return; }
         c.arr[idx] = null; this.inv.emit(); this.sfx.play('buy', { vol: 0.85 });
-        this.hud.notify(r.msg || `已佩戴 ${d.name}`, 'kill');
+        this.hud.notify(r.msg || `已装上 ${d.name}`, 'kill');
         this.renderInv();
       }
       return;

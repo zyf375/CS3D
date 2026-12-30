@@ -624,11 +624,11 @@ body.spec-mode #notify-list { top: 96px; }
 #charge-box.full { border-color: #fff; box-shadow: 0 0 30px rgba(255, 220, 130, .65); }
 #charge-box.full .cg-tip { color: #fff; font-weight: 700; }
 
-/* 背包顶部「徽章栏」（3 格 · 点击卸下） */
+/* 背包顶部「徽章栏」（v4.7：2 格 · 点击卸下） */
 #loot-overlay .charm-sec { border: 1px solid rgba(255, 210, 122, .35); border-radius: 10px; padding: 6px 8px 7px; margin-bottom: 8px; background: rgba(255, 210, 122, .05); }
 #loot-overlay .charm-sec h6 { margin: 0 0 5px; font-size: 12px; color: #ffd27a; letter-spacing: 1px; }
 #loot-overlay .charm-sec h6 small { color: #8fb6cc; font-weight: 400; letter-spacing: 0; margin-left: 4px; }
-#loot-overlay .charm-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+#loot-overlay .charm-bar { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
 #loot-overlay .charm-slot { display: flex; align-items: center; gap: 6px; padding: 6px 7px; border-radius: 8px; background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .14); color: #eaf4ff; cursor: pointer; text-align: left; font-family: var(--mono); position: relative; }
 #loot-overlay .charm-slot.empty { cursor: default; opacity: .45; border-style: dashed; justify-content: center; }
 #loot-overlay .charm-slot:not(.empty):hover { border-color: var(--cc, #ffd27a); box-shadow: 0 0 10px color-mix(in srgb, var(--cc, #ffd27a) 35%, transparent); }

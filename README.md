@@ -2775,3 +2775,89 @@ v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 Capsu
 ### 验证
 
 - 无头 Chromium（SwiftShader）逐造型拍摄 12 套角色正面 + 3/4 近景（t_hair / ct_helmet / ct_balaclava / t_band / t_beanie / t_shemagh / t_cap / ct_cap / 警员 / 店员 / 厨师 / 工人），五官、嘴唇、胡须、头饰全部正常，0 个页面错误；另拍 t_hair / clerk / ct_helmet 全身照确认肢体轮廓正常。
+
+---
+
+## 三十四、v4.6 城市生活 —— 393 件街道道具 · 消防栓喷水 · 就座与姿态系统 · 21 枚徽章
+
+### 1. 新模块 `public/js/citylife.js`（城市生活系统）
+- **沿路的程序化街道道具**：读取 `map.radarRects` 的全部道路段，沿长轴每 9.5m、道路两侧各取一个候选点（人行道外沿 1.7m），用确定性种子 LCG 打乱后按「类型轮转」交错摆放，统一避开已有碰撞体（`_blocked`：8m 网格索引 + 大型盒单列）、避开彼此（`_occ` 8m 占用网格 + 同类 14m 间隔）、限制在岛内（`islandSDF < -14`）。共落位 **393 件**：
+
+| 道具 | 数量 | 交互 |
+|---|---|---|
+| 消防栓 | 46 | **F 拧开 / 关上**：顶部手轮旋转，高压主水柱 + 左右侧口水枪 + 前口喷射（520 粒 GPU 点精灵水粒子，带重力 / 溅落 / 反弹）+ 水洼渐大渐干 + 按距离衰减的 WebAudio 嘶嘶水声 |
+| 长椅（木条 + 铸铁扶手）| 40 | **F 坐下**（视角 1.10m），F / 移动键起身 |
+| 花箱（石材 + 球形灌木 + 花朵）| 36 | 装饰 |
+| 垃圾桶（绿色竖棱金属桶）| 34 | 装饰 |
+| 锥桶 | 30 | 装饰 |
+| 躺椅（青黄条纹躺面 + 木扶手）| 26 | **F 躺下**（视角 0.74m、后仰 0.25rad、镜头微倾），再按 F 起身 |
+| 水井盖（铸铁花纹）| 26 | 装饰 |
+| 自动售货机（红色机身 ·「冰饮」灯箱 · 玻璃橱窗里 4 排商品 · 取物口）| 22 | **F 购买**：掉罐动画 + 屏幕闪烁 + **+15 生命**，20 秒冷却 |
+| 自行车 + U 形停放架（蓝 / 红两色）| 22 | 装饰（带碰撞） |
+| 停车计时器 | 22 | 装饰 |
+| 邮筒（蓝色圆顶 · 投递口翻板 · 铭牌）| 20 | **F 投信**：翻板动画 + 随机寄往地提示 |
+| 露天咖啡座（圆桌 + 两把椅子 + 红白遮阳伞）| 20 | **F 坐下**（自动选离你近的那把椅子，面向桌子） |
+| 交通信号灯（灯杆 + 横臂 + 三灯箱）| 18 | 红 / 黄 / 绿循环（逐灯独立材质 emissive，90m 内才刷新） |
+| 草坪旋转洒水器 | 16 | 自动旋转喷水雾 + 小水洼 |
+| 公交候车亭（玻璃顶棚 + 长条座椅 + 线路牌）| 10 | **F 坐下**等车 |
+| 电话亭（红色玻璃亭 + 听筒）| 5 | **F 拿起听筒**：听筒抬起动画 + 随机彩蛋台词 |
+
+- **水粒子系统**：`THREE.Points` + 自定义 `ShaderMaterial`（圆形柔边贴图、按距离衰减的点大小、逐粒子 alpha），520 粒环形池；粒子受重力、空气阻力，落地反弹后缩短寿命。水洼池 26 个，按水源归属独占，持续喷水时半径以 0.6m/s 长大（消防栓 2.6m / 洒水器 1.5m），停水后缓慢缩回 0。
+- **接入 `main.js`**：import + `G.citylife = new CityLife(scene, map, physics, player, hud, sfx, effects)`；帧循环 `G.citylife.update(dt, t)`；`updatePrompt()` 与 `bindWorldInput()` 的 F 键最优先调用 `G.citylife.tryUse()`（就座时提示变为「按 F 起身」）。
+
+### 2. 姿态系统（`player.js`）
+- **点按 C 循环姿态**：站 `stand` → 蹲 `crouch` → 趴 `prone` → 仰躺 `supine` → 站；`Ctrl` 长按仍是原蹲伏。
+- 视角高度：站 1.66 / 蹲 1.12 / 趴 0.46 / 仰躺 0.27 / 长椅 1.10 / 躺椅 0.74 / 咖啡座 1.05 / 候车亭 1.07（均带平滑过渡）；趴 / 仰躺 / 躺椅时相机带轻微 roll 倾斜。
+- 移速：匍匐 0.38×、仰躺 0.14×；蹲 / 趴 / 仰躺 / 就座时**禁止起跳**、不能开火；高处跌落（vy < -2）自动起身。
+- 就座状态 `player.sit`：锁定在座位上（每帧钉住坐标、零速度），按 F 或 WASD / 空格起身；`standUp()` 把玩家与物理胶囊传送到椅子正前方并同步 `_px/_pz`（修掉起身瞬间被「位移反推速度」弹飞的隐患）；死亡 / 重生自动清空姿态与就座。
+
+### 3. 徽章扩充（`charms.js` + `server.js`）15 → 21 枚
+新增 6 枚被动徽章（3 主动 + 18 被动 = 21，与 `badgeIdForCase` 步长 4 互质）：
+
+| 徽章 | 稀有度 | 效果 |
+|---|---|---|
+| 🎖 沉稳徽章 `ch_steady` | rare | 扩散 -12% · 换弹 +8% |
+| ⚕ 战地医师徽章 `ch_medic` | uncommon | 击杀回 10 生命 · 受伤 -5%（服务端减伤同步） |
+| 🧾 勤俭徽章 `ch_miser` | common | 出售回收 +15% · 搜刮快 15% |
+| 🛡 重装徽章 `ch_jugg` | epic | 受伤 -10% · 移速 -4%（服务端减伤同步） |
+| ⚡ 快手徽章 `ch_rapid` | rare | 换弹快 15% · 切枪快 12% |
+| 🍀 幸运徽章 `ch_luck` | uncommon | 击杀赏金 +10% · 搜刮快 20% |
+
+`server.js` 的 `CHARM_IDS` 白名单已追加 6 个新 id，并在受击结算里补上 `ch_jugg ×0.90` 与 `ch_medic ×0.95`。
+
+### 4. 测试（SwiftShader 无头 Chromium，8199 端口，隔离单机）与实拍
+- 逻辑：`citylife` 共 393 件 / 189 件可交互；消防栓 `near=hydrant` → `tryUse` → `open=true`、`hydrantOpened=1`、26 个水洼池就绪；长椅就座 `eyeH=1.10` → F 起身回到 1.66 且站位在椅前 0.85m；躺椅 `eyeH=0.74 / pitch=-0.25`；姿态序列 `stand→crouch→prone→supine→stand`，`eyeH 0.46 / 0.27`；售货机 50 → 65 生命、冷却 18.8s 倒数；邮筒 `anim=0.6`、电话亭 `anim=1`；首页 0 个 `pageerror`。
+- 修复的问题：摆放循环误把「数量」当「半径」（导致每类只放 1–3 件 → 现 393 件）；`tryUse` 座位分支未取 `type`；就座锁定 / 起身传送同步 `_px/_pz`；水洼在负 dt 下半径变负永久隐藏（已钳制 dt 且可自动复活）；售货机用不存在的 `pl.maxHp` 导致不回血（改 100 上限）；信号灯材质三灯共享 → 每灯独立实例；候车亭线路牌原本不可见。
+- 实拍：`v46_props_sheet.png`（16 种道具联系表）、`v46_props_grid.png`、`v46_water.png`（消防栓喷水 + 洒水器 + 水洼）。
+
+版本号：`server.js VERSION='4.6'`、`package.json 4.6.0`、`start.js`、`index.html` tagline / footer、本 README。
+
+## 三十五、v4.7 徽章装卸制 —— 2 个徽章槽 · 只有 G / T 两键驱动
+
+> 目的：把徽章从「每枚主动徽章各自绑定一个键（G / T / U / J / K / L 共 6 个键）」改成**装卸式 2 槽 + 2 键**，把 U / J / K / L 四个键彻底腾出来。
+
+### 1. 规则
+- **徽章槽 3 → 2**：`charms.js MAX_CHARMS = 2`；`server.js CHARM_MAX = 2`（白名单校验 / 席位续接 / roster 同步同上限）。
+- **驱动键 6 → 2**：`CHARM_SLOT_KEYS = ['KeyG', 'KeyT']`（槽位 1 = **G**，槽位 2 = **T**）。主动徽章自身不再带 `key / keyLabel`，**装进哪一槽就用哪一个键**：槽 1 的徽章按 G，槽 2 的徽章按 T；按住蓄力、松开释放的玩法不变。
+- **装卸**：背包（I）里点徽章物品 → 装到下一个空槽；点徽章栏里的槽位 → 卸下放回背包（要求背包有一格空位）；两槽满时再装会提示「最多佩戴 2 枚徽章」。
+- **槽位前移**：卸下槽 1 后，原槽 2 的徽章自动前移到槽 1 并改用 **G** 驱动；蓄力过程中卸下 / 换槽立即中断蓄力（`charmUse.slot` 校验）。
+- **U / J / K / L 不再驱动任何徽章**（旧的 `CHARM_KEYS` 映射与 `charmByKey` 已删除，新增 `charmSlotOfCode / charmAtSlot / charmSlotLabel`）。
+
+### 2. 涉及文件
+| 文件 | 改动 |
+|---|---|
+| `public/js/charms.js` | `MAX_CHARMS=2`；`CHARM_SLOT_KEYS/CHARM_SLOT_LABELS`；`charmSlotOfCode / charmAtSlot / charmSlotLabel`；6 枚主动徽章的 `key/keyLabel` 移除，`short/desc` 文案改为「装在哪个徽章槽就用哪个键（槽1 = G / 槽2 = T）」 |
+| `public/js/player.js` | keydown 用 `CHARM_SLOT_KEYS.includes(code)` → `charmAtSlot(charms, slot)` → `startCharm(id)`；keyup → `releaseCharmByCode`；`charmUse` 记录 `slot`；`equipCharm` 提示槽位与按键；`unequipCharm` / `_updateCharms` 槽位变化即 `cancelCharm` |
+| `public/js/hud.js` | HUD 徽章栏 2 槽，空槽显示槽位键（G / T）；`data-slot` + 动态 `<kbd>` 按槽位显示 G / T；计数 `x/2` |
+| `public/js/items.js` | 背包徽章栏 2 格（CSS `repeat(2,1fr)`）；`kindLabel / desc / 按钮文案` 改为「装上 / 卸下」「装入槽位后用 G / T 蓄力」；帮助行逐槽显示 `[G] / [T]` |
+| `public/index.html` / `style.css` | 徽章栏 `0/2`、注释与蓄力条提示改为 G / T 两键；徽章栏 2 列 |
+| `server.js` | `CHARM_MAX=2`、白名单注释、`VERSION='4.7'` |
+
+### 3. 测试（SwiftShader 无头 Chromium，8199 端口，隔离单机；`/tmp/v47_charm.py`）
+- 装 2 枚主动徽章成功：震地 →「装在徽章槽 1（按住 G 蓄力）」、疾影 →「槽 2（按住 T 蓄力）」；第 3 枚被拒「最多佩戴 2 枚徽章」。
+- 按 **G** → `charmUse = ch_quake`（slot 0），松开进 14s 冷却；按 **T** → `charmUse = ch_blitz`（slot 1），松开触发冲刺（`dash=true`）并进 12s 冷却。
+- 按 **U / J / K / L** → 均无任何反应（旧键彻底释放）。
+- 卸下槽 1 震地 → 疾影前移到槽 1：按 **T** 无效，按 **G** 驱动疾影；再装回春到槽 2 → 按 **T** 蓄力并进入 16s 冷却。
+- HUD：`ch-count=2/2`，槽位 `<kbd>` 依次为 G、T；背包 `_charmBarHtml()` 输出 `[G] 疾影 / [T] 回春`；`pageerror` 0。
+
+版本号：`server.js VERSION='4.7'`、`package.json 4.7.0`、`start.js`、`index.html` tagline / footer、本 README。
