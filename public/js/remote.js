@@ -768,6 +768,104 @@ function _latheGeo(key, pts, seg = 22, phiStart = 0, phiLength = Math.PI * 2) {
   return geo;
 }
 
+/* ══════════════════ v5.0：解剖级手部建模（掌骨 / 大鱼际 / 四指三节关节 / 拇指两节 / 指甲 / 半指战术手套） ══════════════════
+   局部坐标：原点 = 腕关节；-y = 指尖方向；-z = 掌心一侧（与旧版道具手 / 握枪手坐标约定一致，poseNpcArms 的贴掌道具无需改坐标）；
+   +z = 手背方向。mode: 'relax' 自然垂手（指节微曲）/ 'grip' 抓握（指节蜷曲包握）。
+   glove: 'none' 裸手 / 'fingerless' 半指战术手套（掌 + 近节覆手套，中远节露指 + 指甲）/ 'full' 全指手套。
+   全部几何走 _geoPool 共享：CapsuleGeometry / SphereGeometry / BoxGeometry 按参数池化，手掌用 Lathe + 压扁椭圆截面。 */
+const _NAIL_MAT = new THREE.MeshStandardMaterial({ color: 0xe9c6ae, roughness: 0.34, metalness: 0.02 });
+function _capGeo(r, len) { return _geoShare(new THREE.CapsuleGeometry(r, Math.max(0.002, len), 4, 10)); }
+function _unitSphere() { return _geoShare(new THREE.SphereGeometry(1, 12, 10)); }
+function _buildHand(o) {
+  const { sx, skinM, gloveM, rubberM, mode = 'relax', glove = 'none' } = o;
+  const G = new THREE.Group();
+  const handM = glove === 'none' ? skinM : gloveM;
+  const grip = mode === 'grip';
+  // ① 手掌：腕 → 掌根 → 掌心 → 掌指关节的连续 Lathe 轮廓，z 轴压到 0.44 得椭圆薄掌（厚约 3.4cm，旧版 8.5cm 方块）
+  const palmGeo = _latheGeo('hand|palm', [
+    [0.0006, 0.008], [0.022, 0.006], [0.0265, -0.003], [0.030, -0.014],
+    [0.037, -0.026], [0.043, -0.042], [0.0445, -0.058], [0.0435, -0.072],
+    [0.039, -0.085], [0.028, -0.092], [0.0006, -0.094],
+  ], 22);
+  const palm = new THREE.Mesh(palmGeo, handM); palm.scale.set(1, 1, 0.44); palm.castShadow = true; palm.receiveShadow = true; G.add(palm);
+  // ② 大鱼际（拇指根部肌群）/ 小鱼际（小指侧肌群）→ 手掌不再是平板
+  const thenar = new THREE.Mesh(_unitSphere(), handM);
+  thenar.scale.set(0.0165, 0.027, 0.0090); thenar.position.set(-sx * 0.019, -0.031, -0.0075); thenar.castShadow = true; G.add(thenar);
+  const hypot = new THREE.Mesh(_unitSphere(), handM);
+  hypot.scale.set(0.0115, 0.027, 0.0080); hypot.position.set(sx * 0.026, -0.044, -0.0050); hypot.castShadow = true; G.add(hypot);
+  // ③ 四指：食指 / 中指 / 无名指 / 小指 —— 每指三节（近节 / 中节 / 远节），关节球 + 渐细胶囊 + 指尖指甲
+  //    x 位置按掌宽 8.6cm 排开；右手 (sx=+1) 拇指在 -x 侧
+  const FD = [
+    { x: -0.0315, l: [0.036, 0.024, 0.021], r: 0.0093, sp: -0.055 },   // 食指
+    { x: -0.0105, l: [0.041, 0.027, 0.022], r: 0.0097, sp: 0.000 },    // 中指
+    { x: 0.0108, l: [0.037, 0.025, 0.021], r: 0.0091, sp: 0.040 },     // 无名指
+    { x: 0.0300, l: [0.028, 0.019, 0.017], r: 0.0081, sp: 0.090 },     // 小指
+  ];
+  const CURL_R = [[0.20, 0.32, 0.20], [0.24, 0.36, 0.22], [0.30, 0.42, 0.24], [0.36, 0.46, 0.26]];
+  const CURL_G = [[0.95, 1.18, 0.52], [1.00, 1.24, 0.56], [1.04, 1.27, 0.58], [1.06, 1.28, 0.60]];
+  const fingers = [];
+  for (let i = 0; i < 4; i++) {
+    const F = FD[i], CR = grip ? CURL_G[i] : CURL_R[i];
+    const base = new THREE.Group();
+    base.position.set(sx * F.x, -0.088, 0.004);
+    base.rotation.set(CR[0], 0, sx * F.sp * (grip ? 0.25 : 1));
+    G.add(base);
+    // 掌指关节隆起（手背侧）
+    const kn = new THREE.Mesh(_unitSphere(), handM);
+    kn.scale.set(F.r * 1.12, F.r * 1.12, F.r * 1.02); kn.position.set(0, 0.001, 0.0045); base.add(kn);
+    let prev = null;
+    for (let k = 0; k < 3; k++) {
+      const seg = new THREE.Group();
+      if (k === 0) { base.add(seg); }
+      else { seg.position.y = -F.l[k - 1]; seg.rotation.x = CR[k]; prev.add(seg); }
+      const rr = F.r * (k === 2 ? 0.84 : k === 1 ? 0.95 : 1.0);
+      const mat = glove === 'full' ? gloveM : (glove === 'fingerless' ? (k === 0 ? gloveM : skinM) : skinM);
+      const mesh = new THREE.Mesh(_capGeo(rr, F.l[k] - 2 * rr), mat);
+      mesh.position.y = -F.l[k] / 2; mesh.castShadow = true; mesh.receiveShadow = true; seg.add(mesh);
+      // 指间关节球（中节起，让关节有骨节转折而不是直管）
+      if (k > 0) { const jm = new THREE.Mesh(_unitSphere(), mat); jm.scale.set(rr * 1.06, rr * 1.06, rr * 1.02); seg.add(jm); }
+      // 指甲（露出指尖时）
+      if (k === 2 && mat === skinM) {
+        const nl = new THREE.Mesh(_geoShare(new THREE.BoxGeometry(Math.max(0.008, rr * 1.25), F.l[2] * 0.60, 0.0028)), _NAIL_MAT);
+        nl.position.set(0, -F.l[2] * 0.56, rr * 0.78); nl.rotation.x = -0.14; seg.add(nl);
+      }
+      prev = seg;
+    }
+    fingers.push(base);
+  }
+  // ④ 拇指：两节（近节 + 远节），从大鱼际侧斜向前下方伸出，抓握时内收包住握柄
+  const th = new THREE.Group();
+  th.position.set(-sx * 0.035, -0.024, -0.009);
+  th.rotation.set(grip ? 0.66 : 0.30, 0, -sx * (grip ? 0.26 : 0.60));
+  G.add(th);
+  const TL = [0.036, 0.031], TR = [0.0124, 0.0106];
+  {
+    let prev = null;
+    for (let k = 0; k < 2; k++) {
+      const seg = new THREE.Group();
+      if (k === 0) { seg.rotation.x = grip ? 0.18 : 0.22; th.add(seg); }
+      else { seg.position.y = -TL[0]; seg.rotation.x = grip ? 0.72 : 0.30; prev.add(seg); }
+      const rr = TR[k];
+      const mat = glove === 'full' ? gloveM : (glove === 'fingerless' ? (k === 0 ? gloveM : skinM) : skinM);
+      const mesh = new THREE.Mesh(_capGeo(rr, TL[k] - 2 * rr), mat);
+      mesh.position.y = -TL[k] / 2; mesh.castShadow = true; mesh.receiveShadow = true; seg.add(mesh);
+      const jm = new THREE.Mesh(_unitSphere(), k === 0 ? handM : mat); jm.scale.setScalar(rr * 1.08); seg.add(jm);
+      if (k === 1 && mat === skinM) {
+        const nl = new THREE.Mesh(_geoShare(new THREE.BoxGeometry(0.013, TL[1] * 0.56, 0.0028)), _NAIL_MAT);
+        nl.position.set(0, -TL[1] * 0.54, rr * 0.78); nl.rotation.x = -0.14; seg.add(nl);
+      }
+      prev = seg;
+    }
+  }
+  // ⑤ 手套细节：手背防撞护垫（横置胶囊压低）+ 腕口魔术贴束带
+  if (glove !== 'none') {
+    const guard = new THREE.Mesh(_capGeo(0.0068, 0.040), rubberM);
+    guard.rotation.z = Math.PI / 2; guard.scale.z = 0.42; guard.position.set(0, -0.070, 0.0150); guard.castShadow = true; G.add(guard);
+  }
+  G.userData.fingers = fingers; G.userData.handMode = mode; G.userData.glove = glove;
+  return G;
+}
+
 export function buildCharacter(team, style = null, variant = null) {
   const isCop = style === 'police', isCT = team === 'CT', isT = !isCT;
   const isNpc = typeof style === 'string' && style.indexOf('civilian') === 0;      // v1.7：市民 NPC（便装，无武器 / 无装具）
@@ -1007,13 +1105,9 @@ export function buildCharacter(team, style = null, variant = null) {
     else if (sleeveMode === 'long') add(fore, new THREE.TorusGeometry(0.031, 0.010, 6, 18), uniM, 0, -0.246, -0.004, Math.PI / 2, 0, 0);
     // 腕表 / 手环（左手）
     if (sx < 0 && sleeveMode !== 'long') add(fore, new THREE.TorusGeometry(0.032, 0.008, 6, 18), cat === 'fitness' ? accentM : rubberM, 0, -0.232, -0.004, Math.PI / 2, 0, 0);
-    const hand = new THREE.Group(); hand.position.set(0, -0.289, -0.010); hand.rotation.set(-0.06, 0, 0); fore.add(hand);
-    const handM = (cat === 'worker' || cat === 'guard') ? gloveM : skinM;
-    add(hand, RB(0.049, 0.066, 0.056, 0.018, 3), handM, 0, -0.004, 0);
-    add(hand, RB(0.05, 0.018, 0.04, 0.008, 2), handM, 0, -0.031, -0.006);
-    const fingerGeo = _latheGeo('finger|s', [[0.0006, -0.046], [0.0068, -0.041], [0.0084, -0.024], [0.0088, 0.0], [0.0006, 0.004]], 10);
-    for (let i = 0; i < 4; i++) add(hand, fingerGeo, handM, (i - 1.5) * 0.0122, -0.031, -0.009, 0.30 + Math.abs(i - 1.5) * 0.05, 0, 0);
-    add(hand, _latheGeo('thumb|s', [[0.0006, -0.04], [0.0072, -0.035], [0.0092, -0.018], [0.0094, 0.0], [0.0006, 0.004]], 10), handM, -sx * 0.034, -0.012, -0.008, 0.38, 0, -sx * 0.85);
+    // v5.0：解剖级手部（三节手指 + 两节拇指 + 手掌/大鱼际/指甲；工人 / 保安戴半指战术手套）
+    const hand = _buildHand({ sx, skinM, gloveM, rubberM, mode: 'relax', glove: (cat === 'worker' || cat === 'guard') ? 'fingerless' : 'none' });
+    hand.position.set(0, -0.289, -0.010); hand.rotation.set(-0.06, 0, 0); fore.add(hand);
     a.userData.fore = fore; a.userData.hand = hand;
     arms.add(a); return a;
   };
@@ -1028,38 +1122,60 @@ export function buildCharacter(team, style = null, variant = null) {
     // v4.2：肩章 / 肩垫 + 上臂绑带 + 袖口卷边
     if (isCT) add(a, RB(0.09, 0.05, 0.045, 0.016), rubberM, sx * 0.045, 0.042, -0.01, 0, 0, sx * 0.2);
     if (isT) add(a, new THREE.TorusGeometry(0.052, 0.011, 6, 14), accentM, 0, -0.13, -0.095, -0.78 + Math.PI / 2, 0, 0);
-    // 上臂：三角肌下缘→肱二头肌→肘（Lathe，沿持枪姿态倾斜放置）
-    add(a, _latheGeo('arm|upper', [
-      [0.0006, -0.306], [0.038, -0.302], [0.043, -0.272], [0.045, -0.230],
-      [0.049, -0.175], [0.054, -0.115], [0.053, -0.075], [0.058, -0.035],
-      [0.061, 0.000], [0.053, 0.024], [0.030, 0.037], [0.0006, 0.039],
-    ], 20), uniM, 0, -0.08, -0.13, -0.78, 0, 0).scale.set(1, 1, 1.04);
-    // 肘部护垫（圆角贴片，不再球体）
-    add(a, RB(0.086, 0.10, 0.07, 0.028, 3), isCT ? rubberM : pouchM, -sx * 0.02, -0.19, -0.245, -0.3, 0, 0);
-    if (isCT) add(a, RB(0.094, 0.105, 0.03, 0.02, 3), rubberM, -sx * 0.062, -0.105, -0.29, -1.25, sx * 0.45, 0);   // 护肘硬壳
-    // 前臂：肘→前臂肌腹→腕（Lathe，沿持枪姿态）
-    add(a, _latheGeo('arm|fore', [
-      [0.0006, -0.276], [0.026, -0.272], [0.030, -0.246], [0.034, -0.215],
-      [0.041, -0.160], [0.047, -0.105], [0.046, -0.050], [0.045, 0.000],
-      [0.036, 0.019], [0.0006, 0.021],
-    ], 20), V.shortSleeve ? skinM : uniM, -sx * 0.13, -0.19, -0.39, -1.25, sx * 0.45, 0).scale.set(1, 1, 1.03);
-    add(a, new THREE.TorusGeometry(0.048, 0.008, 5, 14), strapM, -sx * 0.097, -0.175, -0.34, -1.25, sx * 0.45, 0).scale.set(1.05, 1.0, 1.0);
-    add(a, new THREE.TorusGeometry(0.046, 0.012, 6, 14), gloveM, -sx * 0.158, -0.215, -0.452, -1.25 - Math.PI / 2, sx * 0.45, 0).scale.set(1.0, 1.0, 1.9);
-    if (sx < 0) add(a, new THREE.CylinderGeometry(0.049, 0.049, 0.022, 14), rubberM, -sx * 0.168, -0.222, -0.478, -1.25, sx * 0.45, 0);   // 左腕战术手表
-    const hand = new THREE.Group(); hand.position.set(-sx * 0.19, -0.226, -0.528); hand.rotation.set(-0.9, sx * 0.3, sx * 0.2); a.add(hand);
-    const fingerM = V.shortSleeve ? skinM : gloveM;                  // 无指手套（露指）
-    add(hand, RB(0.07, 0.085, 0.085, 0.024, 3), gloveM, 0, 0, 0);
-    add(hand, RB(0.066, 0.024, 0.032, 0.01, 2), rubberM, 0, -0.028, -0.048);   // 手套指节护片
-    for (let i = 0; i < 4; i++) add(hand, _latheGeo('finger', [[0.0006, -0.058], [0.0085, -0.052], [0.0105, -0.030], [0.0108, 0.0], [0.0006, 0.004]], 10), fingerM, (i - 1.5) * 0.017, -0.047, -0.028, 1.2, 0, 0);
-    add(hand, _latheGeo('finger', [[0.0006, -0.05], [0.009, -0.044], [0.0115, -0.022], [0.0118, 0.0], [0.0006, 0.004]], 10), fingerM, -sx * 0.043, -0.012, -0.02, 0.65, 0, -sx * 0.95);
-    add(hand, RB(0.048, 0.032, 0.06, 0.012), rubberM, 0, 0.036, 0.006);
+    // v5.0：两段式 IK 手臂（肩 S → 肘 E → 腕 W）：上臂 / 前臂 / 袖口 / 腕表 / 护肘 全部按真实手腕目标求解，袖子不再与手掌脱节
+    const L1 = 0.306, L2 = 0.276;
+    {
+      const S = new THREE.Vector3(0, 0.035, -0.015);
+      const W = sx > 0 ? new THREE.Vector3(0.084 - sx * 0.228, -0.222, -0.177)
+                       : new THREE.Vector3(0.0 - sx * 0.228, -0.180, -0.450);
+      const dv = W.clone().sub(S); let d = dv.length(); const maxD = L1 + L2 - 0.015;
+      if (d > maxD) { dv.multiplyScalar(maxD / d); d = maxD; }
+      const dir = dv.clone().normalize();
+      const a1 = (L1 * L1 - L2 * L2 + d * d) / (2 * d);
+      const hh = Math.sqrt(Math.max(0.0004, L1 * L1 - a1 * a1));
+      const pole = new THREE.Vector3(sx * 0.75, -0.95, 0.30);
+      pole.sub(dir.clone().multiplyScalar(pole.dot(dir))).normalize();
+      const E = S.clone().add(dir.clone().multiplyScalar(a1)).add(pole.clone().multiplyScalar(hh));
+      const qU = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), E.clone().sub(S).normalize());
+      const qF = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), W.clone().sub(E).normalize());
+      const UG = new THREE.Group(); UG.position.copy(S); UG.quaternion.copy(qU); a.add(UG);
+      add(UG, _latheGeo('arm|upper', [
+        [0.0006, -0.306], [0.038, -0.302], [0.043, -0.272], [0.045, -0.230],
+        [0.049, -0.175], [0.054, -0.115], [0.053, -0.075], [0.058, -0.035],
+        [0.061, 0.000], [0.053, 0.024], [0.030, 0.037], [0.0006, 0.039],
+      ], 20), uniM, 0, 0, 0).scale.set(1, 1, 1.04);
+      const EG = new THREE.Group(); EG.position.copy(E); EG.quaternion.copy(qF); a.add(EG);
+      add(EG, _unitSphere(), uniM, 0, 0, 0).scale.setScalar(0.043);                         // 肘关节球（遮接缝）
+      add(EG, RB(0.082, 0.095, 0.084, 0.030, 3), isCT ? rubberM : pouchM, 0, 0.0, 0);       // 肘部护垫 / 硬壳
+      const FG = new THREE.Group(); FG.position.copy(E); FG.quaternion.copy(qF); a.add(FG);
+      add(FG, _latheGeo('arm|fore', [
+        [0.0006, -0.276], [0.026, -0.272], [0.030, -0.246], [0.034, -0.215],
+        [0.041, -0.160], [0.047, -0.105], [0.046, -0.050], [0.045, 0.000],
+        [0.036, 0.019], [0.0006, 0.021],
+      ], 20), V.shortSleeve ? skinM : uniM, 0, 0, 0).scale.set(1, 1, 1.03);
+      add(FG, new THREE.TorusGeometry(0.0405, 0.0105, 6, 16), gloveM, 0, -0.243, 0, Math.PI / 2, 0, 0);   // 手套口 / 袖口束环
+      add(FG, new THREE.TorusGeometry(0.0415, 0.0075, 5, 16), strapM, 0, -0.150, 0, Math.PI / 2, 0, 0);    // 前臂绑带
+      if (sx < 0) add(FG, new THREE.CylinderGeometry(0.0315, 0.0315, 0.021, 14), rubberM, 0, -0.261, 0);   // 左腕战术手表
+    }
+    // v5.0：握枪手 —— 解剖级抓握手（半指战术手套 + 蜷曲三节手指包握枪柄 / 护木，指甲露出；不再是两个大黑方块拳套）
+    const hand = _buildHand({ sx, skinM, gloveM, rubberM, mode: 'grip', glove: 'fingerless' });
+    if (sx > 0) {
+      // 右手：掌心朝 -x，四指向前（-z）绕握把左侧包握，腕在握把右侧后方
+      hand.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0)));
+      hand.position.set(0.084 - sx * 0.228, -0.222, -0.189);
+    } else {
+      // 左手：掌心朝上（+y）托住护木后段 / 弹匣井，四指横过枪身向 +x，拇指朝后贴机匣左侧
+      hand.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, -1, 0)));
+      hand.position.set(0.0 - sx * 0.228, -0.185, -0.46);
+    }
+    a.add(hand); a.userData.hand = hand;
     arms.add(a); return a;
   };
   const armL = mkArm(-1), armR = mkArm(1);
   if (isNpc) poseNpcArms(armL, armR, { cat, idx: V.idx || 0, M, add, RB, headG, V });
 
   /* ─────────────── 步枪（arms 局部坐标）：机匣 / 导轨 / 护木 / 红点镜 / 弹匣 / 枪托 / 枪灯 / 前握把 ─────────────── */
-  const gun = new THREE.Group(); gun.position.set(0.07, -0.17, -0.54); arms.add(gun);
+  const gun = new THREE.Group(); gun.position.set(0.05, -0.14, -0.36); arms.add(gun);
   add(gun, RB(0.05, 0.074, 0.3, 0.008), gunM, 0, 0, -0.02);
   add(gun, RB(0.058, 0.03, 0.2, 0.008), gunM, 0, 0.05, -0.02);
   for (let i = 0; i < 9; i++) add(gun, new THREE.BoxGeometry(0.036, 0.012, 0.016), gunM, 0, 0.072, -0.12 + i * 0.03);
