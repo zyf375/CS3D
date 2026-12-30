@@ -34,6 +34,7 @@ export class Player {
     this.yaw = 0; this.pitch = 0;
     this.onGround = true; this.crouch = false; this.crouchT = 0; this.eyeH = 1.66;
     this.pose = 'stand'; this.sit = null;   // v4.6：姿态（stand / crouch / prone 趴 / supine 仰躺）与就座状态
+    this.aaman = false;   // v4.8：正在操控屋顶防空炮（roofpro.js 接管，锁定移动与常规开火）
     this.bobPhase = 0; this.bobAmp = 0; this.speedH = 0; this.stepDist = 0;
     this.jumpHeld = false;
 
@@ -773,7 +774,7 @@ export class Player {
     if (this.char) this.physics.teleportCharacter(this.char, x, y, z);
     this._px = x; this._pz = z;
     this.yaw = yaw || 0; this.pitch = 0; this.onGround = true; this.crouch = false; this.crouchT = 0; this.eyeH = 1.66;
-    this.pose = 'stand'; this.sit = null;   // v4.6：重生恢复站姿 / 清除就座
+    this.pose = 'stand'; this.sit = null;   // v4.6：重生恢复站姿 / 清除就座 this.aaman = false;
     this.recoverPitch = 0; this.recoverYaw = 0; this.alive = true; this.hp = 100;
     this.wounds = {}; this.severedLocal = {}; this.painFx = 0; this.painRoll = 0; this.heartT = 0;   // v3.9：重生清除疼痛 / 断肢
     this.st = {}; this.regenT = 0; this.kdK = 0; this._stCoughT = 0;                                   // v4.0：重生清除全部状态 / 持续伤害
@@ -1947,7 +1948,7 @@ export class Player {
     }
 
     /* ---------- 开火 / 动作 ---------- */
-    if (canMove && !this.sit) {
+    if (canMove && !this.sit && !this.aaman) {
       if (!this.mouse.left) this.fireLatch = false;
       const autoLike = def.auto || def.slot === 'knife' || def.type === 'grenade';
       const wantFire = autoLike ? this.mouse.left : (this.mouse.left && !this.fireLatch);

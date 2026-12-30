@@ -11,6 +11,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildRoofAccess } from './roofaccess.js';   // v4.8：楼梯 / 电梯直达屋顶 + 屋顶防空炮
 
 const _h = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
 const _r = (s, i) => ((_h(s + '#' + i) % 10000) / 10000);
@@ -268,6 +269,190 @@ function getRoofTex(kind) {
       const r = rngOf(39);
       for (let k = 0; k < 160; k++) { const px = r() * S, py = r() * S, pr = 5 + r() * 16; x.fillStyle = `rgba(${120 + (r() * 120 | 0)},${120 + (r() * 120 | 0)},${120 + (r() * 120 | 0)},0.4)`; x.beginPath(); x.arc(px, py, pr, 0, 7); x.fill(); }
     });
+  } else if (kind === 'gravel') {               // v4.8 沥青砾石（压铺碎石保护层）
+    out = mk((x, S) => {
+      x.fillStyle = '#554e44'; x.fillRect(0, 0, S, S);
+      const r = rngOf(211);
+      // 分层压实的深浅条带
+      for (let i = 0; i < 6; i++) { const g = x.createLinearGradient(0, i * S / 6, 0, (i + 1) * S / 6); g.addColorStop(0, 'rgba(90,82,70,0.35)'); g.addColorStop(1, 'rgba(60,54,46,0.35)'); x.fillStyle = g; x.fillRect(0, i * S / 6, S, S / 6); }
+      // 成千上万颗砾石
+      for (let k = 0; k < 5200; k++) {
+        const px = r() * S, py = r() * S, pr = 1.2 + r() * 4.6;
+        const t = r();
+        const c = t > 0.72 ? [168 + (r() * 40 | 0), 160 + (r() * 30 | 0), 148 + (r() * 26 | 0)]
+          : t > 0.4 ? [118 + (r() * 30 | 0), 108 + (r() * 24 | 0), 96 + (r() * 20 | 0)]
+            : [64 + (r() * 24 | 0), 58 + (r() * 20 | 0), 52 + (r() * 16 | 0)];
+        x.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${0.55 + r() * 0.4})`;
+        x.beginPath(); x.ellipse(px, py, pr, pr * (0.6 + r() * 0.5), r() * 3, 0, 7); x.fill();
+        x.fillStyle = 'rgba(20,18,14,0.25)'; x.beginPath(); x.arc(px + pr * 0.35, py + pr * 0.4, pr * 0.55, 0, 7); x.fill();
+      }
+      // 检修走道压痕 + 排水口网格
+      x.strokeStyle = 'rgba(230,225,210,0.22)'; x.lineWidth = 5; x.setLineDash([22, 16]); x.strokeRect(S * 0.14, S * 0.14, S * 0.72, S * 0.72); x.setLineDash([]);
+    }, (x, S) => {
+      x.fillStyle = '#5a5a5a'; x.fillRect(0, 0, S, S);
+      const r = rngOf(213);
+      for (let k = 0; k < 3000; k++) { const px = r() * S, py = r() * S, pr = 1.5 + r() * 4; const v = 90 + (r() * 150 | 0); x.fillStyle = `rgb(${v},${v},${v})`; x.beginPath(); x.arc(px, py, pr, 0, 7); x.fill(); }
+    });
+  } else if (kind === 'membrane') {             // v4.8 白色 PVC / TPO 防水卷材屋面
+    out = mk((x, S) => {
+      x.fillStyle = '#c6cbd0'; x.fillRect(0, 0, S, S);
+      // 1.5m 宽卷材幅：4 幅 + 热风焊接缝（双道）
+      const n = 4, cw = S / n;
+      for (let i = 0; i < n; i++) {
+        const v = 196 + (i % 2) * 6;
+        x.fillStyle = `rgb(${v},${v + 3},${v + 5})`; x.fillRect(i * cw, 0, cw, S);
+        x.fillStyle = 'rgba(120,126,132,0.85)'; x.fillRect(i * cw - 3, 0, 6, S);
+        x.fillStyle = 'rgba(110,116,122,0.55)'; x.fillRect(i * cw + 9, 0, 3, S);
+        x.fillStyle = 'rgba(255,255,255,0.5)'; x.fillRect(i * cw + 4, 0, 2, S);
+      }
+      // 雨水流痕 + 积灰
+      const r = rngOf(311);
+      for (let k = 0; k < 16; k++) {
+        const px = r() * S, py = r() * S, pr = 20 + r() * 70;
+        const g = x.createRadialGradient(px, py, 2, px, py, pr);
+        g.addColorStop(0, r() > 0.5 ? 'rgba(96,110,104,0.28)' : 'rgba(150,142,128,0.30)'); g.addColorStop(1, 'rgba(120,120,120,0)');
+        x.fillStyle = g; x.beginPath(); x.arc(px, py, pr, 0, 7); x.fill();
+      }
+      for (let k = 0; k < 14; k++) { const px = r() * S, py = r() * S; const g = x.createLinearGradient(px, py, px + 18, py + 180); g.addColorStop(0, 'rgba(88,96,100,0.22)'); g.addColorStop(1, 'rgba(88,96,100,0)'); x.fillStyle = g; x.fillRect(px, py, 20 + r() * 26, 180 + r() * 120); }
+      // 修补补丁 + 行走磨痕
+      for (let k = 0; k < 3; k++) { const px = r() * (S - 140), py = r() * (S - 110); x.fillStyle = 'rgba(214,216,214,0.8)'; x.fillRect(px, py, 90 + r() * 50, 70 + r() * 30); x.strokeStyle = 'rgba(100,104,108,0.8)'; x.lineWidth = 3; x.strokeRect(px, py, 90 + r() * 50, 70 + r() * 30); }
+      speckle(x, S, 700, 0.10, 113, 120, 220);
+    }, (x, S) => {
+      x.fillStyle = '#808080'; x.fillRect(0, 0, S, S);
+      const n = 4, cw = S / n;
+      for (let i = 0; i <= n; i++) { x.fillStyle = '#3a3a3a'; x.fillRect(i * cw - 4, 0, 8, S); x.fillStyle = '#c8c8c8'; x.fillRect(i * cw + 4, 0, 4, S); }
+    });
+  } else if (kind === 'slate') {                // v4.8 青石板瓦（错缝叠铺）
+    out = mk((x, S) => {
+      x.fillStyle = '#2d333a'; x.fillRect(0, 0, S, S);
+      const rows = 8, rh = S / rows, cw = S / 4, r = rngOf(407);
+      for (let j = 0; j < rows; j++) {
+        const off = (j % 2) * cw / 2;
+        for (let i = -1; i < 5; i++) {
+          const px = i * cw + off, py = j * rh;
+          const base = 52 + (r() * 34 | 0);
+          x.fillStyle = `rgb(${base - 6},${base},${base + 10})`;
+          x.fillRect(px + 2, py + 2, cw - 4, rh - 4);
+          // 石板高光边 + 阴影底
+          x.fillStyle = 'rgba(190,205,220,0.16)'; x.fillRect(px + 4, py + 3, cw - 8, 3);
+          x.fillStyle = 'rgba(6,8,10,0.55)'; x.fillRect(px + 2, py + rh - 7, cw - 4, 5);
+          if (r() > 0.72) { x.strokeStyle = 'rgba(16,18,20,0.5)'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(px + 12 + r() * 40, py + 6); x.lineTo(px + 20 + r() * 60, py + rh - 10); x.stroke(); }
+        }
+      }
+      // 青苔
+      for (let k = 0; k < 20; k++) { const px = r() * S, py = r() * S, pr = 8 + r() * 22; const g = x.createRadialGradient(px, py, 1, px, py, pr); g.addColorStop(0, 'rgba(84,110,64,0.34)'); g.addColorStop(1, 'rgba(84,110,64,0)'); x.fillStyle = g; x.beginPath(); x.arc(px, py, pr, 0, 7); x.fill(); }
+    }, (x, S) => {
+      const rows = 8, rh = S / rows, cw = S / 4;
+      x.fillStyle = '#404040'; x.fillRect(0, 0, S, S);
+      for (let j = 0; j < rows; j++) {
+        const off = (j % 2) * cw / 2;
+        for (let i = -1; i < 5; i++) { const px = i * cw + off, py = j * rh; x.fillStyle = '#a8a8a8'; x.fillRect(px + 3, py + 3, cw - 6, rh - 8); x.fillStyle = '#202020'; x.fillRect(px + 2, py + rh - 6, cw - 4, 6); }
+      }
+    });
+  } else if (kind === 'terracotta') {           // v4.8 红陶筒瓦（西班牙筒瓦 · 竖向瓦垄）
+    out = mk((x, S) => {
+      x.fillStyle = '#8c3b22'; x.fillRect(0, 0, S, S);
+      const cols = 10, cw = S / cols, rows = 6, rh = S / rows, r = rngOf(509);
+      for (let i = 0; i < cols; i++) {
+        const px = i * cw;
+        // 凸瓦（筒瓦）横向渐变：中间受光、两侧暗
+        const g = x.createLinearGradient(px, 0, px + cw, 0);
+        g.addColorStop(0, '#5a2114'); g.addColorStop(0.28, '#c25a30'); g.addColorStop(0.5, '#e37c4a'); g.addColorStop(0.72, '#b54d28'); g.addColorStop(1, '#4e1c10');
+        x.fillStyle = g; x.fillRect(px, 0, cw, S);
+        for (let j = 0; j < rows; j++) {
+          const py = j * rh;
+          // 瓦片搭接缝
+          x.fillStyle = 'rgba(30,10,6,0.55)'; x.fillRect(px, py + rh - 5, cw, 5);
+          x.fillStyle = 'rgba(255,205,170,0.18)'; x.fillRect(px, py + rh - 9, cw, 3);
+          if (r() > 0.62) { x.fillStyle = `rgba(${r() > 0.5 ? '70,50,30' : '190,130,90'},${0.14 + r() * 0.14})`; x.fillRect(px + 2, py + 2, cw - 4, rh - 8); }
+          if (r() > 0.9) { x.fillStyle = 'rgba(70,96,54,0.35)'; x.beginPath(); x.arc(px + cw * 0.3, py + rh * 0.6, 5, 0, 7); x.fill(); }
+        }
+      }
+    }, (x, S) => {
+      const cols = 10, cw = S / cols, rows = 6, rh = S / rows;
+      x.fillStyle = '#3c3c3c'; x.fillRect(0, 0, S, S);
+      for (let i = 0; i < cols; i++) { const g = x.createLinearGradient(i * cw, 0, (i + 1) * cw, 0); g.addColorStop(0, '#181818'); g.addColorStop(0.5, '#dedede'); g.addColorStop(1, '#181818'); x.fillStyle = g; x.fillRect(i * cw, 0, cw, S); }
+      for (let j = 0; j < rows; j++) { x.fillStyle = '#111'; x.fillRect(0, (j + 1) * rh - 7, S, 7); }
+    });
+  } else if (kind === 'copper') {               // v4.8 铜绿立边金属屋面
+    out = mk((x, S) => {
+      x.fillStyle = '#4f8f7c'; x.fillRect(0, 0, S, S);
+      const r = rngOf(613);
+      // 铜绿斑驳
+      for (let k = 0; k < 60; k++) {
+        const px = r() * S, py = r() * S, pr = 14 + r() * 52;
+        const g = x.createRadialGradient(px, py, 2, px, py, pr);
+        const t = r();
+        g.addColorStop(0, t > 0.66 ? 'rgba(122,178,156,0.5)' : t > 0.33 ? 'rgba(58,104,88,0.5)' : 'rgba(166,116,74,0.36)');
+        g.addColorStop(1, 'rgba(79,143,124,0)');
+        x.fillStyle = g; x.beginPath(); x.arc(px, py, pr, 0, 7); x.fill();
+      }
+      // 立边咬合缝（每 1m 一道 + 高光/阴影）
+      const n = 4, cw = S / n;
+      for (let i = 0; i < n; i++) {
+        const px = i * cw;
+        x.fillStyle = 'rgba(22,52,44,0.85)'; x.fillRect(px - 4, 0, 8, S);
+        x.fillStyle = 'rgba(196,236,220,0.55)'; x.fillRect(px + 4, 0, 3, S);
+        // 铆钉/锁扣
+        for (let j = 0; j < 10; j++) { x.fillStyle = 'rgba(18,44,38,0.8)'; x.beginPath(); x.arc(px + 1, 18 + j * S / 10, 3.2, 0, 7); x.fill(); }
+      }
+      // 雨水浅流
+      for (let k = 0; k < 10; k++) { const px = r() * S; const g = x.createLinearGradient(0, 0, 0, S); g.addColorStop(0, 'rgba(200,240,230,0.12)'); g.addColorStop(1, 'rgba(200,240,230,0)'); x.fillStyle = g; x.fillRect(px, 0, 8 + r() * 14, S); }
+      speckle(x, S, 800, 0.12, 619, 60, 180);
+    }, (x, S) => {
+      x.fillStyle = '#808080'; x.fillRect(0, 0, S, S);
+      const n = 4, cw = S / n;
+      for (let i = 0; i < n; i++) { x.fillStyle = '#e0e0e0'; x.fillRect(i * cw - 5, 0, 10, S); x.fillStyle = '#303030'; x.fillRect(i * cw + 5, 0, 4, S); }
+    });
+  } else if (kind === 'deck') {                 // v4.8 屋顶木平台（防腐木条板）
+    out = mk((x, S) => {
+      const r = rngOf(719);
+      x.fillStyle = '#6b4a2c'; x.fillRect(0, 0, S, S);
+      const n = 8, cw = S / n;
+      for (let i = 0; i < n; i++) {
+        const v = r();
+        const base = [120 + (v * 44 | 0), 84 + (v * 32 | 0), 48 + (v * 22 | 0)];
+        x.fillStyle = `rgb(${base[0]},${base[1]},${base[2]})`;
+        x.fillRect(i * cw + 2, 0, cw - 4, S);
+        // 木纹
+        for (let k = 0; k < 26; k++) {
+          x.strokeStyle = `rgba(${r() > 0.5 ? '48,30,16' : '176,132,88'},${0.12 + r() * 0.22})`; x.lineWidth = 1 + r() * 1.6;
+          const px = i * cw + 4 + r() * (cw - 8); x.beginPath(); x.moveTo(px, 0); x.bezierCurveTo(px + (r() - 0.5) * 10, S * 0.33, px + (r() - 0.5) * 10, S * 0.66, px + (r() - 0.5) * 8, S); x.stroke();
+        }
+        // 节疤
+        if (r() > 0.5) { const kx = i * cw + cw * (0.3 + r() * 0.4), ky = r() * S; x.strokeStyle = 'rgba(44,26,12,0.55)'; x.lineWidth = 2; for (let q = 0; q < 3; q++) { x.beginPath(); x.ellipse(kx, ky, 4 + q * 3.2, 6 + q * 4, 0.3, 0, 7); x.stroke(); } }
+        // 板缝 + 钉头
+        x.fillStyle = 'rgba(22,12,6,0.92)'; x.fillRect(i * cw - 2, 0, 4, S);
+        for (let j = 0; j < 4; j++) { x.fillStyle = 'rgba(30,30,32,0.9)'; x.beginPath(); x.arc(i * cw + 10, 40 + j * S / 4, 2.6, 0, 7); x.fill(); x.beginPath(); x.arc(i * cw + cw - 10, 40 + j * S / 4, 2.6, 0, 7); x.fill(); }
+      }
+    }, (x, S) => {
+      x.fillStyle = '#909090'; x.fillRect(0, 0, S, S);
+      const n = 8, cw = S / n;
+      for (let i = 0; i <= n; i++) { x.fillStyle = '#181818'; x.fillRect(i * cw - 2, 0, 4, S); }
+      const r = rngOf(721); for (let k = 0; k < 80; k++) { x.fillStyle = 'rgba(60,60,60,0.5)'; x.fillRect(r() * S, r() * S, 2, 40 + r() * 80); }
+    });
+  } else if (kind === 'checker') {              // v4.8 棋盘格防滑地砖（深灰 / 米白）
+    out = mk((x, S) => {
+      const n = 6, c = S / n, r = rngOf(811);
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+        const dark = (i + j) % 2 === 0;
+        const px = i * c, py = j * c;
+        const v = (dark ? 54 : 196) + (r() * 14 - 7 | 0);
+        x.fillStyle = dark ? `rgb(${v},${v + 4},${v + 8})` : `rgb(${v},${v - 2},${v - 10})`;
+        x.fillRect(px + 2, py + 2, c - 4, c - 4);
+        // 每块砖内斜面高光 / 阴影
+        x.fillStyle = dark ? 'rgba(180,196,210,0.14)' : 'rgba(255,255,255,0.32)'; x.fillRect(px + 4, py + 4, c - 8, 3); x.fillRect(px + 4, py + 4, 3, c - 8);
+        x.fillStyle = 'rgba(10,12,14,0.28)'; x.fillRect(px + 4, py + c - 7, c - 8, 3); x.fillRect(px + c - 7, py + 4, 3, c - 8);
+        // 防滑点
+        if (dark) { for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) { x.fillStyle = 'rgba(140,150,160,0.25)'; x.fillRect(px + 14 + a * (c - 28) / 3, py + 14 + b * (c - 28) / 3, 3, 3); } }
+        if (r() > 0.85) { x.strokeStyle = 'rgba(30,30,30,0.4)'; x.lineWidth = 1.4; x.beginPath(); x.moveTo(px + r() * c, py + 4); x.lineTo(px + r() * c, py + c - 4); x.stroke(); }
+      }
+      x.fillStyle = 'rgba(30,32,36,0.88)';
+      for (let i = 0; i <= n; i++) { x.fillRect(i * c - 2, 0, 4, S); x.fillRect(0, i * c - 2, S, 4); }
+    }, (x, S) => {
+      const n = 6, c = S / n; x.fillStyle = '#404040'; x.fillRect(0, 0, S, S);
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { x.fillStyle = (i + j) % 2 ? '#b8b8b8' : '#707070'; x.fillRect(i * c + 3, j * c + 3, c - 6, c - 6); }
+    });
   } else { // tech 科技防滑甲板
     out = mk((x, S) => {
       x.fillStyle = '#39424c'; x.fillRect(0, 0, S, S);
@@ -318,6 +503,14 @@ const KINDS = {
   green: { tw: 3, th: 3, rough: 0.98, metal: 0.0 },
   tech: { tw: 4, th: 4, rough: 0.55, metal: 0.45 },
   tile: { tw: 2.4, th: 2.4, rough: 0.88, metal: 0.04 },
+  // v4.8 新增 7 套屋面：砾石 / 白色卷材 / 青石板 / 红陶筒瓦 / 铜绿 / 木平台 / 棋盘格地砖（共 14 套）
+  gravel: { tw: 4.5, th: 4.5, rough: 0.97, metal: 0.02 },
+  membrane: { tw: 5, th: 5, rough: 0.72, metal: 0.06 },
+  slate: { tw: 3, th: 3, rough: 0.84, metal: 0.06 },
+  terracotta: { tw: 2.6, th: 2.6, rough: 0.86, metal: 0.03 },
+  copper: { tw: 4, th: 4, rough: 0.58, metal: 0.5 },
+  deck: { tw: 3.2, th: 3.2, rough: 0.9, metal: 0.02 },
+  checker: { tw: 3, th: 3, rough: 0.8, metal: 0.08 },
 };
 
 /* ═══════════════════════ ② 材质缓存（全局共享） ═══════════════════════ */
@@ -439,32 +632,30 @@ const RE_MODERN = /大厦|酒店|银行|医院|公寓|中心|影城|商场|超�
 function classify(b) {
   const n = b.name || '';
   const key = n + '@' + Math.round(b.x0) + ',' + Math.round(b.z0);
-  if (RE_TECH.test(n)) return { kind: 'tech', cat: 'tech', key };
-  if (RE_IND.test(n)) return { kind: _r(key, 1) > 0.45 ? 'rust' : 'metal', cat: 'ind', key };
+  // v4.8：屋顶贴图多样化 —— 14 套屋面按「楼栋类型 + 楼名/坐标哈希」确定性分配，同一街区也不会千篇一律
+  const pick = (arr, salt) => arr[Math.floor(_r(key, salt) * arr.length) % arr.length];
+  if (RE_TECH.test(n)) return { kind: pick(['tech', 'tech', 'copper', 'deck', 'membrane'], 3), cat: 'tech', key };
+  if (RE_IND.test(n)) return { kind: pick(['rust', 'copper', 'metal', 'gravel', 'slate'], 1), cat: 'ind', key };
   // 外城（远离市中心）多按粗粝工业/民居风处理
   const far = Math.abs((b.x0 + b.x1) / 2) > 165 || Math.abs((b.z0 + b.z1) / 2) > 165;
   if (far) {
-    if (b.rough && (b.h <= 11.5) && RE_OLD.test(n)) return { kind: 'tile', cat: 'old', key, far };
-    const pick = _r(key, 2);
-    if (pick < 0.32) return { kind: 'metal', cat: 'ind', key, far };
-    if (pick < 0.56) return { kind: 'paver', cat: 'old', key, far };
-    if (pick < 0.74) return { kind: 'rust', cat: 'ind', key, far };
-    return { kind: 'asphalt', cat: 'std', key, far };
+    if (b.rough && (b.h <= 11.5) && RE_OLD.test(n)) return { kind: pick(['tile', 'slate', 'terracotta'], 6), cat: 'old', key, far };
+    return { kind: pick(['metal', 'copper', 'paver', 'rust', 'asphalt', 'gravel', 'slate', 'terracotta', 'deck', 'checker', 'membrane'], 2), cat: 'ind', key, far };
   }
-  if (RE_OLD.test(n) && !RE_MODERN.test(n)) return { kind: 'tile', cat: 'old', key };
-  if (b.rough && b.h <= 9.5 && RE_OLD.test(n)) return { kind: 'tile', cat: 'old', key };
+  if (RE_OLD.test(n) && !RE_MODERN.test(n)) return { kind: pick(['tile', 'slate', 'terracotta', 'tile', 'deck'], 7), cat: 'old', key };
+  if (b.rough && b.h <= 9.5 && RE_OLD.test(n)) return { kind: pick(['tile', 'slate', 'terracotta'], 8), cat: 'old', key };
   if (RE_MODERN.test(n) && b.h >= 13) {
-    const p = _r(key, 3);
-    return { kind: p > 0.72 ? 'green' : 'paver', cat: 'modern', key };
+    const k = pick(['green', 'membrane', 'paver', 'checker', 'deck', 'green'], 3);
+    return { kind: k, cat: 'modern', key };
   }
-  if (b.h <= 9 && b.rough) return { kind: _r(key, 4) > 0.5 ? 'tile' : 'paver', cat: 'old', key };
-  const p = _r(key, 5);
-  if (p < 0.46) return { kind: 'asphalt', cat: 'std', key };
-  if (p < 0.64) return { kind: 'paver', cat: 'std', key };
-  if (p < 0.78) return { kind: 'green', cat: 'modern', key };
-  if (p < 0.92) return { kind: 'metal', cat: 'ind', key };
-  return { kind: 'tech', cat: 'tech', key };
+  if (b.h <= 9 && b.rough) return { kind: pick(['tile', 'paver', 'slate', 'terracotta', 'deck'], 4), cat: 'old', key };
+  const k = pick(['asphalt', 'paver', 'green', 'metal', 'tech', 'gravel', 'membrane', 'slate', 'checker', 'copper', 'terracotta', 'deck', 'asphalt', 'gravel', 'membrane'], 5);
+  const cat = k === 'green' || k === 'membrane' || k === 'deck' || k === 'checker' || k === 'paver' ? 'modern' : k === 'metal' || k === 'copper' || k === 'gravel' ? 'ind' : k === 'tech' ? 'tech' : 'std';
+  return { kind: k, cat, key };
 }
+
+/* v4.8：坡屋顶选瓦种（红陶筒瓦 / 青石板 / 传统瓦） */
+function hipKindOf(key) { return ['tile', 'terracotta', 'slate', 'terracotta', 'tile', 'slate'][_h(key + 'hipk') % 6]; }
 
 /* 是否适合做坡屋顶：低层、无既有屋顶设备、平面接近方形/小矩形（老式民居/店铺/外城矮楼） */
 function wantHipRoof(b, cls) {
@@ -507,10 +698,12 @@ export function buildQualityRoofs(m) {
     white: basicMat('r_white', 0xf2f6ff),
     red: basicMat('r_red', 0xff3d5a),
     lamp: basicMat('r_lamp', 0xffe9b0),
+    ceramic: colMat('r_ceramic', 0xe8e2d4, 0.5, 0.04),
+    beacon: basicMat('r_beacon', 0xff2a3d),
   };
   const NEON_COLORS = ['#3ee6ff', '#ff5ad5', '#ffb648', '#7dffb0', '#b86bff'];
 
-  let bCount = 0, propCount = 0, hipCount = 0;
+  let bCount = 0, propCount = 0, hipCount = 0, rodCount = 0;
   const kindStats = {};
   const occ0 = (m._roofOcc || []).slice();
 
@@ -531,12 +724,13 @@ export function buildQualityRoofs(m) {
 
     /* ───── 坡屋顶路线（老式 / 外城矮楼）───── */
     if (wantHipRoof(b, cls)) {
-      addHipRoof(batch, M, neon, b, { x0, z0, x1, z1, w, d, cx, cz, h, key, rnd, cls });
+      addHipRoof(batch, M, neon, b, { x0, z0, x1, z1, w, d, cx, cz, h, key, rnd, cls, hipKind: hipKindOf(key) });
       hipCount++; propCount += 3;
       continue;
     }
 
     /* ───── 平屋顶路线 ───── */
+    (m._flatRoofs = m._flatRoofs || []).push({ x0, z0, x1, z1, h, name: b.name || '', key, kind: cls.kind });   // v4.8：供屋顶可达系统（楼梯 / 电梯 / 防空炮）选址
     const top = h + 0.03;
     // ① 高质量屋面（世界米 UV，按材质合批）
     {
@@ -734,6 +928,18 @@ export function buildQualityRoofs(m) {
       }
     }
 
+    // ⑭ v4.8：避雷针 —— 中高层楼顶必装（≥15m），11~15m 约一半概率装；记录到 m.lightningRods 供屋顶系统使用
+    if (h >= 11 && (h >= 15 || rnd() > 0.5)) {
+      const p = place(0.8);
+      if (p && p[0] > x0 + 1.2 && p[0] < x1 - 1.2 && p[1] > z0 + 1.2 && p[1] < z1 - 1.2) {
+        const hh = 4.2 + Math.min(3.6, h * 0.16);
+        addLightningRod(batch, M, p[0], h, p[1], hh, rnd() * 6.28);
+        m.addBox(p[0] - 0.34, h, p[1] - 0.34, p[0] + 0.34, h + 0.42, p[1] + 0.34, 'metal');
+        (m.lightningRods = m.lightningRods || []).push({ x: p[0], y: h, z: p[1], h: hh, name: b.name || '' });
+        propCount++; rodCount++;
+      }
+    }
+
     // ⑬ 科技楼顶警示条 / 工业楼顶管道小件
     if (isTech) {
       // 警示黄黑边条沿西侧
@@ -795,7 +1001,10 @@ export function buildQualityRoofs(m) {
   }
 
   const meshCount = batch.flush(g);
-  return { buildings: bCount + blockCount, props: propCount, hipRoofs: hipCount, blockRoofs: blockCount, meshes: meshCount, kinds: kindStats };
+  const accStats = buildRoofAccess(m);   // v4.8：屋顶可达（外挂楼梯 / 观光电梯）+ 屋顶防空炮
+  const ret = { buildings: bCount + blockCount, props: propCount, hipRoofs: hipCount, blockRoofs: blockCount, meshes: meshCount, kinds: kindStats, lightningRods: rodCount, roofAccess: accStats };
+  m._roofStats = ret;   // v4.8：供调试 / 测试读取
+  return ret;
 }
 
 /* 供 districts.js block() 调用：登记机库 / 装饰体块楼，由 buildQualityRoofs 统一出屋顶 */
@@ -1087,10 +1296,33 @@ function addAntennaMast(B, M, x, y, z, hh = 3.5) {
   B.sph('r_red', M.red, 0.11, x, y + hh + 0.14, z, 8, 6);
 }
 
+function addLightningRod(B, M, x, y, z, hh = 5.2, yaw = 0) {
+  // v4.8 避雷针：混凝土基座 + 三节陶瓷绝缘子 + 三脚支架 + 渐变钢针 + 均压环 + 铜引下线 + 红色航空障碍灯
+  B.box('r_dark', M.dark, 0.62, 0.3, 0.62, x, y + 0.15, z, 0, yaw, 0);
+  B.box('r_trim', M.trim, 0.46, 0.1, 0.46, x, y + 0.35, z, 0, yaw, 0);
+  for (let i = 0; i < 3; i++) {
+    const r0 = 0.13 - i * 0.018;
+    B.cyl('r_ceramic', M.ceramic, r0 * 0.72, r0, 0.17, 10, x, y + 0.49 + i * 0.2, z);
+    B.tor('r_ceramic', M.ceramic, r0 * 0.82, 0.022, 5, 12, x, y + 0.57 + i * 0.2, z, Math.PI / 2, 0, 0);
+  }
+  for (let k = 0; k < 3; k++) { const a = yaw + k * Math.PI * 2 / 3; B.box('r_steel', M.steel, 0.05, 0.86, 0.05, x + Math.cos(a) * 0.21, y + 0.66, z + Math.sin(a) * 0.21, 0, a, 0.34); }
+  B.cyl('r_steel', M.steel, 0.03, 0.058, hh, 8, x, y + 0.56 + hh / 2, z);
+  B.cone('r_steel', M.steel, 0.045, 0.36, 8, x, y + 0.56 + hh + 0.18, z);
+  B.tor('r_steel', M.steel, 0.2, 0.026, 5, 12, x, y + 0.56 + hh * 0.58, z, Math.PI / 2, 0, 0);
+  // 铜引下线（沿屋面走 2.6m）+ 接地卡
+  B.box('r_copper', M.copper, 0.05, 0.04, 2.6, x, y + 0.05, z + 1.5, 0, yaw, 0);
+  B.box('r_steel', M.steel, 0.12, 0.08, 0.12, x, y + 0.08, z + 0.5, 0, yaw, 0);
+  // 航空障碍灯（红色闪灯灯泡 + 灯罩托）
+  const by = y + 0.56 + hh * 0.86;
+  B.cyl('r_dark', M.dark, 0.09, 0.11, 0.1, 8, x, by - 0.07, z);
+  B.sph('r_beacon', M.beacon, 0.095, x, by + 0.06, z, 10, 8);
+}
+
 /* ═══════════════════════ ⑧ 坡屋顶（四坡瓦顶） ═══════════════════════ */
 function addHipRoof(B, M, neon, b, o) {
   const { x0, z0, x1, z1, w, d, cx, cz, h, key, rnd } = o;
-  const tw = KINDS.tile.tw, th = KINDS.tile.th;
+  const hk = o.hipKind && KINDS[o.hipKind] ? o.hipKind : 'tile';   // v4.8：坡屋顶也有多种瓦面
+  const tw = KINDS[hk].tw, th = KINDS[hk].th;
   const over = 0.46;                                  // 出檐
   const rw = w + over * 2, rd = d + over * 2;
   const rise = Math.min(2.6, Math.max(1.05, Math.min(rw, rd) * 0.24));
@@ -1108,7 +1340,7 @@ function addHipRoof(B, M, neon, b, o) {
   B.box('r_steel', M.steel, 0.14, 0.12, rd + 0.16, cx - rw / 2 - 0.1, h + 0.04, cz);
   // 瓦面
   const geo = hipRoofGeo(rw, rd, rise, tw, th);
-  B.geo('roof:tile', roofMat('tile'), geo, cx, baseY, cz);
+  B.geo('roof:' + hk, roofMat(hk), geo, cx, baseY, cz);
   // 屋脊压瓦
   const longX = rw >= rd;
   const rl = Math.max(0.7, longX ? rw - rd * 0.92 : rd - rw * 0.92);

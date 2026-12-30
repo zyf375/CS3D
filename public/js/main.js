@@ -23,7 +23,8 @@ import { TombSystem } from './tomb.js';           // v2.6：寻墓模式
 import { TrenchSystem } from './trench.js';       // v2.6：阵地战
 import { MODE_INFO, MP_MODES } from './modes.js'; // v2.6：玩法模式说明
 import { ServiceSystem } from './services.js';    // v2.8：功能性建筑办事交互
-import { CityLife } from './citylife.js';          // v4.6：城市生活 —— 更多街道家具 / 可交互物件（消防栓 · 长椅 · 躺椅 · 售货机 …）/ 水效果 / 姿态
+import { CityLife } from './citylife.js';
+import { RoofPro } from './roofpro.js';   // v4.8：屋顶交互（观光电梯上/下楼 + 屋顶防空炮操控）          // v4.6：城市生活 —— 更多街道家具 / 可交互物件（消防栓 · 长椅 · 躺椅 · 售货机 …）/ 水效果 / 姿态
 import { InteriorLights } from './interiors.js';   // v2.9：室内灯光池（2 盏点光源跟随玩家所在楼栋）
 import { Spectator } from './spectator.js';       // v3.3：观战系统（自由飞行 / 跟随视角 / 观战面板）
 import { CHARM_MAP, MAX_CHARMS } from './charms.js';   // v3.5：徽章系统（技能即徽章）
@@ -119,6 +120,7 @@ async function boot() {
   // —— v2.8：功能性建筑办事交互（诊所急救 / 派出所消星 / 银行取现 / 彩票 / 领补给 / 建材 / 修车 …）——
   G.services = new ServiceSystem(G);
   G.citylife = new CityLife(engine.scene, G.map, G.physics, G.player, G.hud, G.sfx, G.effects);   // v4.6：城市生活系统（沿路摆放 + 交互 + 水粒子）
+  G.roofpro = new RoofPro(engine.scene, G.map, G.physics, G.player, G.hud, G.sfx, G.effects);   // v4.8：屋顶可达 + 防空炮
   G.interiorLights = new InteriorLights(G);   // v2.9：室内电灯（动态点光源池）
   G.build.trench = G.trench;
   G.hud.tomb = G.tomb; G.hud.trench = G.trench; G.hud.story = G.story;
@@ -370,6 +372,7 @@ function bindWorldInput() {
       // v2.6：故事模式对话 / 任务交互；寻墓模式圣物拾取 / 祭坛交付
       if (G.story && G.story.active && G.story.interact()) return;
       if (G.tomb && G.tomb.active && G.tomb.interact()) return;
+      if (G.roofpro && G.roofpro.tryUse()) return;                               // v4.8：观光电梯上/下楼 · 接管/离开屋顶防空炮
       if (G.citylife && G.citylife.tryUse()) return;                            // v4.6：城市生活交互（消防栓 / 长椅 / 躺椅 / 售货机 / 邮筒 / 电话亭 / 起身）
       if (G.items.search) { G.items.cancelSearch('已取消搜索'); return; }      // v1.7：搜索中再按 F = 打断
       if (G.items.lootOpen) { G.items.closeLoot(false); if (!G.items.anyOpen() && !document.pointerLockElement) relock(); return; }
@@ -438,6 +441,7 @@ function updatePrompt() {
   else if (G.story && G.story.active && G.story.promptText()) txt = G.story.promptText();
   else if (G.tomb && G.tomb.active && G.tomb.prompt()) txt = G.tomb.prompt();
   else if (G.items.nearContainer) { const mc = G.items.nearContainer; txt = `搜索 ${mc.meta.name}（约 ${(mc.meta.searchT || 1.4).toFixed(1)} 秒）`; }
+  else if (G.roofpro && G.roofpro.promptText && G.roofpro.promptText()) txt = G.roofpro.promptText();   // v4.8：电梯 / 防空炮提示
   else if (G.citylife && G.citylife.promptText && G.citylife.promptText()) txt = G.citylife.promptText();   // v4.6：城市可交互物提示
   else if (G.build && G.build.active) txt = '';
   else {
@@ -1114,7 +1118,8 @@ function frame(now) {
     G.physics.update(dt);          // Rapier 固定步长 1/60 求解：动态道具 / 投掷物 / 弹壳 / 碎屑 / 布娃娃 / 载具
     G.items.update(dt, t);         // 搜刮容器标记旋转 + 最近容器检测 + 单人容器刷新
     if (G.services) G.services.update(dt);   // v2.8：功能区最近柜台检测
-    if (G.citylife) G.citylife.update(dt, t);   // v4.6：城市道具交互 / 消防栓水柱 / 洒水器 / 水洼 / 信号灯 / 水声
+    if (G.citylife) G.citylife.update(dt, t);
+    if (G.roofpro) G.roofpro.update(dt, t);   // v4.8：屋顶电梯 / 防空炮操控   // v4.6：城市道具交互 / 消防栓水柱 / 洒水器 / 水洼 / 信号灯 / 水声
     G.interiorLights.update(dt, t);           // v2.9：室内灯光池随玩家进入的楼栋切换
     if (G.map.subway) G.map.subway.update(dt);   // v2.9：地铁列车运行（1 号线 / 2 号线 往返停靠）
     if (G.map.lockedDoors) for (const d of G.map.lockedDoors) {          // v2.3：门禁门滑开动画

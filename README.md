@@ -2861,3 +2861,49 @@ v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 Capsu
 - HUD：`ch-count=2/2`，槽位 `<kbd>` 依次为 G、T；背包 `_charmBarHtml()` 输出 `[G] 疾影 / [T] 回春`；`pageerror` 0。
 
 版本号：`server.js VERSION='4.7'`、`package.json 4.7.0`、`start.js`、`index.html` tagline / footer、本 README。
+
+---
+
+## 三十六、v4.8 屋顶 3.0 —— 屋面贴图 14 套 · 外挂楼梯 / 观光电梯直达屋顶 · 避雷针 · 可操控屋顶防空炮
+
+> 对应代码：`public/js/roofs.js`（屋面材质 + 分类 + 避雷针）、`public/js/roofaccess.js`（新增：楼梯 / 电梯 / 防空炮程序化建模与碰撞）、`public/js/roofpro.js`（新增：电梯上下 + 防空炮操控交互）、`public/js/main.js`（接线）、`public/js/player.js`（`aaman` 操控锁）。
+
+### 1. 屋顶贴图 7 → 14 套（每种都有独立漫反射 + 凹凸 Canvas 贴图）
+原有 沥青 `asphalt` / 地砖 `paver` / 彩钢 `metal` / 锈铁 `rust` / 屋面瓦 `tile` / 屋顶绿化 `green` / 科技甲板 `tech`，新增 7 套：
+
+| 新材质 | 画法要点 |
+| --- | --- |
+| `gravel` 沥青砾石 | 5200 颗砾石（三档灰褐 + 每颗自带落影）+ 分层压实条带 + 检修走道虚线 |
+| `membrane` 白色 PVC 卷材 | 4 幅热风焊接卷材（双道焊缝高光/阴影）+ 雨水流痕 + 积灰云斑 + 修补补丁 |
+| `slate` 青石板瓦 | 8 行 × 4 列错缝叠铺，每块独立色差 + 上沿高光 / 下沿阴影 + 裂纹 + 青苔 |
+| `terracotta` 红陶筒瓦 | 10 列竖向瓦垄横向受光渐变（高光脊 + 两侧暗）+ 6 行搭接缝 + 风化色块 + 苔斑 |
+| `copper` 铜绿立边 | 铜绿斑驳（浅绿 / 深绿 / 铜锈橙三色云斑）+ 立边咬合缝 + 锁扣 + 雨水浅流 |
+| `deck` 防腐木平台 | 8 条木板（独立木色 + 贝塞尔木纹 + 节疤）+ 板缝 + 双排钉头 |
+| `checker` 棋盘格地砖 | 6×6 深灰/米白棋盘 + 每块倒角高光/阴影 + 深色砖防滑点 + 裂纹 + 灰色勾缝 |
+
+- **坡屋顶也分了瓦种**：`hipKindOf(key)` 在 传统瓦 `tile` / 红陶筒瓦 `terracotta` / 青石板 `slate` 中按楼栋哈希分配，`addHipRoof` 使用对应材质与贴图平铺尺寸。
+- **分配规则**（`classify(b)`）：科技楼 → tech/copper/deck/membrane；工业楼 → rust/copper/metal/gravel/slate；外城 → 金属 / 铜绿 / 地砖 / 锈铁 / 沥青 / 砾石 / 青石 / 红陶 / 木平台 / 棋盘格 / 卷材；老式楼 → tile/slate/terracotta/deck；现代高层 → green/membrane/paver/checker/deck；其余在 15 种候选中按哈希分散。实测全城 14 种全部出现（deck 12 / copper 11 / membrane 13 / gravel 12 / slate 13 / terracotta 13 / checker 6 …）。
+
+### 2. 楼梯 & 电梯直达屋顶（`roofaccess.js` + `roofpro.js`）
+- **外挂钢结构楼梯（全城 16 部）**：墙外 q>0 侧贴墙直跑楼梯，级高 ≤ 0.30m（`NSTEP = ceil(H/0.30)`，踏面 0.27m）、宽 1.45m；钢格栅防滑踏步 + 黄黑前缘警示条 + 双钢弦斜梁 + 中柱 + 外侧双横杆栏杆与立柱 + 入夜导向灯杆 + 地面警示条。
+  - 顶部平台 2.0m 长、越过女儿墙 1.02m（平台面 `yT = h + 1.06`，高过女儿墙 0.9 + 压顶 0.1），木面 + 三面栏杆 + 霓虹导视条；平台内侧接 **4 级下屋顶小梯** 回到屋面 `h`。
+  - 物理与公寓外挂梯同法：踏步保留 `map.colliders`（`noRapier`），玩家胶囊走 **隐形斜坡碰撞板**（`addRampCol` 写入 `m.rampCols`，`hypot/atan2` 求坡角，绕 X 或 Z 轴旋转 cuboid，沿坡面中线下沉半厚），内侧小梯同样有斜坡板；同时登记 `m.stairZones` 供楼内/楼梯音效区使用。
+  - 选址：只给平屋顶矮/中层楼（h ≤ 12.2），构造四周贴墙带（宽 1.85m）的占位检测，扫描 4 个朝向 + 沿边每 0.5m 的 s0 起点，要求墙外地面带、屋面平台区、内侧小梯区都无碰撞体（屋顶检测跳过 ≤ h+1.0 的女儿墙 / 矮构件）。实测 16 部，`map.roofStairs` 记录上下点与高度。
+- **玻璃观光电梯（全城 10 部，优先高层）**：2.35m × 2.5m 玻璃井道 + 4 根钢角柱 + 每 2m 一圈横档 + 四面半透明玻璃 + 机房顶盖（百叶 + 红色航空灯）；首层外侧门套 + 青色呼吸灯门缝 + 呼叫盒；顶部 1.7m 宽钢木连廊越过女儿墙接内侧 4 级小梯到屋面。
+  - 交互（`RoofPro`）：站在首层门口 3m 内提示「按 F 乘电梯直达屋顶 · 楼名」→ F 瞬移（同步 `pos / vel / _px / _pz / physics.teleportCharacter`，朝向调回连廊）；站在屋顶出口 3.2m 内提示「按 F 乘电梯下楼」→ F 回到门口。实测上下行 prompt / 坐标 / 高度全部正确。
+
+### 3. 屋顶避雷针（全城 42 根）
+`addLightningRod`：混凝土基座 + 压顶 + 三脚斜撑 + 三节陶瓷绝缘子（带伞裙环）+ 渐变钢针（下粗上细 + 锥形尖端）+ 均压环 + 铜引下线与接地卡 + 红色航空障碍灯。放置规则：h ≥ 15m 必装，11~15m 约一半概率；记录 `m.lightningRods`，并加 0.68m 见方碰撞盒（可挡子弹 / 可站）。
+
+### 4. 可操控屋顶防空炮（全城 5 座）
+- 选址：平屋顶、h ≥ 13m、楼面 ≥ 12m×12m，按楼名哈希取前 5 座，屋面上搜索 7 个候选点，要求 2.05m 半径内无屋顶设备；`m.aaGuns` 记录。
+- 建模：八边形混凝土基座 + 钢制环座 + 8 块地脚板 + 3 只弹药箱（弹链盖）+ 3 层弧形沙袋掩体 + 操控位警示灯；可旋转炮塔 `pivot`（座圈 + 方向机）→ `tilt`（机匣 / 炮尾 / 双联 37mm 炮管带冷却套与制退器 / 炮箍 / 左右弹箱 / 瞄准镜 / 座椅与双操纵杆），独立材质合批。
+- 操控（`RoofPro.manAA`）：走到炮位 2.9m 内按 F 接管 —— 玩家锁定在炮位后方座位（`aaman = true`，`player.js` 开火块条件加 `&& !this.aaman`，常规枪械/移动/跳跃被接管逻辑压制），视角直接驱动炮塔 `pivot.rotation.y = yaw`、`tilt.rotation.x = elev`（俯仰 -0.12 ~ 1.30 rad，平滑跟随）；左键开火 0.26s/发，后坐力（`tilt.position.z` 后退 + 炮口上跳）自动回弹；再按 F 离开（弹回炮旁 1.8m）。
+- 开火效果：从相机方向发射射线，步进 1.6m 检测楼体 AABB 与地面得弹着点（最远 130m）；`effects.explosion` + `muzzleSmoke` + `muzzleFlash` + 震屏 + 本地/空间爆炸音；弹着点 4.8m 内敌人按距离衰减 22~135 伤害（`_enemiesInRadius` + `_skillDamage`，联机走 `skillHit`）；`_destructArea` 3.4m 内可破坏件受 70 伤害。实测接管 → 3 发炮弹 → 炮塔朝向 0.3 rad / 俯仰 0.15 rad / 后坐 0.48 → 离开，全部正常、`pageerror` 0。
+
+### 5. 验证
+- 无头 Chromium（8199 测试服）：`roofStats = { buildings: 114, hipRoofs: 3, lightningRods: 42, roofAccess: { stairs: 16, lifts: 10, aa: 5 } }`；屋面种类 14 种齐全。
+- 物理步行测试（Rapier 实时步进 1/60s）：从楼梯底部按 W 一路走上斜坡（y 0→6.28）→ 顶部平台（y 7.53）→ 内侧小梯下到屋面（y 6.52）→ 跑到屋面另一侧，`onRoof = true`。
+- 电梯上下、防空炮接管 / 开火 / 离开、提示文本（`promptText`）均通过；`node --check` 全部文件通过。
+
+版本号：`server.js VERSION='4.8'`、`package.json 4.8.0`、`start.js`、`index.html` tagline / footer、本 README。
