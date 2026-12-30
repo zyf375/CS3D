@@ -3,6 +3,7 @@
 // 建筑：程序化立面贴图（窗格 + 亮灯窗户）、底商橱窗、霓虹招牌、屋顶空调/水箱/天线/女儿墙。
 // 碰撞：所有建筑/家具/台阶/女儿墙/路障 → this.colliders（AABB）；动态木箱/油桶 → this.dynamicProps（Rapier 刚体）
 import * as THREE from 'three';
+import { coastColliders } from './coastpro.js';   // v4.11：周边地标 2.0 碰撞盒（与 coastpro.js 外观一一对应）
 import { ModelLib } from './models.js';
 import { buildOuterWorld } from './districts.js';
 import { buildUnderground, UG_HOLES } from './underground.js';   // v2.5：地下世界（B1 商业街 / B2 地铁 / B3 下水道+研究所 / B4 远古遗迹）
@@ -130,6 +131,7 @@ export class GameMap {
     buildOuterWorld(this);       // v2.1：外城（航天基地 / 军区 / 港区 / 山脊新城 / 四角荒野）+ 环路 + roadNet
     this._buildWeaponCases();    // v3.5：重要武器箱 ×6（每个必出 1 枚徽章 · 一局全图最多 6 枚）
     this._buildLootColliders();
+    this.islandDef = ISLAND;   // v4.11：供 coastpro 读取岬角 / 离岛定义
     this._buildSkyline();
     buildUnderground(this);      // v2.5：地下世界（全部地面碰撞盒已就绪后，再挖井口 / 撒地下 NPC 与容器 / 地面补点）
     this.fleet = buildFleet(this);   // v2.9：新车型（公交 / 货车）+ 15 辆沿路网自动选址加车（不压碰撞盒）
@@ -541,60 +543,9 @@ export class GameMap {
       const seat = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.09, 0.48), benchM); seat.position.set(bx, 0.48, bz); seat.rotation.y = bary; g.add(seat);
       const back = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.42, 0.07), benchM); back.position.set(bx - nx * 0.22, 0.76, bz - nz * 0.22); back.rotation.y = bary; g.add(back);
     }
-    // ② 五座岬角地标（各具特色）
-    const stone = new THREE.MeshStandardMaterial({ color: 0x9a958c, roughness: 0.95 });
-    const roofM = new THREE.MeshStandardMaterial({ color: 0x7a3b32, roughness: 0.75 });
-    const whiteM = new THREE.MeshStandardMaterial({ color: 0xe9e4d8, roughness: 0.8 });
-    const redM = new THREE.MeshStandardMaterial({ color: 0xb8362b, roughness: 0.75 });
-    const treeM = new THREE.MeshStandardMaterial({ color: 0x2f7a46, roughness: 0.88 });
-    const trunkM = new THREE.MeshStandardMaterial({ color: 0x5a4230, roughness: 0.95 });
-    const addCape = (cape, inset, kind) => {
-      const a = cape.a * D2R, r = cape.d + cape.r - inset, x = Math.cos(a) * r, z = Math.sin(a) * r;
-      if (kind === 'deck') {           // 北岬望海台：圆形观景平台 + 围栏 + 旗杆 + 长椅
-        const dk = new THREE.Mesh(new THREE.CylinderGeometry(9.5, 10.2, 0.5, 24), stone); dk.position.set(x, 0.25, z); dk.receiveShadow = true; g.add(dk);
-        for (let k = 0; k < 12; k++) { const b = k / 12 * Math.PI * 2, px = x + Math.cos(b) * 9.2, pz = z + Math.sin(b) * 9.2; const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.05, 6), poleM); post.position.set(px, 1.02, pz); g.add(post); }
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(9.2, 0.055, 5, 40), poleM); ring.rotation.x = Math.PI / 2; ring.position.set(x, 1.5, z); g.add(ring);
-        const flag = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 9.5, 7), poleM); flag.position.set(x, 4.75, z); g.add(flag);
-        const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.4, 2.3), redM); cloth.position.set(x, 8.4, z + 1.2); g.add(cloth);
-        this.addBox(x - 9.5, 0, z - 9.5, x + 9.5, 0.5, z + 9.5, 'concrete');
-        for (const [ox, oz] of [[-5, 0], [5, 0], [0, 5]]) { const bs = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.1, 0.5), benchM); bs.position.set(x + ox, 0.95, z + oz); g.add(bs); }
-      } else if (kind === 'lighthouse') { // 东岬灯塔
-        const base = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.8, 4, 14), stone); base.position.set(x, 2, z); base.castShadow = true; g.add(base);
-        const tw = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 3.0, 22, 14), whiteM); tw.position.set(x, 15, z); tw.castShadow = true; g.add(tw);
-        for (const yy of [9, 17]) { const bd = new THREE.Mesh(new THREE.CylinderGeometry(2.5 - yy * 0.035, 2.62 - yy * 0.035, 3.2, 14), redM); bd.position.set(x, yy, z); g.add(bd); }
-        const gal = new THREE.Mesh(new THREE.CylinderGeometry(3.0, 3.0, 0.4, 14), poleM); gal.position.set(x, 26.2, z); g.add(gal);
-        const lampR = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 1.8, 2.2, 12), new THREE.MeshStandardMaterial({ color: 0x1b3b52, emissive: 0xffe066, emissiveIntensity: 1.4, roughness: 0.25 })); lampR.position.set(x, 27.5, z); g.add(lampR);
-        const cap2 = new THREE.Mesh(new THREE.ConeGeometry(2.3, 1.8, 12), redM); cap2.position.set(x, 29.5, z); g.add(cap2);
-        this.addBox(x - 3.4, 0, z - 3.4, x + 3.4, 30, z + 3.4, 'concrete');
-      } else if (kind === 'rocks') {      // 东南礁岬：礁石群
-        for (const [ox, oz, rr] of [[-12, -6, 3.4], [8, 10, 4.2], [-4, 14, 2.6], [14, -10, 2.8], [0, 0, 5.2], [-18, 8, 2.2]]) {
-          const rk = new THREE.Mesh(new THREE.DodecahedronGeometry(rr, 0), stone); rk.position.set(x + ox, rr * 0.35, z + oz); rk.rotation.set(ox, oz, rr); rk.scale.set(1.2, 0.75, 1); rk.castShadow = true; g.add(rk);
-          if (rr > 3.6) this.addBox(x + ox - rr * 0.8, 0, z + oz - rr * 0.8, x + ox + rr * 0.8, rr * 0.9, z + oz + rr * 0.8, 'concrete');
-        }
-      } else if (kind === 'pines') {      // 西南海角：松林小丘
-        const mound = new THREE.Mesh(new THREE.CylinderGeometry(16, 21, 2.6, 20), new THREE.MeshStandardMaterial({ color: 0x5c7d48, roughness: 1 })); mound.position.set(x, 1.0, z); g.add(mound);
-        for (const [ox, oz, sc2] of [[-8, -4, 1.3], [7, -6, 1.5], [2, 8, 1.2], [-10, 7, 1.1], [10, 5, 1.0]]) {
-          const tx = x + ox, tz = z + oz;
-          const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.15 * sc2, 0.24 * sc2, 3.2 * sc2, 7), trunkM); tr.position.set(tx, 2.3 + 1.2 * sc2, tz); g.add(tr);
-          for (let lv = 0; lv < 3; lv++) { const lf = new THREE.Mesh(new THREE.ConeGeometry((2.3 - lv * 0.5) * sc2, 2.5 * sc2, 8), treeM); lf.position.set(tx, 4.3 + 2.3 * (lv + 1.0) * sc2, tz); lf.castShadow = true; g.add(lf); }
-        }
-      } else if (kind === 'pavilion') {   // 西岬观海亭
-        const base = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 5.8, 0.5, 8), stone); base.position.set(x, 0.25, z); g.add(base);
-        for (let k = 0; k < 4; k++) { const b = k / 4 * Math.PI * 2 + Math.PI / 4, px = x + Math.cos(b) * 3.8, pz = z + Math.sin(b) * 3.8; const col = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 3.6, 8), redM); col.position.set(px, 2.3, pz); g.add(col); }
-        const rf = new THREE.Mesh(new THREE.ConeGeometry(6.4, 2.8, 4), roofM); rf.position.set(x, 5.5, z); rf.rotation.y = Math.PI / 4; g.add(rf);
-        this.addBox(x - 5.2, 0, z - 5.2, x + 5.2, 0.5, z + 5.2, 'concrete');
-      }
-    };
-    const CK = ['deck', 'lighthouse', 'rocks', 'pines', 'pavilion'];
-    ISLAND.capes.forEach((c, i) => addCape(c, 44, CK[i]));
-    // ③ 近岸离岛（纯装饰礁岛）
-    const isleRock = new THREE.MeshStandardMaterial({ color: 0x5d5b55, roughness: 1, flatShading: true });
-    const isleGrass = new THREE.MeshStandardMaterial({ color: 0x4f6e44, roughness: 1, flatShading: true });
-    for (const [ix, iz, ir] of ISLAND.islets) {
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(ir * 1.08, ir * 1.5, 14, 10), isleRock); base.position.set(ix, WY + 1.5, iz); base.rotation.y = ix * 0.01; g.add(base);
-      const cap3 = new THREE.Mesh(new THREE.CylinderGeometry(ir * 0.86, ir * 1.04, 2.2, 10), isleGrass); cap3.position.set(ix, WY + 8.2, iz); g.add(cap3);
-      for (let k = 0; k < 4; k++) { const b = k * 1.57 + ix * 0.03, rr = ir * 0.55, px = ix + Math.cos(b) * rr, pz = iz + Math.sin(b) * rr; const tr = new THREE.Mesh(new THREE.IcosahedronGeometry(ir * 0.2, 1), treeM); tr.position.set(px, WY + 11.2, pz); g.add(tr); }
-    }
+    // ② / ③ v4.11：五岬角地标 + 近岸离岛改为 coastpro.js 精细模型（灯塔旋转光束 / 望海台罗盘与飘旗 / 重檐观海亭 / 松林瞭望塔 / 海蚀柱沉船）；
+    //        这里只负责按 coastColliders() 注册与外观一致的碰撞盒（map 构造期 → 进入 Rapier 静态世界）
+    for (const [x0, z0, x1, z1, y0, y1] of coastColliders(ISLAND)) this.addBox(x0, y0, z0, x1, y1, z1, 'concrete');
   }
 
   /* ═══════════════════════ 可进入建筑（中空一层 + 室内 + 上层楼体 + 招牌） ═══════════════════════ */
@@ -1915,22 +1866,7 @@ export class GameMap {
   /* ═══════════════════════ 场外远景天际线 ═══════════════════════ */
   // v2.2：原来的「墙外天际线高楼」换成远海小岛屿 / 礁石 / 灯塔（岛上看出去是海和远岛）
   _buildSkyline() {
-    const T = this.textures;
-    const rockM = new THREE.MeshStandardMaterial({ color: 0x55544c, roughness: 1.0, flatShading: true });
-    const isles = [[760, -560, 60], [-840, -300, 80], [-720, 700, 50], [860, 600, 66], [200, 960, 76], [-200, -930, 56], [1010, -90, 44], [-1060, 240, 48]];
-    for (let i = 0; i < isles.length; i++) {
-      const [ix, iz, r] = isles[i];
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.35, 26, 9), rockM); base.position.set(ix, ISLAND.water + 4, iz); base.rotation.y = i * 1.1; this.scene.add(base);
-      const hill = new THREE.Mesh(new THREE.ConeGeometry(r * 0.62, 22 + (i % 3) * 8, 7), new THREE.MeshStandardMaterial({ color: 0x4c5a48, roughness: 1.0, flatShading: true }));
-      hill.position.set(ix + r * 0.1, ISLAND.water + 26, iz - r * 0.1); hill.rotation.y = i * 0.7; this.scene.add(hill);
-      for (let k = 0; k < 5; k++) { const t = new THREE.Mesh(new THREE.ConeGeometry(2.2, 6, 6), new THREE.MeshStandardMaterial({ color: 0x2f4632, roughness: 1 })); t.position.set(ix + (this.rnd() - 0.5) * r * 1.1, ISLAND.water + 17 + this.rnd() * 3, iz + (this.rnd() - 0.5) * r * 1.1); this.scene.add(t); }
-    }
-    // 岛上灯塔（东侧远岛，红白塔身 + 顶灯）
-    const lh = new THREE.Group(); const lx = 760, lz = -560, r = 60;
-    const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.6, 22, 10), new THREE.MeshStandardMaterial({ color: 0xe8e2d4, roughness: 0.8 })); tower.position.y = 33; lh.add(tower);
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(1.95, 2.15, 4, 10), new THREE.MeshStandardMaterial({ color: 0xb23327, roughness: 0.8 })); band.position.y = 38; lh.add(band);
-    const lamp = new THREE.Mesh(new THREE.SphereGeometry(1.5, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffe9a8 })); lamp.position.y = 45; lh.add(lamp);
-    lh.position.set(lx + r * 0.2, ISLAND.water + 12, lz + r * 0.15); this.scene.add(lh);
+    // v4.11：远海岛屿群 / 灯塔 / 钻井平台 / 货轮 / 浮标 全部迁移到 coastpro.js（带旋转光束 / 风机 / 火山烟 / 闪烁航标）
   }
 
   /* ------------------------------- 物理 / 射线 ------------------------------- */
