@@ -69,7 +69,7 @@ function _clothMaps(key, colorHex, { kind = 'weave', weave = 6, contrast = 0.09,
       g.globalAlpha = 1;
     }
     if (kind === 'skin') {
-      for (let i = 0; i < 700; i++) { g.fillStyle = rnd() > 0.5 ? 'rgba(255,225,205,0.05)' : 'rgba(90,50,35,0.05)'; g.fillRect(rnd() * S, rnd() * S, 2 + rnd() * 4, 2 + rnd() * 4); }
+      for (let i = 0; i < 520; i++) { g.fillStyle = rnd() > 0.5 ? 'rgba(255,225,205,0.035)' : 'rgba(90,50,35,0.03)'; g.fillRect(rnd() * S, rnd() * S, 2 + rnd() * 4, 2 + rnd() * 4); }
       for (const [x, y] of [[0.5, 0.55], [0.3, 0.6], [0.7, 0.6]]) { g.fillStyle = 'rgba(200,110,90,0.06)'; g.beginPath(); g.arc(x * S, y * S, 46, 0, 6.3); g.fill(); }
     } else if (kind === 'grid') {
       g.globalAlpha = 0.5; g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 2;
@@ -85,7 +85,8 @@ function _clothMaps(key, colorHex, { kind = 'weave', weave = 6, contrast = 0.09,
       }
       g.globalAlpha = 1;
     }
-    for (let i = 0; i < S * 14; i++) { const v = rnd() > 0.5 ? 255 : 0; g.fillStyle = `rgba(${v},${v},${v},${0.025 + rnd() * 0.045})`; g.fillRect(rnd() * S, rnd() * S, 1 + rnd() * 2, 1 + rnd() * 2); }
+    const spN = kind === 'skin' ? S * 5 : S * 14, spA = kind === 'skin' ? 0.022 : 0.052;
+    for (let i = 0; i < spN; i++) { const v = rnd() > 0.5 ? 255 : 0; g.fillStyle = `rgba(${v},${v},${v},${(spA * 0.5 + rnd() * spA)})`; g.fillRect(rnd() * S, rnd() * S, 1 + rnd() * 2, 1 + rnd() * 2); }
   }, true, repeat);
   const bump = _cTex('n:' + key, 256, (g, S) => {
     g.fillStyle = '#808080'; g.fillRect(0, 0, S, S);
@@ -260,7 +261,7 @@ function _charMats(team, style, V) {
   const pantsHex = isNpc ? PAL.pants : (D.pants !== undefined ? D.pants : (isT ? 0x5d4c38 : C.pants));
   const plainTee = isT && D.shirt !== undefined;     // T 的非迷彩上衣（纯色衬衫 / 夹克）
   const hairHex = isNpc ? PAL.hair : (D.hairCol !== undefined ? D.hairCol : 0x1c1613);
-  const lipHex = (Math.min(255, ((skinHex >> 16) & 255) * 0.86 + 14) << 16) | (Math.min(255, ((skinHex >> 8) & 255) * 0.66) << 8) | Math.min(255, ((skinHex & 255) * 0.68 + 4) | 0);
+  const lipHex = (Math.min(255, ((skinHex >> 16) & 255) * 0.82 + 6) << 16) | (Math.min(255, ((skinHex >> 8) & 255) * 0.68 + 2) << 8) | Math.min(255, ((skinHex & 255) * 0.66 + 2) | 0);   // v4.5：唇色更接近肤色（原来口红感过重）
   const M = {
     uniM:   isNpc ? F('uni', shirtHex, { kind: 'weave', weave: 5, contrast: 0.06, repeat: 3, rough: 0.84 })
                 : isT ? (plainTee ? F('uni', shirtHex, { kind: 'weave', weave: 4, contrast: 0.1, repeat: 4, rough: 0.9 })
@@ -289,7 +290,7 @@ function _charMats(team, style, V) {
                          : F('helm', 0x2a3644, { kind: 'grid', weave: 4, repeat: 2, rough: 0.66 })),
     maskM:  F('mask', (D.balaclava ? 0x15161a : 0x232120), { kind: 'weave', weave: 6, contrast: 0.07, repeat: 3, rough: 0.93 }),
     hairM:  plainMat(PK('hair', hairHex), hairHex, 0.88, 0.0),
-    beardM: F('beard', isNpc ? PAL.hair : (D.hairCol !== undefined ? D.hairCol : 0x1d1612), { kind: 'weave', weave: 2, contrast: 0.24, repeat: 6, rough: 0.96 }),
+    beardM: F('beard', isNpc ? PAL.hair : (D.hairCol !== undefined ? D.hairCol : 0x1d1612), { kind: 'weave', weave: 3, contrast: 0.11, repeat: 3, rough: 0.96 }),
     capM:   F('capcloth', D.capCol !== undefined ? D.capCol : 0x24262b, { kind: 'weave', weave: 5, contrast: 0.08, repeat: 3, rough: 0.8 }),
     beanieM: F('beanie', D.beanieCol !== undefined ? D.beanieCol : 0x2c3036, { kind: 'weave', weave: 2, contrast: 0.26, repeat: 8, rough: 0.96 }),
     scarfM: F('scarf', D.scarf !== undefined ? D.scarf : 0x8f8068, { kind: 'weave', weave: 3, contrast: 0.14, repeat: 5, rough: 0.93 }),
@@ -316,31 +317,54 @@ function _charMats(team, style, V) {
   _charMat.set('SET:' + key, M); return M;
 }
 
-/* ───────────── v3.4 写实头雕：发型 / 胡须 / 墨镜 / 头部装备 组件 ───────────── */
+/* ───────────── v3.4 写实头雕：发型 / 胡须 / 墨镜 / 头部装备 组件（v4.5 起全部按新头骨尺寸 0.95/1.05 重排） ───────────── */
+// 头骨轮廓（与 _buildHeadG 共用）：[半径, y]，按 y 升序；实际网格 scale=(0.95, 1, 1.05)、z 偏移 0.008
+const _SK = [[0.0006, -0.108], [0.026, -0.104], [0.046, -0.094], [0.060, -0.078], [0.074, -0.055], [0.084, -0.028], [0.093, 0.008], [0.100, 0.045], [0.100, 0.085], [0.091, 0.120], [0.070, 0.145], [0.042, 0.160], [0.0006, 0.168]];
+const _SKX = 0.95, _SKZ = 1.05, _SKZ0 = 0.008;
+function _skR(y) {
+  let i = 0; while (i < _SK.length - 2 && _SK[i + 1][1] < y) i++;
+  const [r0, y0] = _SK[i], [r1, y1] = _SK[i + 1]; const t = Math.max(0, Math.min(1, (y - y0) / (y1 - y0)));
+  return r0 + (r1 - r0) * t;
+}
+// 面部前表面 z（x,y 处）：给五官定位用
+function _smoothPts(pts, per = 3) {   // Catmull-Rom 重采样：把 13 个折线点变成 ~40 点平滑轮廓，消除 Lathe 的竖向棱面
+  const out = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+    for (let k = 0; k < per; k++) {
+      const t = k / per, t2 = t * t, t3 = t2 * t;
+      const f = (a, b, c, d) => 0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+      out.push([Math.max(0.0006, f(p0[0], p1[0], p2[0], p3[0])), f(p0[1], p1[1], p2[1], p3[1])]);
+    }
+  }
+  out.push(pts[pts.length - 1]); return out;
+}
+function _faceZ(x, y) { const r = _skR(y); const xx = Math.min(Math.abs(x) / _SKX, r * 0.985); return _SKZ0 - _SKZ * Math.sqrt(Math.max(0, r * r - xx * xx)); }
+
 function _buildHair(headG, style, mat, add, RB) {
   if (!style || style === 'bald') return;
-  const capMesh = (r, th, y, sx, sy, sz, z = 0.01) => add(headG, new THREE.SphereGeometry(r, 26, 14, 0, Math.PI * 2, 0, Math.PI * th), mat, 0, y, z).scale.set(sx, sy, sz);
+  const capMesh = (r, th, y, sx, sy, sz, z = 0.008) => add(headG, new THREE.SphereGeometry(r, 26, 14, 0, Math.PI * 2, 0, Math.PI * th), mat, 0, y, z).scale.set(sx, sy, sz);
   if (style === 'buzz') {
-    capMesh(0.1215, 0.45, 0.052, 0.94, 1.04, 1.02);
-    for (const sx of [-1, 1]) add(headG, RB(0.016, 0.036, 0.03, 0.006), mat, sx * 0.103, 0.025, -0.03);
+    capMesh(0.1065, 0.45, 0.050, 0.945, 1.04, 1.02);
+    for (const sx of [-1, 1]) add(headG, RB(0.012, 0.032, 0.024, 0.005), mat, sx * 0.091, 0.022, -0.026);
     return;
   }
   // short / messy / long / bun / ponytail 都有这一层短发底
-  capMesh(0.124, 0.50, 0.05, 0.95, 1.08, 1.04);
-  add(headG, new THREE.SphereGeometry(0.096, 18, 12), mat, 0, 0.018, 0.058).scale.set(0.99, 0.95, 0.8);
-  add(headG, new THREE.SphereGeometry(0.05, 18, 10), mat, 0.004, 0.076, -0.088, 0.25, 0, 0.1).scale.set(2.2, 0.5, 0.56);   // 偏分刘海片
+  capMesh(0.118, 0.52, 0.050, 0.93, 1.05, 1.02);
+  add(headG, new THREE.SphereGeometry(0.090, 18, 12), mat, 0, 0.016, 0.046).scale.set(0.96, 0.95, 0.82);
+  add(headG, new THREE.SphereGeometry(0.036, 16, 10), mat, 0.004, 0.082, -0.079, 0.30, 0, 0.10).scale.set(2.0, 0.42, 0.45);   // 偏分刘海片（贴额）
   if (style === 'messy') {
-    const tufts = [[-0.03, 0.146, -0.045, 0.026], [0.03, 0.15, -0.035, 0.028], [-0.01, 0.158, 0.01, 0.028], [0.038, 0.142, 0.03, 0.024], [-0.045, 0.135, 0.02, 0.024]];
+    const tufts = [[-0.024, 0.150, -0.036, 0.016], [0.026, 0.154, -0.026, 0.017], [-0.006, 0.158, 0.004, 0.017], [0.030, 0.146, 0.022, 0.016], [-0.034, 0.140, 0.014, 0.016]];
     for (const [x, y, z, r] of tufts) add(headG, new THREE.SphereGeometry(r, 12, 8), mat, x, y, z).scale.set(1.1, 0.5, 1.1);
   } else if (style === 'long') {
-    add(headG, RB(0.2, 0.27, 0.07, 0.03), mat, 0, -0.066, 0.086, 0.07, 0, 0);
-    for (const sx of [-1, 1]) { add(headG, RB(0.046, 0.21, 0.078, 0.018), mat, sx * 0.099, -0.05, 0.022, 0, 0, sx * 0.04); add(headG, RB(0.07, 0.064, 0.052, 0.02), mat, sx * 0.048, 0.086, -0.094, 0.45, 0, -sx * 0.2); }
+    add(headG, RB(0.158, 0.21, 0.048, 0.022), mat, 0, -0.048, 0.078, 0.07, 0, 0);
+    for (const sx of [-1, 1]) { add(headG, RB(0.028, 0.165, 0.046, 0.013), mat, sx * 0.086, -0.038, 0.022, 0, 0, sx * 0.05); add(headG, RB(0.058, 0.05, 0.042, 0.018), mat, sx * 0.045, 0.088, -0.074, 0.45, 0, -sx * 0.2); }
   } else if (style === 'bun') {
-    add(headG, new THREE.SphereGeometry(0.05, 14, 10), mat, 0, 0.106, 0.112);
-    add(headG, new THREE.TorusGeometry(0.036, 0.008, 6, 14), mmTie(headG, add), 0, 0.085, 0.095, 0.5, 0, 0);
+    add(headG, new THREE.SphereGeometry(0.044, 14, 10), mat, 0, 0.100, 0.098);
+    add(headG, new THREE.TorusGeometry(0.031, 0.007, 6, 14), mmTie(), 0, 0.082, 0.084, 0.5, 0, 0);
   } else if (style === 'ponytail') {
-    add(headG, RB(0.064, 0.23, 0.06, 0.026), mat, 0, -0.078, 0.12, -0.14, 0, 0);
-    add(headG, new THREE.TorusGeometry(0.033, 0.009, 6, 14), mmTie(headG, add), 0, 0.032, 0.115, 0.25, 0, 0);
+    add(headG, RB(0.054, 0.20, 0.05, 0.022), mat, 0, -0.072, 0.106, -0.14, 0, 0);
+    add(headG, new THREE.TorusGeometry(0.028, 0.008, 6, 14), mmTie(), 0, 0.030, 0.100, 0.25, 0, 0);
   }
 }
 let _tieMatCache = null;
@@ -349,30 +373,40 @@ function mmTie() { return _tieMatCache || (_tieMatCache = new THREE.MeshStandard
 function _buildBeard(headG, kind, mat, add, RB) {
   if (!kind) return;
   const full = kind === 'full';
-  add(headG, new THREE.SphereGeometry(0.131, 28, 14, 0, Math.PI * 2, Math.PI * (full ? 0.765 : 0.80), Math.PI * 0.243), mat, 0, 0.03, -0.014).scale.set(0.88, 1.05, 1.12);
-  for (const sx of [-1, 1]) add(headG, new THREE.SphereGeometry(0.03, 12, 8), mat, sx * 0.07, full ? -0.042 : -0.05, -0.058).scale.set(0.24, full ? 0.82 : 0.5, 0.6);
-  add(headG, new THREE.SphereGeometry(0.04, 12, 8), mat, 0, full ? -0.112 : -0.104, -0.075).scale.set(1.0, full ? 0.98 : 0.5, 0.75);
-  add(headG, RB(0.046, full ? 0.012 : 0.009, 0.016, 0.005), mat, 0, -0.0345, -0.119, 0.12, 0, 0);
-  if (full) for (const sx of [-1, 1]) add(headG, RB(0.022, 0.012, 0.016, 0.005), mat, sx * 0.022, -0.039, -0.118, 0.25, 0, sx * 0.42);
+  /* v4.5：胡须贴下颌曲面建模（前 115° 的 Lathe 壳体 + 两颊贴片 + 唇髭），上缘停在下唇下方，绝不遮嘴。
+     不再用整颗大球/大圆角块 —— 那会变成漂浮在脸颊上的一排黑色长条。 */
+  // v4.5b：胡须轮廓直接由头骨轮廓 _skR(y) 外扩 4mm 生成，紧贴下颌不再变成「围脖」；上缘止于下唇下方
+  const yTop = full ? -0.061 : -0.070, yBot = full ? -0.119 : -0.116;
+  const pts = [[0.0006, yBot]];
+  for (let y = yBot; y <= yTop + 1e-6; y += 0.008) pts.push([_skR(y) + 0.0042, Math.min(y, yTop)]);
+  pts.push([_skR(yTop) + 0.0028, yTop + 0.004]);
+  add(headG, _latheGeo('beard|' + (full ? 'full' : 'short'), pts, 26, Math.PI * 0.58, Math.PI * 0.84), mat, 0, 0, 0.008).scale.set(0.95, 1.0, 1.05);
+  // 鬓角 / 两颊胡须贴片（贴住颧骨外侧曲面，薄薄一层）
+  // 鬓角（沿颞部贴片，细长一条，不再用圆片）
+  for (const sx of [-1, 1]) add(headG, RB(0.010, full ? 0.062 : 0.044, 0.026, 0.004), mat, sx * 0.0855, full ? 0.004 : -0.012, 0.004, 0, 0, sx * -0.10);
+  // 唇髭：左右两撇斜向下
+  for (const sx of [-1, 1]) add(headG, new THREE.CapsuleGeometry(0.0038, 0.015, 4, 8), mat, sx * 0.012, full ? -0.042 : -0.043, _faceZ(0.012, -0.042) - 0.002, 0, sx * -0.28, Math.PI / 2 - sx * 0.26);
+  if (full) add(headG, RB(0.016, 0.007, 0.009, 0.003), mat, 0, -0.0615, _faceZ(0, -0.0615) - 0.0005, 0.12, 0, 0);
 }
 
 function _buildShades(headG, add, RB, lensMat, frameMat) {
+  // v4.5：镜框/镜片按面部前表面（眼位 z≈-0.085）贴合
   for (const sx of [-1, 1]) {
-    add(headG, RB(0.058, 0.044, 0.028, 0.013), frameMat, sx * 0.047, 0.023, -0.115);
-    add(headG, RB(0.048, 0.032, 0.014, 0.01), lensMat, sx * 0.047, 0.024, -0.13);
-    add(headG, RB(0.009, 0.012, 0.13, 0.004), frameMat, sx * 0.108, 0.03, -0.045, 0, sx * 0.16, 0);
+    add(headG, RB(0.054, 0.040, 0.022, 0.010), frameMat, sx * 0.043, 0.021, _faceZ(0.043, 0.021) - 0.0085);
+    add(headG, RB(0.044, 0.028, 0.011, 0.008), lensMat, sx * 0.043, 0.022, _faceZ(0.043, 0.022) - 0.0195);
+    add(headG, RB(0.007, 0.009, 0.105, 0.003), frameMat, sx * 0.0885, 0.027, -0.034, 0, sx * 0.12, 0);
   }
-  add(headG, RB(0.03, 0.011, 0.014, 0.004), frameMat, 0, 0.032, -0.128);
+  add(headG, RB(0.024, 0.009, 0.011, 0.0035), frameMat, 0, 0.029, _faceZ(0, 0.029) - 0.016);
 }
 
 function _buildHeadset(headG, add, RB, rubberM, accentM) {
   for (const sx of [-1, 1]) {
-    add(headG, new THREE.CylinderGeometry(0.034, 0.034, 0.03, 18), rubberM, sx * 0.118, 0.006, 0.014, 0, 0, Math.PI / 2);
-    add(headG, new THREE.CylinderGeometry(0.02, 0.02, 0.036, 16), accentM, sx * 0.122, 0.006, 0.014, 0, 0, Math.PI / 2);
+    add(headG, new THREE.CylinderGeometry(0.030, 0.030, 0.028, 18), rubberM, sx * 0.100, 0.004, 0.012, 0, 0, Math.PI / 2);
+    add(headG, new THREE.CylinderGeometry(0.018, 0.018, 0.034, 16), accentM, sx * 0.103, 0.004, 0.012, 0, 0, Math.PI / 2);
   }
-  add(headG, new THREE.TorusGeometry(0.123, 0.008, 6, 22, Math.PI), rubberM, 0, 0.055, 0.012, 0, 0, 0).scale.set(1.0, 0.95, 1.05);
-  add(headG, new THREE.CylinderGeometry(0.006, 0.006, 0.14, 6), rubberM, -0.105, -0.05, -0.07, 0.95, 0, 0.55);
-  add(headG, new THREE.SphereGeometry(0.016, 8, 6), rubberM, -0.075, -0.082, -0.126);
+  add(headG, new THREE.TorusGeometry(0.106, 0.007, 6, 22, Math.PI), rubberM, 0, 0.052, 0.010, 0, 0, 0).scale.set(1.0, 0.95, 1.05);
+  add(headG, new THREE.CylinderGeometry(0.005, 0.005, 0.115, 6), rubberM, -0.090, -0.045, -0.058, 0.95, 0, 0.55);
+  add(headG, new THREE.SphereGeometry(0.014, 8, 6), rubberM, -0.064, -0.074, -0.104);
 }
 
 /* ══════════════ v4.2：NPC 自然姿态 + 职业道具 + 职业帽饰 ══════════════ */
@@ -479,201 +513,210 @@ function poseNpcArms(armL, armR, o) {
   if (headG) {
     const hatCloth = clothMat('npcm:hatwhite', 0xf0f0ec, { kind: 'weave', weave: 4, contrast: 0.04, repeat: 3, rough: 0.85 });
     if (cat === 'chef' && idx % 2 === 0) {
-      add(headG, new THREE.CylinderGeometry(0.105, 0.095, 0.16, 22), hatCloth, 0, 0.195, 0.008);
-      add(headG, new THREE.SphereGeometry(0.132, 20, 12), hatCloth, 0, 0.3, 0.008).scale.set(1.0, 0.62, 1.0);
-      add(headG, new THREE.TorusGeometry(0.1, 0.013, 6, 20), hatCloth, 0, 0.12, 0.008, Math.PI / 2, 0, 0);
+      add(headG, new THREE.CylinderGeometry(0.088, 0.080, 0.125, 22), hatCloth, 0, 0.168, 0.008);
+      add(headG, new THREE.SphereGeometry(0.110, 20, 12), hatCloth, 0, 0.258, 0.008).scale.set(1.0, 0.60, 1.0);
+      add(headG, new THREE.TorusGeometry(0.084, 0.011, 6, 20), hatCloth, 0, 0.104, 0.008, Math.PI / 2, 0, 0);
     } else if (cat === 'worker' && idx % 3 === 0) {
       const hhM = clothMat('npcm:hardhat:' + (idx % 2 ? 'y' : 'w'), idx % 2 ? 0xe8c53a : 0xe8ecf0, { kind: 'weave', weave: 4, contrast: 0.03, repeat: 2, rough: 0.5 });
-      add(headG, new THREE.SphereGeometry(0.135, 26, 14, 0, Math.PI * 2, 0, Math.PI * 0.5), hhM, 0, 0.056, 0.008).scale.set(0.98, 0.92, 1.04);
-      add(headG, RB(0.16, 0.018, 0.12, 0.02, 3), hhM, 0, 0.088, -0.118, 0.14, 0, 0);
-      add(headG, RB(0.028, 0.03, 0.2, 0.012), hhM, 0, 0.118, 0.008);
-      add(headG, new THREE.TorusGeometry(0.125, 0.012, 6, 22), hhM, 0, 0.076, 0.008, Math.PI / 2, 0, 0).scale.set(0.98, 1.0, 1.04);
+      add(headG, new THREE.SphereGeometry(0.115, 26, 14, 0, Math.PI * 2, 0, Math.PI * 0.5), hhM, 0, 0.052, 0.008).scale.set(0.97, 0.92, 1.03);
+      add(headG, RB(0.136, 0.015, 0.10, 0.018, 3), hhM, 0, 0.078, -0.094, 0.14, 0, 0);
+      add(headG, RB(0.024, 0.026, 0.17, 0.010), hhM, 0, 0.104, 0.008);
+      add(headG, new THREE.TorusGeometry(0.107, 0.011, 6, 22), hhM, 0, 0.068, 0.008, Math.PI / 2, 0, 0).scale.set(0.97, 1.0, 1.03);
     } else if (cat === 'fitness') {
-      add(headG, new THREE.TorusGeometry(0.126, 0.014, 6, 24), accentM, 0, 0.094, 0.01, Math.PI / 2 + 0.06, 0, 0).scale.set(0.99, 1.0, 1.02);
+      add(headG, new THREE.TorusGeometry(0.108, 0.012, 6, 24), accentM, 0, 0.084, 0.010, Math.PI / 2 + 0.06, 0, 0).scale.set(0.98, 1.0, 1.02);
     } else if (cat === 'medic' && idx % 3 === 0) {
       const scr = clothMat('npcm:scrub:' + (idx % 2 ? 'b' : 'g'), idx % 2 ? 0x3a7aa8 : 0x3f8f78, { kind: 'weave', weave: 5, contrast: 0.04, repeat: 3, rough: 0.86 });
-      add(headG, new THREE.SphereGeometry(0.128, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.42), scr, 0, 0.058, 0.01).scale.set(0.98, 1.02, 1.03);
+      add(headG, new THREE.SphereGeometry(0.110, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.42), scr, 0, 0.054, 0.010).scale.set(0.97, 1.02, 1.02);
     }
   }
 }
 
-/* ───────────── v3.4 写实头雕 + 多种头饰 ───────────── */
+/* ───────────── v3.4 写实头雕 + 多种头饰（v4.5 头像 6.0 重构） ───────────── */
+const _HEAD_SCALE = 0.84;   // v4.5：头部整体比例（世界头宽≈17cm / 深≈19cm / 高≈23cm）
 function _buildHeadG(headG, ctx) {
   const { isT, isCT, isCop, isNpc, V, M, add, RB } = ctx;
-  const { skinM, skinShadeM, hairM, beardM, browM, lipM, eyeM, irisM, pupilM, glintM, nostrilM, mouthM, helmM, maskM, rubberM, strapM, pouchM, gunM, gunM2, goldM, lensM, darkLensM, accentM, capM, beanieM, scarfM, headbandM, shemaghM, steelM } = M;
+  const { skinM, skinShadeM, hairM, beardM, browM, lipM, eyeM, irisM, pupilM, glintM, nostrilM, mouthM, helmM, maskM, rubberM, strapM, pouchM, gunM, gunM2, goldM, lensM, darkLensM, accentM, capM, beanieM, scarfM, headbandM, shemaghM } = M;
   const head = V.head || 'none';
+  const HS = _HEAD_SCALE, IH = 1 / HS;
+  const maskFace = head === 'bandana' || (head === 'helmet' && V.balaclava);
 
-  // ── 脖子：v4.3 Lathe 雕塑（颈根宽 → 喉部收 → 下颌托），代替直筒
-  add(headG, _latheGeo('neck', [
+  // ── 脖子：v4.3 Lathe 雕塑（颈根宽 → 喉部收 → 下颌托）；点坐标预乘 1/HS，抵消 headG 整体缩放，世界尺寸不变
+  const _p = (pts) => pts.map(q => [q[0] * IH, q[1] * IH]);
+  add(headG, _latheGeo('neck', _p([
     [0.0006, -0.238], [0.074, -0.232], [0.068, -0.210], [0.060, -0.170],
     [0.054, -0.130], [0.051, -0.095], [0.050, -0.072], [0.030, -0.060], [0.0006, -0.056],
-  ], 22), skinM, 0, 0, 0.012).scale.set(1, 1, 1.05);
-  for (const sx of [-1, 1]) add(headG, _latheGeo('scm', [[0.0006, -0.045], [0.010, -0.040], [0.0115, 0.0], [0.010, 0.045], [0.0006, 0.050]], 10), skinM, sx * 0.031, -0.142, -0.03, 0.16, 0, sx * 0.2);
-  add(headG, _latheGeo('adam', [[0.0006, -0.02], [0.014, -0.012], [0.017, 0.0], [0.013, 0.014], [0.0006, 0.02]], 10), skinShadeM, 0, -0.138, -0.042).scale.set(1.0, 1.0, 0.8);
+  ]), 22), skinM, 0, 0, 0.012 * IH).scale.set(1, 1, 1.05);
+  for (const sx of [-1, 1]) add(headG, _latheGeo('scm', _p([[0.0006, -0.045], [0.010, -0.040], [0.0115, 0.0], [0.010, 0.045], [0.0006, 0.050]]), 10), skinM, sx * 0.031 * IH, -0.142 * IH, -0.03 * IH, 0.16, 0, sx * 0.2);
 
-  // ── 头骨 / 额头 / 面中部 / 颧骨 / 下颌角 / 下颌 / 下巴
-  // v4.3：整颗头颅用 Lathe 雕出颅顶—额—颞—颧—下颌—下巴的连续轮廓（不再是圆球），再叠五官细节
-  add(headG, _latheGeo('skull', [
-    [0.0006, -0.108], [0.044, -0.102], [0.069, -0.086], [0.083, -0.060],
-    [0.091, -0.030], [0.099, 0.010], [0.105, 0.050], [0.107, 0.090],
-    [0.097, 0.126], [0.072, 0.152], [0.040, 0.166], [0.0006, 0.170],
-  ], 30), skinM, 0, 0, 0.008).scale.set(1.0, 1.0, 1.05);
-  add(headG, new THREE.SphereGeometry(0.084, 22, 14), skinM, 0, 0.052, -0.046).scale.set(1.02, 0.82, 0.9);
-  add(headG, new THREE.SphereGeometry(0.084, 22, 14), skinM, 0, -0.014, -0.034).scale.set(0.95, 1.0, 0.92);
+  /* ── v4.5 头像 6.0：头骨 Lathe（_SK）是唯一的「面部基面」，五官全部按 _faceZ(x,y) 贴合。
+     v4.3 额外叠的 额/面中/下颌 大球比头骨表面更靠前 1.5~2.5cm，把眼球、嘴、眉毛全埋进去只剩一张平板；
+     鼻子又摆在大球最前点，看着像一根插在平板上的桩。这次去掉大球，只保留毫米级骨性起伏。 */
+  add(headG, _latheGeo('skull', _smoothPts(_SK, 3), 40), skinM, 0, 0, _SKZ0).scale.set(_SKX, 1.0, _SKZ);
   for (const sx of [-1, 1]) {
-    add(headG, new THREE.SphereGeometry(0.032, 12, 10), skinM, sx * 0.058, -0.068, -0.018).scale.set(0.7, 1.0, 0.85);
-    add(headG, new THREE.SphereGeometry(0.03, 12, 10), skinM, sx * 0.076, 0.052, -0.06).scale.set(0.7, 0.7, 0.7);   // 眉弓外侧隆起
+    add(headG, new THREE.SphereGeometry(0.024, 14, 10), skinM, sx * 0.043, 0.048, _faceZ(0.043, 0.048) + 0.0125).scale.set(1.0, 0.42, 0.50);   // 眉弓（前凸 ≈1mm）
+    add(headG, new THREE.SphereGeometry(0.020, 14, 10), skinM, sx * 0.058, -0.010, _faceZ(0.058, -0.010) + 0.0132).scale.set(0.58, 0.52, 0.30);  // 颧骨（前凸 ≈0.6mm，不再像脸上鼓包）
+    add(headG, new THREE.SphereGeometry(0.022, 12, 10), skinM, sx * 0.050, -0.062, _faceZ(0.050, -0.062) + 0.0205).scale.set(0.50, 0.68, 0.38);   // 下颌角（前凸 ≈0.5mm）
   }
-  add(headG, new THREE.SphereGeometry(0.074, 22, 14), skinM, 0, -0.064, -0.026).scale.set(0.93, 0.84, 0.96);
-  add(headG, new THREE.SphereGeometry(0.031, 14, 10), skinM, 0, -0.107, -0.084).scale.set(1.15, 0.92, 0.9);
+  add(headG, new THREE.SphereGeometry(0.027, 16, 12), skinM, 0, -0.094, _faceZ(0, -0.094) + 0.0215).scale.set(1.05, 0.85, 0.80);                     // 下巴（前凸 ≈1mm）
 
-  // ── 五官：眼窝 / 眼球(眼白·虹膜·瞳孔·高光) / 上下眼睑 / 眉毛 / 耳朵 / 鼻梁鼻头鼻翼鼻孔 / 人中 / 双唇 / 嘴线
+  // ── 五官
   for (const sx of [-1, 1]) {
-    add(headG, new THREE.SphereGeometry(0.026, 14, 10), skinShadeM, sx * 0.046, 0.0235, -0.1).scale.set(1.05, 0.74, 0.42);
-    add(headG, new THREE.SphereGeometry(0.0178, 16, 12), eyeM, sx * 0.046, 0.022, -0.104).scale.set(1.08, 0.68, 0.6);
-    add(headG, new THREE.SphereGeometry(0.0102, 12, 10), irisM, sx * 0.046, 0.0215, -0.1144).scale.set(1, 1, 0.34);
-    add(headG, new THREE.SphereGeometry(0.005, 8, 8), pupilM, sx * 0.046, 0.0215, -0.1166).scale.set(1, 1, 0.32);
-    add(headG, new THREE.SphereGeometry(0.0019, 6, 6), glintM, sx * 0.046 - 0.0038, 0.0258, -0.1182);
-    add(headG, new THREE.SphereGeometry(0.0192, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.36), skinM, sx * 0.046, 0.022, -0.1042).scale.set(1.07, 0.7, 0.64);
-    add(headG, new THREE.SphereGeometry(0.0192, 14, 8, 0, Math.PI * 2, Math.PI * 0.66, Math.PI * 0.2), skinM, sx * 0.046, 0.022, -0.1042).scale.set(1.07, 0.7, 0.64);
-    add(headG, new THREE.CapsuleGeometry(0.0038, 0.032, 4, 8), browM, sx * 0.047, 0.047, -0.113, 0, sx * -0.18, Math.PI / 2 - sx * 0.12);
-    // 耳朵（外耳轮 + 耳甲腔 + 耳垂）
-    add(headG, new THREE.SphereGeometry(0.027, 12, 10), skinM, sx * 0.108, 0.008, 0.012).scale.set(0.36, 1.1, 0.64);
-    add(headG, new THREE.SphereGeometry(0.015, 8, 8), skinShadeM, sx * 0.117, 0.008, 0.0).scale.set(0.32, 0.9, 0.5);
-    add(headG, new THREE.SphereGeometry(0.009, 8, 6), skinM, sx * 0.105, -0.019, 0.004);
+    const ex = sx * 0.043, ey = 0.021, ez = _faceZ(ex, ey);
+    // 眼窝（比肤色暗 1 档的淡淡阴影，贴骨面）
+    add(headG, new THREE.SphereGeometry(0.0235, 16, 12), skinShadeM, ex, ey, ez + 0.0086).scale.set(1.02, 0.70, 0.30);
+    // 眼球（前凸 0.9cm）+ 虹膜/瞳孔/高光（依次更靠前，避免和眼白穿插）
+    add(headG, new THREE.SphereGeometry(0.0165, 18, 14), eyeM, ex, ey, ez + 0.0012).scale.set(1.02, 0.60, 0.62);
+    add(headG, new THREE.SphereGeometry(0.0088, 14, 12), irisM, ex, ey - 0.0005, ez - 0.0070).scale.set(1, 1, 0.30);
+    add(headG, new THREE.SphereGeometry(0.0044, 10, 8), pupilM, ex, ey - 0.0005, ez - 0.0090).scale.set(1, 1, 0.30);
+    add(headG, new THREE.SphereGeometry(0.0016, 8, 6), glintM, ex - 0.0034, ey + 0.0040, ez - 0.0106);
+    // 上下眼睑（同球心、略大半径，包住眼球上下缘留出眼裂）
+    add(headG, new THREE.SphereGeometry(0.0188, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.40), skinM, ex, ey + 0.0002, ez + 0.0012).scale.set(1.05, 0.66, 0.64);
+    add(headG, new THREE.SphereGeometry(0.0188, 16, 8, 0, Math.PI * 2, Math.PI * 0.68, Math.PI * 0.18), skinM, ex, ey + 0.0002, ez + 0.0012).scale.set(1.05, 0.64, 0.62);
+    // 眉毛
+    add(headG, new THREE.CapsuleGeometry(0.0030, 0.030, 4, 8), browM, sx * 0.045, 0.0405, _faceZ(0.045, 0.0405) + 0.001, 0, sx * -0.22, Math.PI / 2 - sx * 0.10);
+    // 耳朵（外耳轮 + 耳甲腔 + 耳垂），内缘嵌入颞部
+    const earx = sx * (_skR(0.004) * _SKX + 0.003);
+    add(headG, new THREE.SphereGeometry(0.024, 14, 12), skinM, earx, 0.004, 0.012).scale.set(0.30, 1.18, 0.60);
+    add(headG, new THREE.TorusGeometry(0.0155, 0.0026, 6, 16), skinM, earx + sx * 0.003, 0.006, 0.012, 0, Math.PI / 2, 0).scale.set(1.0, 1.30, 1.0);
+    add(headG, new THREE.SphereGeometry(0.010, 8, 8), skinShadeM, earx + sx * 0.003, 0.004, 0.006).scale.set(0.30, 0.95, 0.55);
+    add(headG, new THREE.SphereGeometry(0.0075, 8, 6), skinM, earx - sx * 0.002, -0.021, 0.010);
   }
-  const maskFace = head === 'bandana' || (head === 'helmet' && V.balaclava);
   if (!maskFace) {
-    add(headG, new THREE.CapsuleGeometry(0.0105, 0.04, 6, 10), skinM, 0, 0.018, -0.1215, 0.3, 0, 0).scale.set(0.92, 1, 1.05);
-    add(headG, new THREE.SphereGeometry(0.0152, 12, 10), skinM, 0, -0.016, -0.1335).scale.set(1.05, 0.88, 0.95);
+    // 鼻子：鼻梁（上端埋进眉间、向下前方斜出）+ 鼻头 + 鼻翼 + 鼻孔
+    const nTopY = 0.046, nBotY = -0.010, nr = 0.0076;
+    const zTop = _faceZ(0, nTopY) + 0.0072, zBot = _faceZ(0, nBotY) - 0.0086;
+    const nDist = Math.hypot(nTopY - nBotY, zTop - zBot);
+    add(headG, new THREE.CapsuleGeometry(nr, Math.max(0.012, nDist - 2 * nr), 6, 12), skinM, 0, (nTopY + nBotY) / 2, (zTop + zBot) / 2, Math.atan2(zTop - zBot, nTopY - nBotY), 0, 0).scale.set(0.94, 1, 1.0);
+    add(headG, new THREE.SphereGeometry(0.0128, 16, 12), skinM, 0, -0.0175, _faceZ(0, -0.0175) - 0.0064).scale.set(1.02, 0.90, 0.92);
     for (const sx of [-1, 1]) {
-      add(headG, new THREE.SphereGeometry(0.0098, 8, 8), skinM, sx * 0.013, -0.022, -0.126).scale.set(0.82, 0.8, 0.95);
-      add(headG, new THREE.SphereGeometry(0.0036, 6, 6), nostrilM, sx * 0.0092, -0.0268, -0.1305).scale.set(1.0, 0.7, 0.7);
+      add(headG, new THREE.SphereGeometry(0.0088, 10, 10), skinM, sx * 0.0118, -0.0215, _faceZ(0.0118, -0.0215) - 0.0015).scale.set(0.90, 0.80, 0.90);
+      add(headG, new THREE.SphereGeometry(0.0028, 8, 6), nostrilM, sx * 0.0086, -0.0262, _faceZ(0.0086, -0.0262) - 0.0048).scale.set(1.0, 0.65, 0.65);
     }
-    add(headG, RB(0.011, 0.016, 0.012, 0.004), skinShadeM, 0, -0.036, -0.1205);
-    add(headG, new THREE.CapsuleGeometry(0.006, 0.03, 4, 8), lipM, 0, -0.048, -0.1175, 0, 0, Math.PI / 2).scale.set(1, 1, 0.7);
-    add(headG, new THREE.CapsuleGeometry(0.0068, 0.024, 4, 8), lipM, 0, -0.06, -0.1155, 0, 0, Math.PI / 2).scale.set(1, 1, 0.72);
-    add(headG, RB(0.036, 0.0028, 0.008, 0.001), mouthM, 0, -0.0542, -0.1225);
+    add(headG, RB(0.008, 0.013, 0.009, 0.003), skinShadeM, 0, -0.036, _faceZ(0, -0.036) + 0.001);     // 人中
+    // 双唇（薄、贴骨面）+ 嘴线
+    add(headG, new THREE.CapsuleGeometry(0.0050, 0.023, 4, 10), lipM, 0, -0.0500, _faceZ(0, -0.050) - 0.0028, 0, 0, Math.PI / 2).scale.set(1, 0.85, 0.70);
+    add(headG, new THREE.CapsuleGeometry(0.0057, 0.018, 4, 10), lipM, 0, -0.0582, _faceZ(0, -0.058) - 0.0022, 0, 0, Math.PI / 2).scale.set(1, 0.90, 0.72);
+    add(headG, RB(0.030, 0.0017, 0.005, 0.0008), mouthM, 0, -0.0540, _faceZ(0, -0.054) - 0.0076);
   }
 
   // ── 头饰
   if (head === 'none') {
-    // 不戴头盔：头发全部/大部分露出来；可选红头带、眼镜、棒球帽（NPC）
     _buildHair(headG, V.hair, hairM, add, RB);
     if (V.capCol !== undefined) {
-      add(headG, new THREE.SphereGeometry(0.131, 26, 14, 0, Math.PI * 2, 0, Math.PI * 0.5), capM, 0, 0.055, 0.008).scale.set(0.97, 1.0, 1.04);
-      add(headG, RB(0.176, 0.018, 0.14, 0.02, 3), capM, 0, 0.08, -0.114, 0.16, 0, 0);
-      add(headG, new THREE.SphereGeometry(0.017, 8, 6), capM, 0, 0.19, 0.008);
+      add(headG, new THREE.SphereGeometry(0.122, 26, 14, 0, Math.PI * 2, 0, Math.PI * 0.5), capM, 0, 0.052, 0.008).scale.set(0.95, 0.98, 1.03);
+      add(headG, RB(0.15, 0.013, 0.115, 0.016, 3), capM, 0, 0.070, -0.090, 0.16, 0, 0);
+      add(headG, new THREE.SphereGeometry(0.014, 8, 6), capM, 0, 0.172, 0.008);
     }
     if (V.headband !== undefined) {
-      add(headG, new THREE.TorusGeometry(0.129, 0.018, 8, 26), headbandM, 0, 0.082, 0.01, Math.PI / 2 + 0.08, 0, 0).scale.set(1.0, 1.05, 0.99);
-      add(headG, new THREE.SphereGeometry(0.022, 8, 6), headbandM, 0.01, 0.08, 0.124);
-      add(headG, RB(0.032, 0.115, 0.013, 0.005), headbandM, 0.028, 0.02, 0.128, -0.16, 0, 0.16);
-      add(headG, RB(0.03, 0.1, 0.013, 0.005), headbandM, -0.012, 0.026, 0.132, -0.1, 0, -0.12);
+      add(headG, new THREE.TorusGeometry(0.105, 0.015, 8, 26), headbandM, 0, 0.088, 0.008, Math.PI / 2 + 0.08, 0, 0).scale.set(1.0, 1.04, 0.99);
+      add(headG, new THREE.SphereGeometry(0.019, 8, 6), headbandM, 0.008, 0.087, 0.110);
+      add(headG, RB(0.026, 0.098, 0.011, 0.004), headbandM, 0.022, 0.034, 0.112, -0.16, 0, 0.16);
+      add(headG, RB(0.024, 0.086, 0.011, 0.004), headbandM, -0.010, 0.040, 0.115, -0.1, 0, -0.12);
     }
     if (V.glasses) {
       for (const sx of [-1, 1]) {
-        add(headG, new THREE.TorusGeometry(0.031, 0.0055, 6, 18), gunM, sx * 0.048, 0.023, -0.13);
-        add(headG, new THREE.BoxGeometry(0.011, 0.011, 0.11), gunM, sx * 0.112, 0.03, -0.082, 0, sx * 0.32, 0);
+        add(headG, new THREE.TorusGeometry(0.026, 0.0045, 6, 18), gunM, sx * 0.043, 0.022, _faceZ(0.043, 0.022) - 0.004);
+        add(headG, new THREE.BoxGeometry(0.009, 0.009, 0.09), gunM, sx * 0.086, 0.028, -0.048, 0, sx * 0.28, 0);
       }
-      add(headG, new THREE.BoxGeometry(0.03, 0.009, 0.01), gunM, 0, 0.03, -0.134);
+      add(headG, new THREE.BoxGeometry(0.022, 0.007, 0.008), gunM, 0, 0.028, _faceZ(0, 0.028) - 0.006);
     }
   } else if (head === 'cap') {
-    // 棒球帽（不戴头盔）：帽冠 + 帽檐 + 顶扣 + 后调节带 + 鬓角头发
-    add(headG, new THREE.SphereGeometry(0.131, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.54), capM, 0, 0.052, 0.008).scale.set(0.97, 0.95, 1.05);
-    add(headG, RB(0.172, 0.014, 0.135, 0.018, 3), capM, 0, 0.072, -0.108, 0.15, 0, 0);
-    add(headG, new THREE.SphereGeometry(0.016, 8, 6), capM, 0, 0.178, 0.008);
-    add(headG, new THREE.TorusGeometry(0.108, 0.01, 6, 20, Math.PI * 0.7), rubberM, 0, 0.062, 0.014, Math.PI / 2, Math.PI * 0.15, 0);
-    for (const sx of [-1, 1]) add(headG, RB(0.012, 0.014, 0.012, 0.004), gunM, sx * 0.02, 0.062, 0.12);
+    // 棒球帽（不戴头盔）：帽冠 + 帽檐 + 顶扣 + 后调节带
+    add(headG, new THREE.SphereGeometry(0.122, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.54), capM, 0, 0.052, 0.008).scale.set(0.95, 0.98, 1.03);
+    add(headG, RB(0.148, 0.012, 0.112, 0.016, 3), capM, 0, 0.068, -0.088, 0.15, 0, 0);
+    add(headG, new THREE.SphereGeometry(0.014, 8, 6), capM, 0, 0.172, 0.008);
+    add(headG, new THREE.TorusGeometry(0.094, 0.009, 6, 20, Math.PI * 0.7), rubberM, 0, 0.060, 0.012, Math.PI / 2, Math.PI * 0.15, 0);
+    for (const sx of [-1, 1]) add(headG, RB(0.010, 0.012, 0.010, 0.003), gunM, sx * 0.018, 0.060, 0.104);
   } else if (head === 'beanie') {
-    // 针织冷帽（不戴头盔）：帽体 + 翻边 + 鬓角 + 可选护目镜/墨镜
-    add(headG, new THREE.SphereGeometry(0.132, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.54), beanieM, 0, 0.05, 0.01).scale.set(0.97, 1.02, 1.05);
-    add(headG, new THREE.TorusGeometry(0.128, 0.025, 10, 28), beanieM, 0, 0.052, 0.009, Math.PI / 2, 0, 0).scale.set(0.99, 1.0, 1.05);
-    add(headG, new THREE.TorusGeometry(0.121, 0.011, 6, 24), _shadeMat(beanieM, 0.72), 0, 0.03, 0.008, Math.PI / 2, 0, 0).scale.set(0.98, 1.0, 1.05);
-    add(headG, new THREE.SphereGeometry(0.02, 8, 6), _shadeMat(beanieM, 0.8), 0, 0.186, 0.01);
+    // 针织冷帽（不戴头盔）：帽体 + 翻边 + 顶球
+    add(headG, new THREE.SphereGeometry(0.122, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.54), beanieM, 0, 0.050, 0.010).scale.set(0.95, 1.0, 1.03);
+    add(headG, new THREE.TorusGeometry(0.110, 0.020, 10, 28), beanieM, 0, 0.050, 0.009, Math.PI / 2, 0, 0).scale.set(0.97, 1.0, 1.04);
+    add(headG, new THREE.TorusGeometry(0.104, 0.009, 6, 24), _shadeMat(beanieM, 0.72), 0, 0.030, 0.008, Math.PI / 2, 0, 0).scale.set(0.97, 1.0, 1.04);
+    add(headG, new THREE.SphereGeometry(0.017, 8, 6), _shadeMat(beanieM, 0.8), 0, 0.172, 0.010);
   } else if (head === 'bandana') {
     // 红头巾 + 蒙面（只露眼睛）
-    add(headG, new THREE.SphereGeometry(0.133, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.48), helmM, 0, 0.044, 0.01).scale.set(0.965, 0.99, 1.04);
-    add(headG, new THREE.TorusGeometry(0.131, 0.023, 8, 26), helmM, 0, 0.06, 0.006, Math.PI / 2 + 0.08, 0, 0).scale.set(0.98, 1.03, 1.0);
-    add(headG, new THREE.SphereGeometry(0.024, 8, 6), helmM, 0.015, 0.05, 0.128);
-    add(headG, RB(0.07, 0.19, 0.035, 0.014), helmM, 0.03, -0.05, 0.128, 0.16, 0, 0.12);
-    add(headG, RB(0.055, 0.15, 0.035, 0.014), helmM, -0.012, -0.035, 0.136, 0.12, 0, -0.1);
-    const mask = new THREE.Mesh(new THREE.SphereGeometry(0.129, 26, 16, 0, Math.PI * 2, Math.PI * 0.56, Math.PI * 0.44), maskM);
-    mask.position.set(0, 0.034, -0.006); mask.scale.set(0.97, 1.03, 1.07); mask.castShadow = true; headG.add(mask);
-    add(headG, new THREE.TorusGeometry(0.119, 0.011, 6, 22), strapM, 0, 0.03, 0.004, Math.PI / 2, 0, 0).scale.set(0.99, 1.02, 1.0);
-    add(headG, new THREE.SphereGeometry(0.021, 10, 8), maskM, 0, -0.012, -0.146).scale.set(0.85, 1.15, 0.7);
-    add(headG, RB(0.06, 0.05, 0.04, 0.012), pouchM, -0.133, -0.006, 0.004);
+    add(headG, new THREE.SphereGeometry(0.123, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.50), helmM, 0, 0.046, 0.010).scale.set(0.95, 1.0, 1.03);
+    add(headG, new THREE.TorusGeometry(0.112, 0.020, 8, 26), helmM, 0, 0.058, 0.006, Math.PI / 2 + 0.08, 0, 0).scale.set(0.98, 1.03, 1.0);
+    add(headG, new THREE.SphereGeometry(0.021, 8, 6), helmM, 0.012, 0.050, 0.110);
+    add(headG, RB(0.060, 0.165, 0.030, 0.012), helmM, 0.026, -0.058, 0.110, 0.16, 0, 0.12);
+    add(headG, RB(0.048, 0.135, 0.030, 0.012), helmM, -0.010, -0.042, 0.116, 0.12, 0, -0.1);
+    const mask = new THREE.Mesh(new THREE.SphereGeometry(0.1105, 26, 16, 0, Math.PI * 2, Math.PI * 0.56, Math.PI * 0.44), maskM);
+    mask.position.set(0, 0.034, 0.002); mask.scale.set(0.97, 1.03, 1.05); mask.castShadow = true; headG.add(mask);
+    add(headG, new THREE.TorusGeometry(0.102, 0.010, 6, 22), strapM, 0, 0.030, 0.006, Math.PI / 2, 0, 0).scale.set(0.99, 1.02, 1.0);
+    add(headG, new THREE.SphereGeometry(0.019, 10, 8), maskM, 0, -0.012, _faceZ(0, -0.012) - 0.012).scale.set(0.85, 1.15, 0.7);
+    add(headG, RB(0.030, 0.034, 0.024, 0.008), pouchM, -0.112, -0.004, 0.004);
   } else if (head === 'shemagh') {
     // 格纹头巾（红白头巾披头 + 黑色头箍 agal + 两侧/背后垂布 + 颈围）
-    for (const sx of [-1, 1]) add(headG, RB(0.05, 0.2, 0.1, 0.022), shemaghM, sx * 0.118, -0.045, 0.022, 0, 0, sx * 0.08);
-    add(headG, RB(0.2, 0.27, 0.05, 0.022), shemaghM, 0, -0.075, 0.102, 0.1, 0, 0);
-    add(headG, new THREE.SphereGeometry(0.14, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), shemaghM, 0, 0.052, 0.01).scale.set(0.99, 0.99, 1.05);
-    add(headG, RB(0.2, 0.042, 0.05, 0.018), shemaghM, 0, 0.108, -0.098, 0.35, 0, 0);
-    for (const yy of [0.108, 0.128]) add(headG, new THREE.TorusGeometry(0.127, 0.011, 8, 26), rubberM, 0, yy, 0.01, Math.PI / 2, 0, 0).scale.set(1.0, 1.0, 1.05);
-    add(headG, new THREE.TorusGeometry(0.082, 0.03, 10, 22), scarfM, 0, -0.115, 0.006, Math.PI / 2, 0, 0).scale.set(1.06, 1.0, 1.12);
+    for (const sx of [-1, 1]) add(headG, RB(0.032, 0.145, 0.058, 0.014), shemaghM, sx * 0.100, -0.034, 0.022, 0, 0, sx * 0.09);
+    add(headG, RB(0.152, 0.195, 0.036, 0.015), shemaghM, 0, -0.050, 0.090, 0.1, 0, 0);
+    add(headG, new THREE.SphereGeometry(0.124, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), shemaghM, 0, 0.050, 0.010).scale.set(0.96, 1.0, 1.03);
+    add(headG, RB(0.170, 0.034, 0.042, 0.015), shemaghM, 0, 0.098, -0.080, 0.35, 0, 0);
+    for (const yy of [0.096, 0.114]) add(headG, new THREE.TorusGeometry(0.107, 0.0095, 8, 26), rubberM, 0, yy, 0.010, Math.PI / 2, 0, 0).scale.set(1.0, 1.0, 1.04);
+    add(headG, new THREE.TorusGeometry(0.073, 0.026, 10, 22), scarfM, 0, -0.106, 0.006, Math.PI / 2, 0, 0).scale.set(1.06, 1.0, 1.12);
   } else if (head === 'pcap') {
     // 警员藏青大檐帽（帽筒 / 帽顶 / 金帽带 / 黑漆帽檐 / 帽徽）
-    add(headG, new THREE.SphereGeometry(0.126, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.55), hairM, 0, 0.05, 0.012).scale.set(0.95, 1.04, 1.04);
-    add(headG, new THREE.CylinderGeometry(0.14, 0.146, 0.064, 26), helmM, 0, 0.103, 0.008);
-    add(headG, new THREE.CylinderGeometry(0.158, 0.141, 0.026, 26), helmM, 0, 0.146, 0.01);
-    add(headG, new THREE.CylinderGeometry(0.147, 0.147, 0.02, 26), goldM, 0, 0.082, 0.008);
-    add(headG, new THREE.CylinderGeometry(0.162, 0.162, 0.013, 20, 1, false, Math.PI - 0.9, 1.8), plainMat('brim', 0x0d1118, 0.15, 0.5), 0, 0.062, -0.042, 0.14, 0, 0);
-    add(headG, RB(0.05, 0.04, 0.016, 0.006), goldM, 0, 0.112, -0.14);
-    add(headG, new THREE.CylinderGeometry(0.013, 0.013, 0.014, 8), goldM, 0, 0.112, -0.15, Math.PI / 2, 0, 0);
-    if (!V.sunglasses) add(headG, new THREE.TorusGeometry(0.112, 0.008, 6, 24), strapM, 0, 0.046, 0.006, Math.PI / 2, 0, 0).scale.set(0.95, 0.9, 1.0);
+    add(headG, new THREE.SphereGeometry(0.110, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.55), hairM, 0, 0.046, 0.011).scale.set(0.95, 1.04, 1.03);
+    add(headG, new THREE.CylinderGeometry(0.120, 0.126, 0.082, 26), helmM, 0, 0.112, 0.008);
+    add(headG, new THREE.CylinderGeometry(0.134, 0.120, 0.022, 26), helmM, 0, 0.160, 0.010);
+    add(headG, new THREE.CylinderGeometry(0.1275, 0.1275, 0.017, 26), goldM, 0, 0.080, 0.008);
+    add(headG, new THREE.CylinderGeometry(0.138, 0.138, 0.011, 20, 1, false, Math.PI - 0.9, 1.8), plainMat('brim', 0x0d1118, 0.15, 0.5), 0, 0.060, -0.036, 0.14, 0, 0);
+    add(headG, RB(0.040, 0.034, 0.014, 0.005), goldM, 0, 0.108, -0.122);
+    add(headG, new THREE.CylinderGeometry(0.011, 0.011, 0.012, 8), goldM, 0, 0.108, -0.131, Math.PI / 2, 0, 0);
+    if (!V.sunglasses) add(headG, new THREE.TorusGeometry(0.097, 0.007, 6, 24), strapM, 0, 0.046, 0.006, Math.PI / 2, 0, 0).scale.set(0.95, 0.9, 1.0);
   } else if (head === 'helmet') {
     // 战术头盔：盔体 + 包边 + 导轨 + NVG 底座 + 魔术贴 + 下巴带 + 护目镜（放下 / 翻起）+ 耳机麦克风
     if (V.balaclava) {
-      add(headG, new THREE.SphereGeometry(0.126, 26, 14, 0, Math.PI * 2, 0, Math.PI * 0.47), maskM, 0, 0.05, 0.012).scale.set(0.95, 1.05, 1.03);
-      add(headG, new THREE.SphereGeometry(0.129, 26, 16, 0, Math.PI * 2, Math.PI * 0.565, Math.PI * 0.435), maskM, 0, 0.034, -0.006).scale.set(0.97, 1.02, 1.07);
-      for (const sx of [-1, 1]) add(headG, new THREE.SphereGeometry(0.03, 10, 8), maskM, sx * 0.1, 0.02, 0.0).scale.set(0.4, 1.1, 1.2);
+      add(headG, new THREE.SphereGeometry(0.1085, 26, 14, 0, Math.PI * 2, 0, Math.PI * 0.47), maskM, 0, 0.050, 0.010).scale.set(0.95, 1.05, 1.03);
+      add(headG, new THREE.SphereGeometry(0.1115, 26, 16, 0, Math.PI * 2, Math.PI * 0.565, Math.PI * 0.435), maskM, 0, 0.034, 0.002).scale.set(0.97, 1.02, 1.04);
+      for (const sx of [-1, 1]) add(headG, new THREE.SphereGeometry(0.027, 10, 8), maskM, sx * 0.086, 0.018, 0.004).scale.set(0.4, 1.1, 1.2);
     }
-    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.139, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.56), helmM);
-    helmet.position.set(0, 0.046, 0.008); helmet.scale.set(0.97, 1.02, 1.06); helmet.castShadow = true; headG.add(helmet);
-    add(headG, new THREE.TorusGeometry(0.136, 0.013, 8, 28), rubberM, 0, 0.06, 0.008, Math.PI / 2, 0, 0).scale.set(0.99, 1.0, 1.06);
-    for (const sx of [-1, 1]) add(headG, RB(0.02, 0.032, 0.115, 0.008), rubberM, sx * 0.137, 0.062, 0.0);
-    add(headG, RB(0.05, 0.054, 0.03, 0.01), rubberM, 0, 0.138, -0.092, -0.4, 0, 0);
-    add(headG, RB(0.03, 0.03, 0.022, 0.006), gunM2, 0, 0.152, -0.11, -0.4, 0, 0);
-    add(headG, RB(0.09, 0.012, 0.11, 0.006), pouchM, 0, 0.168, 0.02);
-    add(headG, RB(0.04, 0.014, 0.24, 0.006), pouchM, 0.058, 0.146, 0.03, 0, 0, -0.5);
+    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.122, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.56), helmM);
+    helmet.position.set(0, 0.046, 0.008); helmet.scale.set(0.97, 1.02, 1.04); helmet.castShadow = true; headG.add(helmet);
+    add(headG, new THREE.TorusGeometry(0.119, 0.012, 8, 28), rubberM, 0, 0.060, 0.008, Math.PI / 2, 0, 0).scale.set(0.99, 1.0, 1.04);
+    for (const sx of [-1, 1]) add(headG, RB(0.018, 0.030, 0.100, 0.007), rubberM, sx * 0.118, 0.060, 0.0);
+    add(headG, RB(0.044, 0.046, 0.026, 0.009), rubberM, 0, 0.124, -0.078, -0.4, 0, 0);
+    add(headG, RB(0.026, 0.026, 0.020, 0.005), gunM2, 0, 0.137, -0.094, -0.4, 0, 0);
+    add(headG, RB(0.080, 0.011, 0.095, 0.005), pouchM, 0, 0.153, 0.018);
+    add(headG, RB(0.036, 0.012, 0.210, 0.005), pouchM, 0.050, 0.132, 0.028, 0, 0, -0.5);
     // 下巴带 + 后托
-    add(headG, new THREE.TorusGeometry(0.064, 0.007, 6, 22), strapM, 0, -0.112, -0.02, Math.PI / 2 - 0.12, 0, 0).scale.set(1.05, 1.05, 1.2);
-    for (const sx of [-1, 1]) add(headG, new THREE.CylinderGeometry(0.006, 0.006, 0.1, 6), strapM, sx * 0.1, -0.045, -0.02, 0.14, 0, sx * -0.28);
-    add(headG, RB(0.042, 0.02, 0.022, 0.006), rubberM, 0, -0.13, -0.062, 0.35, 0, 0);
+    add(headG, new THREE.TorusGeometry(0.057, 0.006, 6, 22), strapM, 0, -0.098, -0.018, Math.PI / 2 - 0.12, 0, 0).scale.set(1.05, 1.05, 1.2);
+    for (const sx of [-1, 1]) add(headG, new THREE.CylinderGeometry(0.0055, 0.0055, 0.088, 6), strapM, sx * 0.088, -0.040, -0.018, 0.14, 0, sx * -0.26);
+    add(headG, RB(0.036, 0.018, 0.020, 0.005), rubberM, 0, -0.113, -0.052, 0.35, 0, 0);
     if (V.goggles) {
-      for (const sx of [-1, 1]) add(headG, RB(0.054, 0.042, 0.028, 0.012), rubberM, sx * 0.046, 0.024, -0.106);
-      add(headG, RB(0.186, 0.054, 0.044, 0.018), rubberM, 0, 0.026, -0.102);
-      add(headG, RB(0.158, 0.036, 0.018, 0.011), lensM, 0, 0.026, -0.127);
-      add(headG, RB(0.226, 0.016, 0.05, 0.008), accentM, 0, 0.058, -0.106);
-      add(headG, new THREE.TorusGeometry(0.133, 0.012, 6, 24, Math.PI), rubberM, 0, 0.05, 0.01, Math.PI / 2, 0, Math.PI);
+      for (const sx of [-1, 1]) add(headG, RB(0.044, 0.036, 0.024, 0.010), rubberM, sx * 0.041, 0.022, _faceZ(0.041, 0.022) - 0.008);
+      add(headG, RB(0.146, 0.044, 0.036, 0.015), rubberM, 0, 0.023, _faceZ(0, 0.023) - 0.014);
+      add(headG, RB(0.126, 0.030, 0.016, 0.010), lensM, 0, 0.023, _faceZ(0, 0.023) - 0.031);
+      add(headG, RB(0.170, 0.013, 0.040, 0.007), accentM, 0, 0.051, _faceZ(0, 0.051) - 0.016);
+      add(headG, new THREE.TorusGeometry(0.117, 0.011, 6, 24, Math.PI), rubberM, 0, 0.050, 0.010, Math.PI / 2, 0, Math.PI);
     } else if (V.gogglesUp) {
-      add(headG, RB(0.19, 0.06, 0.05, 0.018), rubberM, 0, 0.118, -0.092, 0.85, 0, 0);
-      add(headG, RB(0.165, 0.04, 0.02, 0.012), lensM, 0, 0.128, -0.115, 0.85, 0, 0);
-      add(headG, new THREE.TorusGeometry(0.133, 0.012, 6, 22), rubberM, 0, 0.118, 0.0, Math.PI / 2, 0, 0).scale.set(0.99, 1.0, 1.06);
+      add(headG, RB(0.150, 0.048, 0.042, 0.015), rubberM, 0, 0.108, -0.070, 0.85, 0, 0);
+      add(headG, RB(0.130, 0.032, 0.018, 0.010), lensM, 0, 0.118, -0.092, 0.85, 0, 0);
+      add(headG, new THREE.TorusGeometry(0.116, 0.010, 6, 22), rubberM, 0, 0.106, 0.0, Math.PI / 2, 0, 0).scale.set(0.99, 1.0, 1.04);
     }
     if (V.headset) _buildHeadset(headG, add, RB, rubberM, accentM);
   }
 
   // ── 胡须 / 墨镜 / 围脖 / 小胡子
   if (V.beard && !(head === 'bandana') && !(head === 'helmet' && V.balaclava)) _buildBeard(headG, V.beard, beardM, add, RB);
-  if (V.mustache && !V.beard) add(headG, RB(0.06, 0.016, 0.022, 0.007), beardM, 0, -0.044, -0.119, 0.12, 0, 0);
+  if (V.mustache && !V.beard) add(headG, RB(0.050, 0.013, 0.018, 0.006), beardM, 0, -0.043, _faceZ(0, -0.043) - 0.002, 0.12, 0, 0);
   if (V.sunglasses) {
-    const underHelmet = head === 'helmet';
-    if (!underHelmet) _buildShades(headG, add, RB, darkLensM, gunM);
+    if (head !== 'helmet') _buildShades(headG, add, RB, darkLensM, gunM);
   }
   if (head === 'beanie' && V.goggles) {
-    for (const sx of [-1, 1]) add(headG, RB(0.058, 0.048, 0.03, 0.012), rubberM, sx * 0.048, 0.023, -0.106);
-    add(headG, RB(0.196, 0.06, 0.048, 0.018), rubberM, 0, 0.026, -0.101);
-    add(headG, RB(0.168, 0.04, 0.02, 0.012), lensM, 0, 0.026, -0.127);
-    add(headG, new THREE.TorusGeometry(0.131, 0.012, 6, 24), rubberM, 0, 0.05, 0.008, Math.PI / 2, 0, 0).scale.set(0.99, 1.0, 1.05);
+    for (const sx of [-1, 1]) add(headG, RB(0.046, 0.040, 0.026, 0.010), rubberM, sx * 0.043, 0.022, _faceZ(0.043, 0.022) - 0.008);
+    add(headG, RB(0.154, 0.048, 0.038, 0.015), rubberM, 0, 0.024, _faceZ(0, 0.024) - 0.014);
+    add(headG, RB(0.134, 0.032, 0.018, 0.010), lensM, 0, 0.024, _faceZ(0, 0.024) - 0.031);
+    add(headG, new THREE.TorusGeometry(0.113, 0.010, 6, 24), rubberM, 0, 0.048, 0.008, Math.PI / 2, 0, 0).scale.set(0.98, 1.0, 1.04);
   }
   if (head === 'beanie' && V.sunglasses) _buildShades(headG, add, RB, darkLensM, gunM);
   if (V.headset && head !== 'helmet') _buildHeadset(headG, add, RB, rubberM, accentM);
   if (V.scarf !== undefined && head !== 'shemagh') {
-    add(headG, new THREE.TorusGeometry(0.082, 0.03, 10, 22), scarfM, 0, -0.112, 0.006, Math.PI / 2, 0, 0).scale.set(1.06, 1.0, 1.12);
-    add(headG, RB(0.16, 0.1, 0.05, 0.02), scarfM, 0.02, -0.175, -0.082, 0.22, 0, 0.12);
+    add(headG, new THREE.TorusGeometry(0.073, 0.026, 10, 22), scarfM, 0, -0.106, 0.006, Math.PI / 2, 0, 0).scale.set(1.06, 1.0, 1.12);
+    add(headG, RB(0.14, 0.09, 0.045, 0.018), scarfM, 0.018, -0.162, -0.070, 0.22, 0, 0.12);
   }
+  headG.scale.setScalar(_HEAD_SCALE);   // v4.5：整头（含所有头饰/发型）统一按真人比例缩放；脖子已按 1/HS 预补偿
 }
+
 let _shadeCache = new Map();
 function _shadeMat(mat, f) {
   const k = mat.uuid + '|' + f;
@@ -686,6 +729,9 @@ function _shadeMat(mat, f) {
 const _geoPool = new Map();
 export function _geoPoolSize() { return _geoPool.size; }
 function _geoShare(geo) {
+  // v4.5 修复：RoundedBoxGeometry 的 parameters 恒为 width=1/height=1/depth=1（子类未回写尺寸），
+  // 按参数池化会把所有圆角盒压成同一个几何 → 脸/墨镜/装备/鼻子出现巨大的 1×1 块与长条。RB() 已自行按尺寸缓存，这里直接返回。
+  if (geo.userData && geo.userData.noShare) return geo;
   const pr = geo.parameters;
   if (!pr) return geo;
   const k = geo.type + '|' + Object.values(pr).join(',');
@@ -698,8 +744,8 @@ function _geoShare(geo) {
 /* v4.3 人体雕塑化：把 [半径, 高度] 控制点用 Catmull-Rom 平滑重采样后 LatheGeometry 旋转成形 ——
    取代「胶囊 + 小球」拼接，得到连续收放的肌肉 / 布料轮廓（大腿→膝→小腿→脚踝、三角肌→肱二头肌→肘、
    胸腔→腰→胯、颅骨→下颌），所有角色共享同一份几何。pts 需按 y 从小到大排列，两端 r≈0 自动封口。 */
-function _latheGeo(key, pts, seg = 22) {
-  const k = 'LAT|' + key;
+function _latheGeo(key, pts, seg = 22, phiStart = 0, phiLength = Math.PI * 2) {
+  const k = 'LAT|' + key + (phiLength < Math.PI * 2 ? '|P' + phiStart.toFixed(3) + ':' + phiLength.toFixed(3) : '');
   const hit = _geoPool.get(k);
   if (hit) return hit;
   const P = pts.map(q => new THREE.Vector2(Math.max(0, q[0]), q[1]));
@@ -715,9 +761,10 @@ function _latheGeo(key, pts, seg = 22) {
     }
   }
   out.push(P[P.length - 1].clone());
-  const geo = new THREE.LatheGeometry(out, seg);
+  const geo = new THREE.LatheGeometry(out, seg, phiStart, phiLength);
   geo.computeVertexNormals();
-  _geoPool.set(k, geo);
+  geo.userData.noShare = true;   // v4.5：LatheGeometry.parameters.points 在 join(',') 时会变成 "[object Object]..."，
+  _geoPool.set(k, geo);          // _geoShare 无法区分不同轮廓 → 会把腿/臂/躯干/胡须全部错误替换成同一个几何，必须跳过池化
   return geo;
 }
 
@@ -735,7 +782,7 @@ export function buildCharacter(team, style = null, variant = null) {
     const rr = Math.min(r, w * 0.45, h * 0.45, d * 0.45);
     const k = 'RB|' + w + '|' + h + '|' + d + '|' + rr + '|' + seg;
     let gg = _geoPool.get(k);
-    if (!gg) { gg = new RoundedBoxGeometry(w, h, d, seg, rr); _geoPool.set(k, gg); }
+    if (!gg) { gg = new RoundedBoxGeometry(w, h, d, seg, rr); gg.userData.noShare = true; _geoPool.set(k, gg); }
     return gg;
   };
 
@@ -800,7 +847,7 @@ export function buildCharacter(team, style = null, variant = null) {
   const torso = new THREE.Group(); torso.position.y = 1.12; torso.scale.x = 0.86; g.add(torso);
   /* v4.3：躯干整身 Lathe 雕塑 —— 胯→腰（收腰）→肋→胸（最宽）→肩斜方肌→颈根，连续曲面取代「腰筒 + 胸球 + 肩锥」 */
   add(torso, _latheGeo('torso|shirt', [
-    [0.0006, -0.255], [0.150, -0.248], [0.180, -0.205], [0.184, -0.150], [0.172, -0.085],
+    [0.0006, -0.330], [0.120, -0.325], [0.150, -0.300], [0.168, -0.255], [0.182, -0.205], [0.186, -0.150], [0.174, -0.085],
     [0.156, -0.030], [0.152, 0.020], [0.162, 0.075], [0.180, 0.145], [0.198, 0.220],
     [0.212, 0.300], [0.214, 0.365], [0.204, 0.418], [0.176, 0.455], [0.128, 0.480],
     [0.086, 0.498], [0.066, 0.514], [0.060, 0.528], [0.030, 0.540], [0.0006, 0.543],
@@ -913,12 +960,12 @@ export function buildCharacter(team, style = null, variant = null) {
     if (z < -0.137) ch.position.z = z + 0.020;
     else if (z > 0.135) ch.position.z = z - 0.020;
   }
-  add(torso, RB(0.335, 0.2, 0.255, 0.06, 3), pantsM, 0, -0.185, 0);                                                  // 骨盆 / 胯
+  add(torso, RB(0.285, 0.13, 0.175, 0.045, 3), pantsM, 0, -0.150, 0);                                                  // 骨盆 / 胯（v4.5：缩小收薄，嵌进 Lathe 下摆）
   add(torso, RB(0.4, 0.065, 0.285, 0.025), strapM, 0, 0.0, 0);                                                  // 腰带
   add(torso, RB(0.08, 0.05, 0.022, 0.008), steelM, 0, 0.0, -0.148);                                             // 皮带扣
 
   /* ─────────────── 头（枢轴 y=1.68）：v3.4 写实头雕 + 多套头饰（不戴头盔的 T / 棒球帽 / 冷帽 / 格纹头巾 / 头盔）─────────────── */
-  const headG = new THREE.Group(); headG.position.y = 1.68; g.add(headG);
+  const headG = new THREE.Group(); headG.position.y = 1.74; g.add(headG);   // v4.5：头整体上移 6cm，原先下巴/嘴被躯干领口罗纹（world y≈1.63）盖住
   _buildHeadG(headG, { isT, isCT, isCop, isNpc, V, M, add, RB });
 
   /* ─────────────── 手臂（肩部枢轴 y=1.40）：三角肌 + 上臂 + 肘垫 + 前臂 + 手套(掌/四指/拇指) + 步枪 ─────────────── */
@@ -936,7 +983,7 @@ export function buildCharacter(team, style = null, variant = null) {
       [0.049, -0.175], [0.054, -0.115], [0.053, -0.075], [0.058, -0.035],
       [0.061, 0.000], [0.053, 0.024], [0.030, 0.037], [0.0006, 0.039],
     ], 20);
-    add(a, armGeo, skinUpper ? skinM : uniM, 0, 0, 0).scale.set(1, 1, 1.04);
+    add(a, armGeo, skinUpper ? skinM : uniM, 0, 0.030, 0).scale.set(1, 1, 1.04);   // v4.5：上移 3cm 让肩头没入斜方肌，不再像一颗球搭在肩上
     if (sleeveMode === 'short') {
       // 短袖袖管（盖住肩与大臂上半 + 袖口卷边）
       add(a, _latheGeo('arm|sleeve', [
@@ -972,12 +1019,12 @@ export function buildCharacter(team, style = null, variant = null) {
   };
   const mkArm = (sx) => {
     if (isNpc) return mkNpcArm(sx);
-    const a = new THREE.Group(); a.position.set(sx * 0.240, 0, 0);
+    const a = new THREE.Group(); a.position.set(sx * 0.228, 0, 0);
     // 三角肌（Lathe 圆顶，不再是球）
     add(a, _latheGeo('arm|delt', [
       [0.0006, -0.086], [0.040, -0.080], [0.054, -0.056], [0.062, -0.028],
       [0.066, 0.000], [0.058, 0.028], [0.040, 0.048], [0.018, 0.058], [0.0006, 0.060],
-    ], 20), uniM, 0, -0.004, -0.02).scale.set(1.06, 1.0, 1.0);
+    ], 20), uniM, 0, 0.020, -0.02).scale.set(0.95, 0.94, 0.92);   // v4.5：Lathe 不再被错误池化后三角肌恢复真实大小，整体再收 6% 避免像肩垫球
     // v4.2：肩章 / 肩垫 + 上臂绑带 + 袖口卷边
     if (isCT) add(a, RB(0.09, 0.05, 0.045, 0.016), rubberM, sx * 0.045, 0.042, -0.01, 0, 0, sx * 0.2);
     if (isT) add(a, new THREE.TorusGeometry(0.052, 0.011, 6, 14), accentM, 0, -0.13, -0.095, -0.78 + Math.PI / 2, 0, 0);
@@ -1272,7 +1319,7 @@ export class RemoteManager {
       r.group.scale.set(bs, bs * hs, bs);   // v4.2：体型 + 身高变化
       r.legL.scale.y = s; r.legR.scale.y = s;
       r.torso.position.y = 1.12 * s; r.torso.scale.y = s;
-      r.headG.position.y = 1.68 * s;
+      r.headG.position.y = 1.74 * s;
       r.arms.position.y = 1.38 * s;
       r.arms.rotation.x = Math.max(-1.2, Math.min(1.2, r.pitch));
 
@@ -1330,7 +1377,7 @@ export class RemoteManager {
       if (px * px + pz * pz > 2.2) continue;
 
       // 头部球
-      const hy = r.y + 1.68 * crouchS;
+      const hy = r.y + 1.74 * crouchS;
       let tHead = raySphere(ox, oy, oz, dx, dy, dz, r.x, hy, r.z, 0.2);
       // 身体圆柱：脚到肩
       const tBody = rayCylinder(ox, oy, oz, dx, dy, dz, r.x, r.z, 0.34, r.y + 0.02, r.y + 1.5 * crouchS);
