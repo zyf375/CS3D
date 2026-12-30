@@ -1,0 +1,28 @@
+name: import-v49
+on:
+  push:
+    paths:
+      - '.github/workflows/import.yml'
+  workflow_dispatch:
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: download and unzip
+        run: |
+          set -e
+          for i in 1 2 3 4 5 6; do
+            if curl -fsSL --http1.1 --connect-timeout 20 --max-time 420 --retry 3 --retry-delay 4 -C - -o /tmp/cs3d.zip 'https://aka.doubaocdn.com/s/VDQKzb9BWF'; then unzip -tq /tmp/cs3d.zip >/dev/null 2>&1 && break; fi
+            sleep 8
+          done
+          unzip -tq /tmp/cs3d.zip
+          rm -rf /tmp/stage && mkdir -p /tmp/stage && unzip -q /tmp/cs3d.zip -d /tmp/stage
+          rsync -a --delete --exclude '.git' --exclude '.github' --exclude 'node_modules/three' --exclude 'node_modules/@dimforge' /tmp/stage/ ./
+      - name: commit
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git diff --cached --quiet || git commit -m 'sync CS3D v4.9 (cyberpunk city)'
+          git push
