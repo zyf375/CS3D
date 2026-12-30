@@ -8,6 +8,9 @@ import { buildOuterWorld } from './districts.js';
 import { buildUnderground, UG_HOLES } from './underground.js';   // v2.5：地下世界（B1 商业街 / B2 地铁 / B3 下水道+研究所 / B4 远古遗迹）
 import { buildFleet } from './fleet.js';   // v2.9：城市车队扩充（公交 / 厢式货车 + 沿路网自动选址加车）
 import { dressInterior } from './interiors.js';   // v2.9：室内装修（地板花纹 / 天花板 / 电灯 / 挂画挂钟等装饰，按材质合批）
+import { addShopSignage, LEGACY_SHOP } from './shop_theme.js';   // v4.1：每店独立招牌（图标/配色/造型/竖招/橱窗贴）
+import { buildShopProp, isShopProp } from './shop_props.js';
+import { dressFacade3D } from './facade3d.js';   // v4.2：立面 3D 精修（窗台/腰线/壁柱/阳台/空调外机）   // v4.1：店铺专用家具/陈设构建库
 
 const MAT_RESIST = { brick: 1.0, wood: 0.55, metal: 1.6, concrete: 1.2, container: 1.45, sand: 0.9, glass: 0.35 };
 const CITY = 82;                           // 内城（霓虹城）半径：±82 → 164m × 164m（v2.1 起是 720m 世界的中心城区）
@@ -43,6 +46,9 @@ export class GameMap {
     this.lots = [{ x0: 65.5, x1: 80.0, z0: -9.0, z1: 8.0, name: '废弃工地', region: 'inner' }];
     this.lot = this.lots[0];
     this.lockedDoors = [];       // v2.3：门禁卡才能刷开的锁门 [{ id, name, x, z, yaw, panel, slide, box, led, open, k }]
+    // v3.8：真实窗户系统 —— 窗洞 / 可打碎玻璃（InstancedMesh 合批）/ 隐形斜坡（楼梯）/ 楼梯声效区
+    this.windowOpenings = []; this._winBars = []; this._winPanes = []; this.stairZones = [];
+    this.rampCols = this.rampCols || [];
     this.walkPaths = [];         // v2.2：外城街头行人路线（districts.js 追加）[{ name, pts: [[x,z],...] }]
     this.island = ISLAND;        // v2.2：岛屿参数
     this.models = new ModelLib(scene);   // v1.7：外部 CC0 家具模型库（GLB）
@@ -97,6 +103,65 @@ export class GameMap {
     this._buildSkyline();
     buildUnderground(this);      // v2.5：地下世界（全部地面碰撞盒已就绪后，再挖井口 / 撒地下 NPC 与容器 / 地面补点）
     this.fleet = buildFleet(this);   // v2.9：新车型（公交 / 货车）+ 15 辆沿路网自动选址加车（不压碰撞盒）
+    this._finalizeWindows();         // v3.8：全部建筑的窗框 / 玻璃实例合批（InstancedMesh），并把玻璃可破坏件绑定到实例
+  }
+
+  /* ═══════════════════════ v3.8：窗户实例合批（窗框 + 玻璃） ═══════════════════════ */
+  _finalizeWindows() {
+    const g = this.group, bars = this._winBars, panes = this._winPanes;
+    this.winStats = { windows: this.windowOpenings.length, panes: panes.length, bars: bars.length };
+    if (!bars.length && !panes.length) return;
+    const dummy = new THREE.Object3D(), col = new THREE.Color();
+    // ① 窗框 / 中梃 / 横梃 / 窗台板（金属或木质，按建筑着色）
+    const fGeo = new THREE.BoxGeometry(1, 1, 1);
+    const fMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0.62 });
+    const fInst = new THREE.InstancedMesh(fGeo, fMat, bars.length);
+    fInst.name = 'windowFrames'; fInst.castShadow = true; fInst.receiveShadow = true;
+    for (let i = 0; i < bars.length; i++) {
+      const b = bars[i];
+      dummy.position.set(b.x, b.y, b.z); dummy.rotation.set(0, 0, 0); dummy.scale.set(b.sx, b.sy, b.sz); dummy.updateMatrix();
+      fInst.setMatrixAt(i, dummy.matrix); col.setHex(b.c); fInst.setColorAt(i, col);
+    }
+    fInst.instanceMatrix.needsUpdate = true; if (fInst.instanceColor) fInst.instanceColor.needsUpdate = true;
+    g.add(fInst); this._winFrameInst = fInst;
+    // ② 玻璃（整扇 1 块 → 一枪 / 一刀 / 一炸整扇碎；碎后窗洞可翻越）
+    const gGeo = new THREE.BoxGeometry(1, 1, 1);
+    const gMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff, transparent: true, opacity: 0.34, roughness: 0.06, metalness: 0.5,
+      emissive: 0x13384c, emissiveIntensity: 0.42, depthWrite: false, side: THREE.DoubleSide,
+    });
+    const gInst = new THREE.InstancedMesh(gGeo, gMat, panes.length);
+    gInst.name = 'windowGlass'; gInst.renderOrder = 3; gInst.frustumCulled = false;
+    for (let i = 0; i < panes.length; i++) {
+      const p = panes[i];
+      dummy.position.set(p.x, p.y, p.z); dummy.rotation.set(0, 0, 0); dummy.scale.set(p.sx, p.sy, p.sz); dummy.updateMatrix();
+      gInst.setMatrixAt(i, dummy.matrix); col.setHex(p.c); gInst.setColorAt(i, col);
+    }
+    gInst.instanceMatrix.needsUpdate = true; if (gInst.instanceColor) gInst.instanceColor.needsUpdate = true;
+    g.add(gInst); this._winGlassInst = gInst;
+  }
+
+  // v3.8：把某块玻璃的实例矩阵缩放清零（已碎 → 不可见）
+  hideGlassInstance(idx) {
+    const im = this._winGlassInst; if (!im || idx === undefined || idx < 0 || idx >= im.count) return;
+    const z = new THREE.Matrix4().makeScale(0, 0, 0);
+    im.setMatrixAt(idx, z); im.instanceMatrix.needsUpdate = true;
+  }
+
+  // v3.8：空间类型判定（用于声效：室外 / 室内 / 地下 / 楼梯 / 高架桥面）
+  spaceAt(x, y, z) {
+    if (y < -1.2) return 'underground';
+    // 楼梯区（外挂楼梯 / 高架楼梯塔）
+    for (const s of this.stairZones) {
+      if (x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1 && y >= s.y0 && y <= s.y1) return 'stairs';
+    }
+    // 建筑室内（内城 + 外城 + 功能建筑；未坍塌）
+    for (const b of this.buildings) {
+      if (b.collapsed) continue;
+      if (x > b.x0 + 0.12 && x < b.x1 - 0.12 && z > b.z0 + 0.12 && z < b.z1 - 0.12 && y < b.H1 - 0.25 && y > -0.6) return 'indoor';
+    }
+    if (y > 6.0) return 'elevated';   // 高架 / 天桥 / 屋顶：开阔带回声
+    return 'outdoor';
   }
 
   rnd() { this._seed = (this._seed * 16807) % 2147483647; return this._seed / 2147483647; }
@@ -407,22 +472,82 @@ export class GameMap {
       : this._std(T.concrete, 2, { color: 0xb4b0a6, roughness: 0.92, normalScale: new THREE.Vector2(0.9, 0.9) });
     const trimMat = new THREE.MeshStandardMaterial({ color: 0x1c2129, roughness: 0.5, metalness: 0.7 });
     // v2.0：这栋楼的可破坏记录（承重墙被拆够多 → 上层坍塌）
-    const bld = { id: 'B' + (this._bid++), name, x0, z0, x1, z1, h, H1, walls: [], upperMesh: null, upperBox: null, collapsed: false };   // v3.6：补充 h（屋顶精修 / 天桥选址需要）
+    const bld = { id: 'B' + (this._bid++), name, x0, z0, x1, z1, h, H1, walls: [], upperMesh: null, upperBox: null, collapsed: false, hasRoofDress: !!cfg.roof, rough: !!ROUGH, accent: accent || null };   // v3.6：补充 h；v4.2：屋顶系统 2.0 需要 hasRoofDress / rough / accent
 
-    // —— 底层四面墙（带门洞）—— v2.0：每段沿长边切成 ≤2.35m 的墙板，每块都能被子弹 / 爆炸打碎
+    // —— 底层四面墙（带门洞 + v3.8 真实窗户：窗洞 / 窗台 / 窗楣 / 窗框 / 可打碎玻璃）——
+    const SILL = 0.42, WIN_TOP = Math.min(2.55, H1 - 0.38), WIN_W = 1.55;      // 窗台高（≤ 自动上台阶 0.42）/ 窗顶 / 窗宽
+    const WIN_H = WIN_TOP - SILL;
+    const winTint = ROUGH ? 0x8fb0a4 : 0xbfe4ff;
+    const frameTint = ROUGH ? 0x6a4a33 : 0x252b33;
+    const addWallPiece = (sx0, sy0, sz0, sx1, sy1, sz1, hp, kind = 'wall') => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(sx1 - sx0, sy1 - sy0, sz1 - sz0), wallMat);
+      m.position.set((sx0 + sx1) / 2, (sy0 + sy1) / 2, (sz0 + sz1) / 2); m.castShadow = true; m.receiveShadow = true; g.add(m);
+      const box = this.addBox(sx0, sy0, sz0, sx1, sy1, sz1, 'brick');
+      bld.walls.push(this._regDestruct({ mat: 'brick', hp, box, mesh: m, bld, kind }));
+    };
+    const bar = (sx, sy, sz, x, y, z, c2 = frameTint) => this._winBars.push({ x, y, z, sx, sy, sz, c: c2 });
+    const addWindow = (alongX, a, b, p0, p1) => {   // 窗洞：[a,b] 沿墙方向；[p0,p1] 为墙厚（另一轴）
+      const c = (a + b) / 2, ww = b - a, pc = (p0 + p1) / 2, FTv = p1 - p0, midY = (SILL + WIN_TOP) / 2;
+      // 窗台 / 窗楣（仍是可破坏砖墙件；窗台高 0.42m 可踩 / 自动跨上）
+      if (alongX) {
+        addWallPiece(a, 0, p0, b, SILL, p1, 130, 'sill');
+        if (H1 - WIN_TOP > 0.1) addWallPiece(a, WIN_TOP, p0, b, H1, p1, 170, 'lintel');
+        bar(ww, 0.07, 0.16, c, SILL + 0.035, pc);
+        bar(ww, 0.07, 0.16, c, WIN_TOP - 0.035, pc);
+        bar(0.07, WIN_H, 0.16, a + 0.035, midY, pc);
+        bar(0.07, WIN_H, 0.16, b - 0.035, midY, pc);
+        bar(0.05, WIN_H - 0.14, 0.09, c, midY, pc);                                 // 竖中梃
+        bar(ww - 0.14, 0.05, 0.09, c, SILL + WIN_H * 0.66, pc);                      // 横梃
+        bar(ww + 0.18, 0.07, FTv + 0.24, c, SILL - 0.03, pc, ROUGH ? 0x77716a : 0xa7a299);   // 外窗台板
+      } else {
+        addWallPiece(p0, 0, a, p1, SILL, b, 130, 'sill');
+        if (H1 - WIN_TOP > 0.1) addWallPiece(p0, WIN_TOP, a, p1, H1, b, 170, 'lintel');
+        bar(0.16, 0.07, ww, pc, SILL + 0.035, c);
+        bar(0.16, 0.07, ww, pc, WIN_TOP - 0.035, c);
+        bar(0.16, WIN_H, 0.07, pc, midY, a + 0.035);
+        bar(0.16, WIN_H, 0.07, pc, midY, b - 0.035);
+        bar(0.09, WIN_H - 0.14, 0.05, pc, midY, c);
+        bar(0.09, 0.05, ww - 0.14, pc, SILL + WIN_H * 0.66, c);
+        bar(FTv + 0.24, 0.07, ww + 0.18, pc, SILL - 0.03, c, ROUGH ? 0x77716a : 0xa7a299);
+      }
+      // 玻璃：整扇 1 块可破坏件（mat 'glass'，一枪即可碎）→ 加入可破坏清单并绑定实例索引
+      const ci = this._winPanes.length;
+      const gsx = alongX ? ww - 0.14 : 0.035, gsz = alongX ? 0.035 : ww - 0.14;
+      this._winPanes.push({ x: c, y: midY, z: pc, sx: gsx, sy: WIN_H - 0.1, sz: gsz, c: winTint });
+      const box = alongX
+        ? this.addBox(a + 0.07, SILL + 0.02, pc - 0.075, b - 0.07, WIN_TOP - 0.02, pc + 0.075, 'glass')
+        : this.addBox(pc - 0.075, SILL + 0.02, a + 0.07, pc + 0.075, WIN_TOP - 0.02, b - 0.07, 'glass');
+      const piece = this._regDestruct({ mat: 'glass', hp: 6, box, mesh: null, bld: null, kind: 'glass', instIdx: ci });
+      this.windowOpenings.push({ alongX, a, b, c, p: pc, y0: SILL, y1: WIN_TOP, piece, bld, rough: ROUGH });
+    };
     const wallSeg = (ax0, az0, ax1, az1) => {
       const alongX = (ax1 - ax0) >= (az1 - az0);
-      const span = alongX ? (ax1 - ax0) : (az1 - az0);
-      const n = Math.max(1, Math.ceil(span / 2.35));
-      for (let i = 0; i < n; i++) {
-        const a = i / n, b = (i + 1) / n;
-        const sx0 = alongX ? ax0 + span * a : ax0, sx1 = alongX ? ax0 + span * b : ax1;
-        const sz0 = alongX ? az0 : az0 + span * a, sz1 = alongX ? az1 : az0 + span * b;
-        const m = new THREE.Mesh(new THREE.BoxGeometry(sx1 - sx0, H1, sz1 - sz0), wallMat);
-        m.position.set((sx0 + sx1) / 2, H1 / 2, (sz0 + sz1) / 2); m.castShadow = true; m.receiveShadow = true; g.add(m);
-        const box = this.addBox(sx0, 0, sz0, sx1, H1, sz1, 'brick');
-        bld.walls.push(this._regDestruct({ mat: 'brick', hp: 260, box, mesh: m, bld, kind: 'wall' }));
+      const A0 = alongX ? ax0 : az0, A1 = alongX ? ax1 : az1, span = A1 - A0;
+      if (span <= 0.02) return;
+      const P0 = alongX ? az0 : ax0, P1 = alongX ? az1 : ax1;
+      // 规划窗洞：墙段 ≥ 3.4m 才开窗；每扇窗间留 ≥ 2m 实墙
+      let ww = 0, nw = 0;
+      if (span >= 3.4 && WIN_H >= 1.5) {
+        nw = Math.max(1, Math.round(span / 4.6));
+        ww = Math.min(WIN_W, span / nw - 2.0);
+        if (ww < 1.05) { nw = 0; ww = 0; }
       }
+      const wins = [];
+      if (nw > 0) { const sp = span / nw; for (let i = 0; i < nw; i++) { const c = A0 + sp * (i + 0.5); wins.push([c - ww / 2, c + ww / 2]); } }
+      // 实心墙段：沿长边切 ≤2.35m 可破坏砖墙块
+      const buildSolid = (s0, s1) => {
+        const len = s1 - s0; if (len <= 0.02) return;
+        const n = Math.max(1, Math.ceil(len / 2.35));
+        for (let i = 0; i < n; i++) {
+          const u0 = s0 + len * i / n, u1 = s0 + len * (i + 1) / n;
+          if (alongX) addWallPiece(u0, 0, P0, u1, H1, P1, 260, 'wall');
+          else addWallPiece(P0, 0, u0, P1, H1, u1, 260, 'wall');
+        }
+      };
+      let cur = A0;
+      for (const [a, b] of wins) { buildSolid(cur, a); addWindow(alongX, a, b, P0, P1); cur = b; }
+      buildSolid(cur, A1);
+      if (wins.length) { bld.winSpans = bld.winSpans || []; for (const [a, b] of wins) bld.winSpans.push({ alongX, a, b, p: (P0 + P1) / 2 }); }
     };
     const dj = doorPos === undefined ? (doorSide === 'north' || doorSide === 'south' ? cx : cz) : doorPos;
     const half = doorW / 2;
@@ -456,7 +581,7 @@ export class GameMap {
     }
     // —— 室内：地板（碰撞 + 视觉）、天花板、电灯、各式装饰（v2.9：统一由 interiors.js 生成）——
     this.addBox(x0, 0, z0, x1, FY, z1, 'concrete');
-    const deco = dressInterior(this, { bld, x0, z0, x1, z1, h, H1, FT, FY, cx, cz, w, d, doorSide, doorPos: dj, doorWorld, accent, ROUGH, name, floorColor: cfg.floorColor });
+    const deco = dressInterior(this, { bld, x0, z0, x1, z1, h, H1, FT, FY, cx, cz, w, d, doorSide, doorPos: dj, doorWorld, accent, ROUGH, name, floorColor: cfg.floorColor, shopStyle: cfg.shopStyle });
     const flGeo = new THREE.PlaneGeometry(w - FT * 2, d - FT * 2);
     { const uv = flGeo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (w - FT * 2) / deco.floorTW, uv.getY(i) * (d - FT * 2) / deco.floorTH); }
     const fl = new THREE.Mesh(flGeo, deco.floorMat);
@@ -468,21 +593,28 @@ export class GameMap {
     bld.interior = { floor: deco.floorStyle, ceil: deco.ceilStyle, lamp: deco.lampStyle, lightColor: deco.lightColor, lamps: deco.lamps, meshes: deco.meshes };
     if (cfg.light !== false) { const pl = new THREE.PointLight(deco.lightColor, 22, Math.max(w, d) * 1.5, 1.7); pl.position.set(cx, H1 - 0.5, cz); g.add(pl); }
 
-    // —— 招牌（门上方）——
-    const sign = this._signPlane(name, accent, Math.min(w * 0.62, 6.2), 1.05, sub, ROUGH);
-    const signY = H1 + (ROUGH ? 0.7 : 0.62);
-    if (doorSide === 'south') sign.position.set(dj, signY, z1 + (ROUGH ? 0.12 : 0.07));
-    else if (doorSide === 'north') { sign.position.set(dj, signY, z0 - (ROUGH ? 0.12 : 0.07)); sign.rotation.y = Math.PI; }
-    else if (doorSide === 'east') { sign.position.set(x1 + (ROUGH ? 0.12 : 0.07), signY, dj); sign.rotation.y = Math.PI / 2; }
-    else { sign.position.set(x0 - (ROUGH ? 0.12 : 0.07), signY, dj); sign.rotation.y = -Math.PI / 2; }
-    // 修正：招牌贴在墙面外（east 面法线 +X，Plane 默认法线 +Z → rotation.y = π/2 使法线朝 +X ✓）
-    g.add(sign);
+    // —— 招牌（门上方）：v4.1 每店独立招牌（cfg.shop）——
+    if (cfg.shop) {
+      addShopSignage(this, { x0, z0, x1, z1, H1, h, doorSide, doorPos: dj, doorWorld, name, spec: cfg.shop });
+    } else {
+      const sign = this._signPlane(name, accent, Math.min(w * 0.62, 6.2), 1.05, sub, ROUGH);
+      const signY = H1 + (ROUGH ? 0.7 : 0.62);
+      if (doorSide === 'south') sign.position.set(dj, signY, z1 + (ROUGH ? 0.12 : 0.07));
+      else if (doorSide === 'north') { sign.position.set(dj, signY, z0 - (ROUGH ? 0.12 : 0.07)); sign.rotation.y = Math.PI; }
+      else if (doorSide === 'east') { sign.position.set(x1 + (ROUGH ? 0.12 : 0.07), signY, dj); sign.rotation.y = Math.PI / 2; }
+      else { sign.position.set(x0 - (ROUGH ? 0.12 : 0.07), signY, dj); sign.rotation.y = -Math.PI / 2; }
+      g.add(sign);
+    }
     // 遮阳棚
     const awn = new THREE.Mesh(new THREE.BoxGeometry(doorSide === 'east' || doorSide === 'west' ? 1.1 : doorW + 1.6, 0.08, doorSide === 'east' || doorSide === 'west' ? doorW + 1.6 : 1.1), new THREE.MeshStandardMaterial({ color: Math.floor(new THREE.Color(accent).getHex() * 0.55 + 0x111111), roughness: 0.6 }));
     const awnY = ROUGH ? H1 - 0.18 : 2.95;
     awn.position.set(doorWorld.x + (doorSide === 'east' ? 0.55 : doorSide === 'west' ? -0.55 : 0), awnY, doorWorld.z + (doorSide === 'south' ? 0.55 : doorSide === 'north' ? -0.55 : 0));
     awn.castShadow = true; g.add(awn);
     if (ROUGH && cfg.noDress !== true) this._roughDress({ x0, z0, x1, z1, h, H1, cx, cz, w, d, doorSide, doorWorld, accent });   // v2.2：粗粝外立面细节
+    else if (!ROUGH && upH > 0.5) {   // v4.2：现代 / 高层立面 3D 精修
+      try { bld.facade3d = dressFacade3D(this, { x0, z0, x1, z1, h, H1, upH, w, d, cx, cz, facade, accent, name }); }
+      catch (e) { console.warn('facade3d', e); }
+    }
 
     // —— 塔楼装饰：檐口 + 下沿霓虹灯带（四边）——
     if (cfg.cornice) {
@@ -547,6 +679,7 @@ export class GameMap {
 
   // 室内外家具（视觉 + 碰撞）
   _furniture(p) {
+    if (isShopProp(p.type)) return buildShopProp(this, p);   // v4.1：店铺专用陈设（灶台 / 菜单牌 / 冷藏柜 / 网咖机位 / 货架 …）
     const g = this.group;
     const solid = p.solid !== false;
     const col = p.color !== undefined ? p.color : 0x5a4632;
@@ -740,8 +873,20 @@ export class GameMap {
     line('north', x0, x1, (a, b) => seg(a, z0, b, z0 + T));
     line('west', z0, z1, (a, b) => seg(x0, a, x0 + T, b));
     line('east', z0, z1, (a, b) => seg(x1 - T, a, x1, b));
-    // 设备
-    for (const p of (o.props || [])) this._furniture({ ...p, y: p.y !== undefined ? h + p.y : h });
+    // 设备（v4.2：登记占位，供屋顶系统 2.0 避让，避免新旧屋顶物件重叠）
+    this._roofOcc = this._roofOcc || [];
+    for (const gp of gaps) {
+      const mid = (gp.a + gp.b) / 2, half = Math.abs(gp.b - gp.a) / 2 + 0.5;
+      const px = gp.side === 'east' ? x1 - 1.2 : gp.side === 'west' ? x0 + 1.2 : mid;
+      const pz = gp.side === 'south' ? z1 - 1.2 : gp.side === 'north' ? z0 + 1.2 : mid;
+      this._roofOcc.push({ x: px, z: pz, r: half });
+    }
+    for (const p of (o.props || [])) {
+      const rr = p.type === 'tank' ? 1.55 : Math.hypot((p.w || 1.5) / 2, (p.d || 1.3) / 2) + 0.25;
+      this._roofOcc.push({ x: p.x, z: p.z, r: rr });
+      this._furniture({ ...p, y: p.y !== undefined ? h + p.y : h });
+    }
+    if (o.antenna) this._roofOcc.push({ x: o.antenna[0], z: o.antenna[1], r: 1.0 });
     // 天线
     if (o.antenna) {
       const ax = o.antenna[0], az = o.antenna[1];
@@ -834,12 +979,18 @@ export class GameMap {
     this._enterableBuilding({
       x0: -23, z0: -53, x1: -7, z1: -37, h: 6.4, name: '24H 便利店', sub: 'CONVENIENCE STORE · 24H', accent: '#7dffb0', facade: 0x9a7b5c,
       doorSide: 'south', doorPos: -15, floorColor: 0x5a5348,
+      shop: LEGACY_SHOP['24H 便利店'], shopStyle: { floor: 'tileCheck', ceil: 'panelBar', lamp: 'panel', light: 0xfff6e8 },
       props: [
         { type: 'counter', x: -9.6, z: -40.4, w: 3.0, d: 1.0, color: 0x5a4632, top: 0xd9dde4 },
+        { type: 'cashReg', x: -10.4, z: -40.4, y: 1.36, rot: 0 },
         { type: 'shelf', x: -19.6, z: -47.0, w: 0.9, d: 3.0, h: 2.0 },
         { type: 'shelf', x: -19.6, z: -41.6, w: 0.9, d: 3.0, h: 2.0 },
         { type: 'shelf', x: -12.2, z: -48.6, w: 0.9, d: 3.0, h: 2.0 },
         { type: 'box', x: -20.4, z: -51.0, w: 1.0, h: 0.9, d: 1.0, color: 0x4a4f3a },
+        { type: 'fridge', x: -22.15, z: -50.0, rot: Math.PI / 2, w: 1.3, d: 0.72, h: 2.05 },
+        { type: 'freezer', x: -21.6, z: -39.6, rot: Math.PI / 2, w: 1.5, d: 0.8 },
+        { type: 'poster', x: -15, z: -52.55, rot: 0, y: 2.75, key: '24h', w: 2.4, h: 0.8, title: '24H 便利店', text: ['热食 · 冷饮 · 日用品', '全天营业 欢迎光临'], bg: '#0d2a1a', accent: '#7dffb0', emoji: '🏪' },
+        { type: 'waterCooler', x: -8.3, z: -52.0, rot: 0 },
       ],
       roof: { props: [{ type: 'ac', x: -20.0, z: -50.0, w: 1.5, d: 1.1 }, { type: 'ac', x: -10.0, z: -51.0, w: 1.2, d: 1.0 }], antenna: [-8.5, -39.5] },
     });
@@ -853,12 +1004,17 @@ export class GameMap {
     this._enterableBuilding({
       x0: 7, z0: -53, x1: 23, z1: -37, h: 6.0, name: '一乐拉面', sub: 'RAMEN · 营业中', accent: '#ff5a3c', facade: 0x8a6a55,
       doorSide: 'south', doorPos: 13.5, floorColor: 0x5a4638,
+      shop: LEGACY_SHOP['一乐拉面'], shopStyle: { floor: 'plankOak', ceil: 'tin', lamp: 'pendant', light: 0xffd2a0 },
       props: [
         { type: 'counter', x: 18.6, z: -46.0, w: 1.0, d: 6.5, color: 0x5a3c2a, top: 0xd9b382 },
         { type: 'shelf', x: 21.9, z: -47.0, w: 0.9, d: 3.2, h: 2.0 },
-        { type: 'box', x: 10.8, z: -45.2, w: 1.2, h: 0.76, d: 1.2, color: 0x4a382c },
-        { type: 'box', x: 10.8, z: -49.6, w: 1.2, h: 0.76, d: 1.2, color: 0x4a382c },
-        { type: 'box', x: 15.2, z: -49.8, w: 1.2, h: 0.76, d: 1.2, color: 0x4a382c },
+        { type: 'stove', x: 21.2, z: -51.0, rot: Math.PI / 2, w: 2.0, d: 0.85 },
+        { type: 'steamer', x: 21.1, z: -41.2, rot: Math.PI / 2 },
+        { type: 'menuBoard', x: 22.58, z: -46.0, rot: -Math.PI / 2, y: 2.55, w: 2.8, h: 1.0, title: '一乐拉面 · 菜单', text: ['豚骨拉面 $20   叉烧拉面 $28', '味噌汤 $8   溏心蛋 $3'], bg: '#7a1414', accent: '#ffd34a', emoji: '🍜' },
+        { type: 'diningTable', x: 10.6, z: -45.2, rot: 0, w: 1.1, color: 0x7a5232, stool: 0x9a3a2e },
+        { type: 'diningTable', x: 10.6, z: -49.4, rot: 0, w: 1.1, color: 0x7a5232, stool: 0x9a3a2e },
+        { type: 'diningTable', x: 14.8, z: -49.8, rot: 0, w: 1.1, color: 0x7a5232, stool: 0x9a3a2e },
+        { type: 'poster', x: 13.5, z: -52.55, rot: 0, y: 2.6, key: 'ramen', w: 1.4, h: 1.1, title: '一乐拉面', text: ['秘制豚骨', '现熬 12 小时', '招牌叉烧'], bg: '#7a1414', accent: '#ffd34a', emoji: '🍜' },
         { type: 'box', x: 10.6, z: -39.3, w: 1.6, h: 0.9, d: 0.8, color: 0x3f3a33 },
       ],
       roof: { props: [{ type: 'ac', x: 10.0, z: -50.0, w: 1.5, d: 1.1 }, { type: 'ac', x: 19.0, z: -40.0, w: 1.2, d: 1.0 }], antenna: [21.8, -51.5] },
@@ -873,10 +1029,16 @@ export class GameMap {
     this._enterableBuilding({
       x0: -53, z0: 7, x1: -37, z1: 23, h: 7.2, name: '阿强汽修', sub: 'AUTO REPAIR · 修车 / 改装', accent: '#ffb648', facade: 0x6b6e73,
       doorSide: 'east', doorPos: 15, floorColor: 0x474b50,
+      shop: LEGACY_SHOP['阿强汽修'], shopStyle: { floor: 'diamond', ceil: 'exposed', lamp: 'bulb', light: 0xffc98a },
       props: [
         { type: 'shelf', x: -51.9, z: 11.0, w: 0.9, d: 3.4, h: 2.05 },
         { type: 'shelf', x: -51.9, z: 18.6, w: 0.9, d: 3.4, h: 2.05 },
         { type: 'counter', x: -49.0, z: 20.8, w: 3.4, d: 1.0, color: 0x3b4046, top: 0x8a9099 },
+        { type: 'carLift', x: -43.0, z: 14.5, rot: 0, w: 2.8, h: 2.6 },
+        { type: 'tireStack', x: -51.6, z: 14.8, rot: 0, r: 0.42, n: 4 },
+        { type: 'oilBarrel', x: -38.6, z: 9.0, rot: 0, n: 3, seed: 1 },
+        { type: 'toolWall', x: -52.55, z: 15.0, rot: Math.PI / 2, w: 2.4, h: 1.4 },
+        { type: 'poster', x: -45.0, z: 7.45, rot: 0, y: 2.55, key: 'aq', w: 2.4, h: 0.8, title: '阿强汽修', text: ['修车 · 钣金 · 喷漆', '轮胎 · 电瓶 · 道路救援'], bg: '#1c1f24', accent: '#ffb648', emoji: '🛠' },
         { type: 'box', x: -44.6, z: 10.6, w: 1.6, h: 1.0, d: 1.2, color: 0x30353b },
         { type: 'box', x: -44.2, z: 20.0, w: 1.2, h: 1.2, d: 1.2, color: 0x1e2126 },
       ],
@@ -894,11 +1056,18 @@ export class GameMap {
     this._enterableBuilding({
       x0: 37, z0: 7, x1: 53, z1: 23, h: 8.2, name: '铁馆健身', sub: 'IRON GYM · 24H', accent: '#3ee6ff', facade: 0x59636e,
       doorSide: 'west', doorPos: 15, floorColor: 0x4b4f55,
+      shop: LEGACY_SHOP['铁馆健身'], shopStyle: { floor: 'slab', ceil: 'exposed', lamp: 'tube', light: 0xe4f1ff },
       props: [
         { type: 'counter', x: 40.2, z: 19.6, w: 3.0, d: 1.0, color: 0x2f343b, top: 0x9aa4ae },
+        { type: 'cashReg', x: 40.0, z: 19.6, y: 1.32, rot: 0 },
         { type: 'box', x: 49.5, z: 10.6, w: 3.6, h: 1.5, d: 0.8, color: 0x23272d },
         { type: 'box', x: 44.4, z: 11.4, w: 2.2, h: 0.6, d: 0.9, color: 0x3a3038 },
         { type: 'shelf', x: 52.1, z: 17.0, w: 0.8, d: 4.0, h: 2.1 },
+        { type: 'gymRack', x: 48.2, z: 14.2, rot: Math.PI / 2, w: 2.2 },
+        { type: 'gymRack', x: 48.2, z: 19.0, rot: Math.PI / 2, w: 2.2 },
+        { type: 'gymRack', x: 40.6, z: 10.6, rot: Math.PI / 2, w: 2.2 },
+        { type: 'waterCooler', x: 52.0, z: 12.6, rot: 0 },
+        { type: 'poster', x: 52.55, z: 14.5, rot: -Math.PI / 2, y: 2.7, key: 'gym', w: 2.4, h: 1.2, title: '铁馆健身 · 24H', text: ['月卡 $99', '私教课程', '免费体验'], bg: '#1a0d0d', accent: '#ff4a4a', emoji: '🏋' },
         { type: 'box', x: 44.6, z: 20.8, w: 1.4, h: 0.9, d: 1.4, color: 0x2c3138 },
       ],
       roof: { props: [{ type: 'ac', x: 40.0, z: 10.0, w: 1.5, d: 1.1 }, { type: 'ac', x: 49.0, z: 19.0, w: 1.2, d: 1.0 }, { type: 'tank', x: 45.0, z: 21.0 }], antenna: [51.5, 8.5] },
@@ -908,6 +1077,13 @@ export class GameMap {
       { id: 'gym_tool', kind: 'toolbox', x: 39.6, z: 9.2, y: 0.15, yaw: 0 },
       { id: 'gym_trash', kind: 'trash', x: 50.9, z: 8.4, y: 0.15, yaw: 0 },
     );
+
+    // v4.1：环街 4 店专属 NPC（店员制服 + 各店顾客，均带身份供掉落/造型区分）
+    const ringNpc = (x, z, yaw, roleName) => this.npcSpots.push({ x, z, yaw, kind: 'stand', y: 0.15, roleName });
+    ringNpc(-9.6, -41.7, 0, '便利店收银员'); ringNpc(-18.6, -44.4, Math.PI / 2, '夜班理货员'); ringNpc(-12.6, -44.2, -0.6, '买夜宵的居民'); ringNpc(-16.2, -39.8, 2.6, '上班族');
+    ringNpc(19.0, -46.0, -Math.PI / 2, '拉面师傅'); ringNpc(18.6, -42.4, -Math.PI / 2, '拉面学徒'); ringNpc(10.6, -44.4, 0.4, '吃面的食客'); ringNpc(10.6, -48.6, 0.4, '学生');
+    ringNpc(-48.4, 20.4, Math.PI / 2, '汽修师傅'); ringNpc(-47.4, 18.8, 0.8, '汽修学徒'); ringNpc(-40.6, 12.2, -0.8, '等修车的司机'); ringNpc(-46.0, 15.4, 1.6, '货车司机');
+    ringNpc(40.2, 20.8, Math.PI, '健身教练'); ringNpc(48.2, 13.2, -1.2, '撸铁的壮汉'); ringNpc(45.6, 15.2, 1.2, '健身的女生'); ringNpc(41.0, 16.2, 0.6, '前台接待');
 
     // 包点广场（A：西北角 −45,−45 / B：东北角 45,−45）、街角与外围停车场搜刮点（露天）
     this.lootSpots.push(
@@ -925,32 +1101,50 @@ export class GameMap {
     );
   }
 
-  // 公寓东侧外挂楼梯：20 级 × 0.35m 高 × 0.36m 深，上到 7.0m 屋顶
+  // 公寓东侧外挂楼梯（v3.8 重建）：28 级 × 0.25m 级高 × 0.314m 踏面，上到 7.0m 屋顶
+  // —— 踏步只留 map.colliders（NPC / 拾取用）并标记 noRapier，玩家胶囊由隐形斜坡碰撞板（38.5°）平滑行走
   _buildApartmentStairs() {
     const g = this.group;
     const mat = new THREE.MeshStandardMaterial({ color: 0x7a8088, roughness: 0.8, metalness: 0.25 });
     const railMat = new THREE.MeshStandardMaterial({ color: 0x2a2f36, roughness: 0.4, metalness: 0.8 });
-    const xa = 13.5, xb = 14.95, zTop = 16.6, steps = 20, rise = 0.35, run = 0.36;
+    const edgeMat = new THREE.MeshStandardMaterial({ color: 0xd8b23a, roughness: 0.5, metalness: 0.3, emissive: 0x3a2c08, emissiveIntensity: 0.5 });
+    const xa = 13.5, xb = 14.95, zTop = 9.4, steps = 28, rise = 7.0 / steps, run = 0.3143;   // 楼梯顶（接平台）z=9.4，底 z=9.4+8.8=18.2
+    const zBot = zTop + steps * run;
     for (let i = 0; i < steps; i++) {
       const top = rise * (i + 1);
-      const z1 = zTop - i * run, z0 = z1 - run;
+      const z1 = zBot - i * run, z0 = z1 - run;
       const m = new THREE.Mesh(new THREE.BoxGeometry(xb - xa, top, z1 - z0), mat);
       m.position.set((xa + xb) / 2, top / 2, (z0 + z1) / 2); m.castShadow = true; m.receiveShadow = true; g.add(m);
-      this.addBox(xa, 0, z0, xb, top, z1, 'concrete');
+      const cb = this.addBox(xa, 0, z0, xb, top, z1, 'concrete'); cb.noRapier = true;   // 物理交给隐形斜坡板
+      // 防滑踏步前缘条（黄黑警示）
+      const ed = new THREE.Mesh(new THREE.BoxGeometry(xb - xa - 0.1, 0.025, 0.06), edgeMat); ed.position.set((xa + xb) / 2, top + 0.012, z1 - 0.04); g.add(ed);
+    }
+    // 隐形斜坡碰撞板（物理引擎专用：顶面沿踏步鼻线 0（z=18.2）→ 7.0m（z=9.4））
+    {
+      const DY = 7.0, runAll = steps * run, L = Math.hypot(runAll, DY), th = Math.atan2(DY, runAll), cT = Math.cos(th), sT = Math.sin(th);
+      const T2 = 0.42, hw = (xb - xa) / 2 - 0.02, cBot = zBot, asc = -1;     // 沿 -z 上行
+      const sMid = cBot + asc * runAll / 2 + asc * sT * T2 / 2;
+      const yMid = DY / 2 - cT * T2 / 2;
+      const phi = -th * asc;
+      this.rampCols.push({ x: (xa + xb) / 2, y: yMid, z: sMid, hx: hw, hy: T2 / 2, hz: L / 2, qx: Math.sin(phi / 2), qy: 0, qz: 0, qw: Math.cos(phi / 2) });
     }
     // 顶部平台（搭到屋顶）
-    const L = { x0: 12.0, x1: xb, z0: 8.2, z1: zTop - steps * run, y: steps * rise };
+    const L = { x0: 12.0, x1: xb, z0: 8.2, z1: zTop, y: 7.0 };
     const lm = new THREE.Mesh(new THREE.BoxGeometry(L.x1 - L.x0, L.y, L.z1 - L.z0), mat);
     lm.position.set((L.x0 + L.x1) / 2, L.y / 2, (L.z0 + L.z1) / 2); lm.castShadow = true; lm.receiveShadow = true; g.add(lm);
     this.addBox(L.x0, 0, L.z0, L.x1, L.y, L.z1, 'concrete');
-    // 楼梯外侧扶手（装饰）
-    for (let i = 0; i <= 4; i++) {
-      const zz = zTop - i * 4 * run, yy = rise * Math.min(steps, i * 4 + 1);
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.05, 6), railMat); post.position.set(xb - 0.06, yy + 0.52, zz - 0.1); g.add(post);
+    // 楼梯外侧扶手（装饰）：立柱 + 斜扶手
+    const nPost = 8;
+    for (let i = 0; i <= nPost; i++) {
+      const zz = zBot - i * (steps * run / nPost), yy = rise * Math.min(steps, Math.round(i * steps / nPost));
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.05, 6), railMat); post.position.set(xb - 0.06, yy + 0.52, zz); g.add(post);
     }
     const rail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, Math.hypot(steps * run, steps * rise) + 0.2), railMat);
-    rail.position.set(xb - 0.06, steps * rise / 2 + 1.02, (zTop + zTop - steps * run) / 2);
+    rail.position.set(xb - 0.06, steps * rise / 2 + 1.02, (zBot + zTop) / 2);
     rail.rotation.x = Math.atan2(steps * rise, steps * run); g.add(rail);
+    const rail2 = rail.clone(); rail2.position.y -= 0.42; rail2.position.x = xb - 0.06; g.add(rail2);
+    // 楼梯声效区（金属/混凝土楼梯脚步声 + 室内外混音切换）
+    this.stairZones.push({ x0: xa - 0.05, x1: xb + 0.25, z0: zTop - 0.3, z1: zBot + 0.3, y0: -0.1, y1: 7.0 + 1.8 });
   }
 
   /* ═══════════════════════ 外围 8 栋高楼（不可进入，底商橱窗 + 霓虹招牌 + 屋顶设备） ═══════════════════════ */

@@ -149,10 +149,28 @@ export function buildUnderground(m) {
       I.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }
   };
-  // 加一个盒子：视觉（合批）+ 可选碰撞盒
+  // 加一个盒子：视觉（合批）+ 可选碰撞盒（v3.8：返回碰撞盒，楼梯踏步可标记 noRapier）
   const solid = (key, x0, y0, z0, x1, y1, z1, collide = true, colMat = 'concrete') => {
     boxGeo(key, x0, y0, z0, x1, y1, z1);
-    if (collide) m.addBox(x0, y0, z0, x1, y1, z1, colMat);
+    if (collide) return m.addBox(x0, y0, z0, x1, y1, z1, colMat);
+    return null;
+  };
+  // v3.8：隐形斜坡碰撞板（与 elevated.js 同一套公式）—— 踏步踏步高 0.25~0.30m，玩家胶囊由 45° 内的连续斜面平滑上下
+  // alongZ：轴沿 z；lat=另一轴中心；topC=台阶顶部坐标（yTop）；dir=下行方向（±1 沿轴）；n 级 × rise × run
+  const addRamp = (alongZ, lat, hw, topC, dir, yTop, n, rise, run) => {
+    const DY = n * rise, runAll = n * run;
+    const L = Math.hypot(runAll, DY), th = Math.atan2(DY, runAll), cT = Math.cos(th), sT = Math.sin(th);
+    const T2 = 0.42, asc = -dir, cBot = topC + dir * runAll;
+    const sMid = cBot + asc * runAll / 2 + asc * sT * T2 / 2;
+    const yMid = yTop - DY / 2 - cT * T2 / 2;
+    m.rampCols = m.rampCols || [];
+    if (alongZ) {
+      const phi = -th * asc;
+      m.rampCols.push({ x: lat, y: yMid, z: sMid, hx: hw, hy: T2 / 2, hz: L / 2, qx: Math.sin(phi / 2), qy: 0, qz: 0, qw: Math.cos(phi / 2) });
+    } else {
+      const psi = asc > 0 ? th : Math.PI - th;
+      m.rampCols.push({ x: sMid, y: yMid, z: lat, hx: L / 2, hy: T2 / 2, hz: hw, qx: 0, qy: 0, qz: Math.sin(psi / 2), qw: Math.cos(psi / 2) });
+    }
   };
   // 发光灯条（不碰撞）
   const strip = (key, x0, y, z0, x1, z1) => boxGeo(key, x0, y - 0.05, z0, x1, y + 0.05, z1);
@@ -197,20 +215,25 @@ export function buildUnderground(m) {
   const pillar = (key, x, z, w, y, cy) => solid(key, x - w / 2, y, z - w / 2, x + w / 2, cy, z + w / 2, true);
   const block = (key, x, z, w, h, d2, y, collide = true) => solid(key, x - w / 2, y, z - d2 / 2, x + w / 2, y + h, z + d2 / 2, collide);
 
-  /* ─────────────── 台阶（沿 x 或 z 下降；每级 rise/run，厚 0.34 互相咬合） ─────────────── */
+  /* ─────────────── 台阶（沿 x 或 z 下降；每级 rise/run，厚 0.34 互相咬合）─────────────── */
+  // v3.8：踏步碰撞盒保留（NPC floorHeight / 拾取判定用）但标记 noRapier，玩家胶囊改走隐形斜坡 → 上下楼顺滑不卡脚
   const stepsAlongZ = (key, cx, hw, zStart, dirZ, yTop, n, rise, run) => {
     for (let i = 0; i < n; i++) {
       const a = zStart + dirZ * i * run, b = a + dirZ * run;
       const top = yTop - (i + 1) * rise;
-      solid(key, cx - hw, top - 0.34, Math.min(a, b), cx + hw, top, Math.max(a, b), true);
+      const cb = solid(key, cx - hw, top - 0.34, Math.min(a, b), cx + hw, top, Math.max(a, b), true);
+      if (cb) cb.noRapier = true;
     }
+    addRamp(true, cx, hw - 0.02, zStart, dirZ, yTop, n, rise, run);
   };
   const stepsAlongX = (key, cz, hw, xStart, dirX, yTop, n, rise, run) => {
     for (let i = 0; i < n; i++) {
       const a = xStart + dirX * i * run, b = a + dirX * run;
       const top = yTop - (i + 1) * rise;
-      solid(key, Math.min(a, b), top - 0.34, cz - hw, Math.max(a, b), top, cz + hw, true);
+      const cb = solid(key, Math.min(a, b), top - 0.34, cz - hw, Math.max(a, b), top, cz + hw, true);
+      if (cb) cb.noRapier = true;
     }
+    addRamp(false, cz, hw - 0.02, xStart, dirX, yTop, n, rise, run);
   };
 
   /* ─────────────── 地面入口：玻璃亭 + 向下的楼梯井（4m 深 → B1） ─────────────── */
@@ -222,7 +245,16 @@ export function buildUnderground(m) {
     for (let i = 0; i < N_STEPS; i++) {
       const rr = shaftRect(k, LAND + i * STEP_RUN, LAND + (i + 1) * STEP_RUN);
       const top = -(i + 1) * STEP_RISE;
-      solid('step', rr.x0, top - 0.34, rr.z0, rr.x1, top, rr.z1, true);
+      const cb = solid('step', rr.x0, top - 0.34, rr.z0, rr.x1, top, rr.z1, true);
+      if (cb) cb.noRapier = true;    // v3.8：物理走隐形斜坡
+    }
+    // v3.8：入口 16 级台阶隐形斜坡（顶部 s=LAND / y=0 → 底部 s=VEST_START / y=-4，坡度 36.3°）
+    {
+      const alongZ = k.dir === '-z' || k.dir === '+z';
+      const sign = k.dir[0] === '+' ? 1 : -1;
+      const lat = alongZ ? k.cx : k.cz;                 // 横轴中心（沿 z 走时是 x，沿 x 走时是 z）
+      const axisC = alongZ ? k.cz : k.cx;               // 行进轴中心
+      addRamp(alongZ, lat, SHAFT_HW - 0.05, axisC - 5.5 * sign + sign * LAND, sign, 0, N_STEPS, STEP_RISE, STEP_RUN);
     }
     r = shaftRect(k, VEST_START, SHAFT_LEN);
     solid('floorPlaza', r.x0, Y - 0.35, r.z0, r.x1, Y, r.z1, true);
@@ -327,19 +359,41 @@ export function buildUnderground(m) {
   // —— 商业街陈设：立柱 / 吸顶灯带 / 店铺柜台 + 霓虹招牌 / 长椅 ——
   for (const px of [-34, -24, -12, 12, 24, 34]) pillar('wallTile', px, 0, 1.0, B1, B1C);
   for (let x = -36; x <= 36; x += 9) { strip('eWhite', x - 2.2, B1C + 0.02, -0.35, x + 2.2, 0.35); strip('eCyan', x - 1.2, B1C + 0.02, 2.2, x + 1.2, 2.5); }
-  const SHOPS_N = [[-36, '24H 便利店', '#7dffb0'], [-30, '奶茶 · 咖啡', '#ff8fb8'], [-8, '电玩城', '#b86bff'], [8, '老兵军品', '#ff7a45'], [27, '地下药房', '#5dff8a'], [33, '数字咖啡', '#3ee6ff']];
-  const SHOPS_S = [[-36, '拉面 · 盖饭', '#ffb648'], [-30, '五金店', '#ffd27a'], [-8, '二手数码', '#7fe8ff'], [8, '便利店', '#7dffb0'], [27, '烧烤 · 夜宵', '#ff6a1a'], [33, '典当行', '#ffd34a']];
-  for (const [sx, name, col] of SHOPS_N) {
+  // v4.1：地下商业街每家摊位独立招牌图标 / 专属陈设 / 专属店员（NPC）
+  const stallDecor = (sx, side, t) => {   // side: -1 = 北侧摊位（面朝 -z），+1 = 南侧摊位（面朝 +z）
+    const zc = side < 0 ? 8.15 : -8.15, zf = side < 0 ? 7.68 : -7.68, ry = side < 0 ? Math.PI : 0, by = B1 + 1.06;
+    const F = (type, dx, dz, o = {}) => m._furniture({ type, x: sx + dx, z: (side < 0 ? dz : -dz), rot: ry, y: o.y !== undefined ? o.y : B1 + 0.15, ...o });
+    const signs = { shop: 0 };
+    // 台面小物 + 摊位前脸海报
+    if (t === 'conv') { F('cashReg', 1.4, zc, { y: by, rot: ry }); F('fridge', -2.9, side < 0 ? 7.6 : 7.6, { rot: Math.PI / 2 * 0 + (side < 0 ? Math.PI / 2 : -Math.PI / 2), w: 0.7, d: 0.6, h: 1.95 }); }
+    else if (t === 'tea') { F('coffeeBar', 0, 7.35, { rot: ry, w: 2.0, d: 0.6 }); F('cashReg', 1.4, zc, { y: by, rot: ry }); }
+    else if (t === 'arcade') { F('arc', 1.2, zc, { y: by, color: 0x2a1f4a, scr: 0xb86bff }); }
+    else if (t === 'army') { F('equipLocker', -1.2, zc, { y: by, w: 1.0, d: 0.3, h: 0.62 }); F('cashReg', 1.5, zc, { y: by, rot: ry }); }
+    else if (t === 'pharm') { F('crossSign', 1.3, side < 0 ? 7.7 : 7.7, { y: B1 + 2.1, rot: ry }); F('cashReg', -1.4, zc, { y: by, rot: ry }); }
+    else if (t === 'net') { F('pcStation', 0, 7.28, { rot: ry, w: 1.4, d: 0.65 }); }
+    else if (t === 'ramen') { F('stove', -1.1, 7.25, { rot: ry, w: 1.4, d: 0.55 }); F('steamer', 1.5, zc, { y: by - 0.15 }); }
+    else if (t === 'hw') { F('toolWall', 0, side < 0 ? 7.35 : 7.35, { rot: ry, y: B1 + 1.15, w: 2.6, h: 0.8 }); F('hardwareShelf', -2.9, 7.6, { rot: side < 0 ? Math.PI / 2 : -Math.PI / 2, w: 1.6, h: 1.9 }); }
+    else if (t === 'digital') { F('displayCase', 0, 7.25, { rot: ry, w: 2.0, d: 0.5, h: 0.85, color: 0x1a2a3a }); }
+    else if (t === 'bbq') { F('stove', 0, 7.25, { rot: ry, w: 1.8, d: 0.6 }); F('steamer', 1.7, zc, { y: by - 0.15 }); }
+    else if (t === 'pawn') { F('displayCase', 0, 7.25, { rot: ry, w: 2.0, d: 0.5, h: 0.85, color: 0x3a2e14, seed: 3 }); }
+    // 店员（站柜台旁，面朝街心）
+    m.npcSpots.push({ x: sx + 1.7, z: side < 0 ? 7.25 : -7.25, yaw: side < 0 ? Math.PI : 0, kind: 'stand', y: B1 + 0.15, roleName: t === 'tea' ? '奶茶店员' : t === 'ramen' ? '拉面师傅' : t === 'bbq' ? '烧烤师傅' : t === 'pharm' ? '药房店员' : t === 'hw' ? '五金店员' : t === 'digital' ? '数码店店主' : t === 'pawn' ? '典当行掌柜' : t === 'arcade' ? '电玩城店员' : t === 'army' ? '军品店店主' : t === 'net' ? '咖啡师' : '便利店员' });
+  };
+  const SHOPS_N = [[-36, '24H 便利店', '#7dffb0', '🏪', 'conv'], [-30, '奶茶 · 咖啡', '#ff8fb8', '🧋', 'tea'], [-8, '电玩城', '#b86bff', '🕹', 'arcade'], [8, '老兵军品', '#ff7a45', '🎖', 'army'], [27, '地下药房', '#5dff8a', '💊', 'pharm'], [33, '数字咖啡', '#3ee6ff', '☕', 'net']];
+  const SHOPS_S = [[-36, '拉面 · 盖饭', '#ffb648', '🍜', 'ramen'], [-30, '五金店', '#ffd27a', '🔧', 'hw'], [-8, '二手数码', '#7fe8ff', '📱', 'digital'], [8, '便利店', '#7dffb0', '🏪', 'conv'], [27, '烧烤 · 夜宵', '#ff6a1a', '🍢', 'bbq'], [33, '典当行', '#ffd34a', '💎', 'pawn']];
+  for (const [sx, name, col, icon, theme] of SHOPS_N) {
     solid('crate', sx - 2.4, B1, 7.7, sx + 2.4, B1 + 1.05, 8.6, true);
     solid('dark', sx - 2.4, B1 + 0.9, 7.9, sx + 2.4, B1 + 1.0, 8.5, false);
-    const sg = m._signPlane(name, col, 3.6, 0.8, ''); sg.position.set(sx, B1 + 2.55, 8.72); sg.rotation.y = Math.PI; g.add(sg);
+    const sg = m._signPlane(icon + ' ' + name, col, 3.6, 0.8, ''); sg.position.set(sx, B1 + 2.55, 8.72); sg.rotation.y = Math.PI; g.add(sg);
     strip(col === '#7dffb0' ? 'eGreen' : col === '#ffb648' || col === '#ffd27a' || col === '#ffd34a' ? 'eAmber' : col === '#ff7a45' ? 'eOrange' : col === '#ff8fb8' ? 'ePink' : col === '#b86bff' ? 'ePurple' : 'eCyan', sx - 2.2, B1 + 1.12, 7.9, sx + 2.2, 8.1);
+    stallDecor(sx, -1, theme);
   }
-  for (const [sx, name, col] of SHOPS_S) {
+  for (const [sx, name, col, icon, theme] of SHOPS_S) {
     solid('crate', sx - 2.4, B1, -8.6, sx + 2.4, B1 + 1.05, -7.7, true);
     solid('dark', sx - 2.4, B1 + 0.9, -8.5, sx + 2.4, B1 + 1.0, -7.9, false);
-    const sg = m._signPlane(name, col, 3.6, 0.8, ''); sg.position.set(sx, B1 + 2.55, -8.72); sg.rotation.y = 0; g.add(sg);
+    const sg = m._signPlane(icon + ' ' + name, col, 3.6, 0.8, ''); sg.position.set(sx, B1 + 2.55, -8.72); sg.rotation.y = 0; g.add(sg);
     strip(col === '#7dffb0' ? 'eGreen' : col === '#ffb648' || col === '#ffd27a' || col === '#ffd34a' ? 'eAmber' : col === '#ff6a1a' ? 'eOrange' : col === '#ffd27a' ? 'eAmber' : 'eCyan', sx - 2.2, B1 + 1.12, -8.1, sx + 2.2, -7.9);
+    stallDecor(sx, 1, theme);
   }
   for (const bx of [-27, 27]) { block('bench', bx, 6.6, 2.2, 0.4, 0.6, B1); block('bench', bx, -6.6, 2.2, 0.4, 0.6, B1); }
   // 中央客服台（圆形信息岛 → 用方台代替）
@@ -349,8 +403,13 @@ export function buildUnderground(m) {
   // 东地下街：小吃档口 + 桌椅
   for (const sx of [46, 52, 58]) {
     solid('crate', sx - 2.2, B1, 17.9, sx + 2.2, B1 + 1.05, 18.8, true);
-    const sg = m._signPlane(['烤冷面', '炸串', '手抓饼'][(sx - 46) / 6 | 0], '#ffb648', 3.2, 0.75, ''); sg.position.set(sx, B1 + 2.4, 18.95); sg.rotation.y = Math.PI; g.add(sg);
+    const idx = (sx - 46) / 6 | 0;
+    const sg = m._signPlane(['🥙 烤冷面', '🍢 炸串', '🌯 手抓饼'][idx], '#ffb648', 3.2, 0.75, ''); sg.position.set(sx, B1 + 2.4, 18.95); sg.rotation.y = Math.PI; g.add(sg);
     strip('eAmber', sx - 2.0, B1 + 1.12, 18.0, sx + 2.0, 18.2);
+    // v4.1：小吃档口专属灶具 + 摊主
+    m._furniture({ type: 'stove', x: sx - 0.4, z: 17.3, rot: Math.PI, y: B1 + 0.15, w: 1.8, d: 0.55 });
+    m._furniture({ type: 'steamer', x: sx + 1.4, z: 17.6, rot: 0, y: B1 + 0.15 });
+    m.npcSpots.push({ x: sx + 1.5, z: 17.2, yaw: Math.PI, kind: 'stand', y: B1 + 0.15, roleName: ['烤冷面师傅', '炸串师傅', '手抓饼师傅'][idx] });
   }
   for (const [tx, tz] of [[47, 10.4], [53, 10.4], [59, 10.4], [48.5, 14.2]]) { block('bench', tx, tz, 1.6, 0.4, 1.0, B1); block('dark', tx, tz, 1.0, 0.66, 0.8, B1); }
   pillar('wallTile', 43, 13, 0.9, B1, B1C); pillar('wallTile', 63.5, 13, 0.9, B1, B1C);

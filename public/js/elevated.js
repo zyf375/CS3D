@@ -282,6 +282,10 @@ export function buildElevated(m, H) {
         rp = { x: sMid, y: yMid, z: lat, hx: L / 2, hy: T2 / 2, hz: hw, qx: 0, qy: 0, qz: Math.sin(psi / 2), qw: Math.cos(psi / 2) };
       }
       m.rampCols.push(rp);
+      // v3.8：登记楼梯声效区（金属/混凝土楼梯脚步 + 混响切换）
+      m.stairZones = m.stairZones || [];
+      if (alongZ) m.stairZones.push({ x0: lat0 - 0.2, x1: lat1 + 0.2, z0: Math.min(cBot, landB) - 0.3, z1: Math.max(cBot, landB) + 0.3, y0: -0.2, y1: DY + 1.6 });
+      else m.stairZones.push({ x0: Math.min(cBot, landB) - 0.3, x1: Math.max(cBot, landB) + 0.3, z0: lat0 - 0.2, z1: lat1 + 0.2, y0: -0.2, y1: DY + 1.6 });
     }
     // 顶部平台（实心墩 0..DY）
     const la = Math.min(landA, landB) - 0.05, lb = Math.max(landA, landB);

@@ -18,6 +18,7 @@ export const DMAT = {
   metal:    { resist: 1.6,  color: 0x8d97a1, debris: 'metal' },
   sand:     { resist: 1.3,  color: 0xb8a878, debris: 'sand' },
   wire:     { resist: 0.45, color: 0xaab4bc, debris: 'metal' },   // v3.0：铁丝网（子弹/爆炸都能快速撕开）
+  glass:    { resist: 0.32, color: 0xbfe8ff, debris: 'glass' },   // v3.8：窗玻璃（一枪 / 一刀 / 一炸整扇碎，碎后窗洞可翻越）
 };
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -53,6 +54,8 @@ export class DestructSystem {
       return false;
     }
     const m = DMAT[piece.mat] || DMAT.brick;
+    // v3.8：玻璃不分枪械威力 —— 命中即整扇碎裂
+    if (piece.kind === 'glass' || piece.mat === 'glass') return this.damage(piece, 999, { src: 'bullet' });
     const pen = def.pen != null ? def.pen : 0.6;
     const k = clamp(pen / m.resist, 0.28, 2.4);
     const dmg = Math.max(3, (def.damage || 20) * 0.8 * k);
@@ -76,12 +79,15 @@ export class DestructSystem {
       return false;
     }
     piece.hp -= dmg;
-    // 受击特效：碎屑 + 烟尘（限频，避免扫射刷屏）
+    // 受击特效：碎屑 + 烟尘（限频，避免扫射刷屏）；玻璃 → 玻璃碎屑 + 脆响
     if (!opts.remote && opts.src !== 'collapse') {
       const b = piece.box;
       const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2, cz = (b.minZ + b.maxZ) / 2;
       const m = DMAT[piece.mat] || DMAT.brick;
-      if (this.physics && this.physics.spawnDebris && Math.random() < 0.55) {
+      if (piece.mat === 'glass') {
+        if (this.physics && this.physics.spawnGlassShatter && piece.hp > 0) this.physics.spawnGlassShatter(b, piece, { small: true });
+        if (this.sfx && this.sfx.spatial && piece.hp > 0) this.sfx.spatial('glass_hit', cx, cy, cz, { vol: 0.6, maxDist: 28 });
+      } else if (this.physics && this.physics.spawnDebris && Math.random() < 0.55) {
         this.physics.spawnDebris(cx + (Math.random() - 0.5), cy + (Math.random() - 0.5), cz + (Math.random() - 0.5), 2, m.color, 2.2, m.debris);
       }
     }
@@ -100,6 +106,18 @@ export class DestructSystem {
     // 2) Rapier 静态 collider 移除（否则人会撞空气墙）
     if (b._rcol && this.physics && this.physics.removeStaticCollider) this.physics.removeStaticCollider(b._rcol);
     b._rcol = null;
+    // 2.5) v3.8：玻璃整扇碎 —— 隐藏实例 + 玻璃碎片（物理刚体）+ 碎裂声 + 闪光；不参与塌楼统计
+    if (piece.kind === 'glass' || piece.mat === 'glass') {
+      if (piece.instIdx !== undefined && this.map.hideGlassInstance) this.map.hideGlassInstance(piece.instIdx);
+      const gx = (b.minX + b.maxX) / 2, gy = (b.minY + b.maxY) / 2, gz = (b.minZ + b.maxZ) / 2;
+      if (!opts.remote) {
+        if (this.physics && this.physics.spawnGlassShatter) this.physics.spawnGlassShatter(b, piece);
+        if (this.effects && this.effects.glassBurst) this.effects.glassBurst([gx, gy, gz], piece);
+        if (this.sfx && this.sfx.spatial) this.sfx.spatial('glass_break', gx, gy, gz, { vol: 0.9, maxDist: 48 });
+      }
+      if (!opts.remote && !opts.silentNet && this.netSend && !piece.tb) this.netSend({ t: 'destr', id: piece.id, kind: 'glass' });
+      return;
+    }
     // 3) 视觉移除
     if (piece.mesh) {
       if (piece.mesh.parent) piece.mesh.parent.remove(piece.mesh);
@@ -154,6 +172,7 @@ export class DestructSystem {
     for (let i = g.children.length - 1; i >= 0; i--) {
       const ch = g.children[i];
       if (!ch.isMesh) continue;
+      if (ch.isInstancedMesh) continue;   // v3.8：窗框 / 玻璃实例合批不参与塌楼清理
       if (!inside(ch.position.x, ch.position.z)) continue;
       if (ch.position.y < yMin) continue;
       g.remove(ch);

@@ -489,6 +489,7 @@ function wallPos(side, t, off, x0, x1, z0, z1, FT) {
    o = { x0,z0,x1,z1,h,H1,FT,FY,cx,cz,w,d,doorSide,doorPos(dj),doorWorld,accent,ROUGH,bld,name }
    返回 { floorMat, ceilMat, floorStyle, ceilStyle, lampStyle, lightColor, meshes }
    ═════════════════════════════════════════════════════════════════════════ */
+const LIGHT_COLOR_IDS = ['panel', 'tube', 'pendant', 'chandelier', 'halo', 'bulb'];
 export function dressInterior(m, o) {
   const { x0, z0, x1, z1, H1, FT, FY, cx, cz, w, d, doorSide, ROUGH } = o;
   const g = m.group;
@@ -496,13 +497,15 @@ export function dressInterior(m, o) {
   const seed = hashStr((o.name || '') + '|' + w.toFixed(1) + '|' + d.toFixed(1) + '|' + (o.accent || '') + '|' + (o.doorPos ?? 0) + '|' + (o.bld ? o.bld.id : '0'));
   const hsh = (k) => { let v = Math.imul(seed ^ (k * 2654435761), 2246822519) >>> 0; v ^= v >>> 13; v = Math.imul(v, 3266489917) >>> 0; return (v ^ (v >>> 15)) >>> 0; };
 
-  /* ① 选风格 */
+  /* ① 选风格（v4.1：店铺可指定专属地板 / 天花 / 灯具 / 灯光色） */
   const pool = (kinds, k, n) => { const a = kinds.filter(f => f.kind === 'both' || (ROUGH ? f.kind === 'rough' : f.kind === 'smooth' || f.kind === 'both')); return a[hsh(k) % a.length]; };
-  const floor = pool(FLOORS, 1, FLOORS.length);
-  const ceil = pool(CEILS, 2, CEILS.length);
+  const SS = o.shopStyle || {};
+  const pickId = (arr, id) => (id ? (arr.find(f => f.id === id) || null) : null);
+  const floor = pickId(FLOORS, SS.floor) || pool(FLOORS, 1, FLOORS.length);
+  const ceil = pickId(CEILS, SS.ceil) || pool(CEILS, 2, CEILS.length);
   const lampPool = ROUGH ? ['tube', 'bulb', 'pendant', 'halo'] : ['panel', 'panel', 'tube', 'pendant', 'chandelier', 'halo', 'panel'];
-  const lampStyle = lampPool[hsh(3) % lampPool.length];
-  const LIGHT_COLOR = { panel: 0xfff1dc, tube: 0xe4f1ff, pendant: 0xffd2a0, chandelier: 0xffe2b0, halo: 0xd9ecff, bulb: 0xffc98a }[lampStyle];
+  const lampStyle = (SS.lamp && LIGHT_COLOR_IDS.includes(SS.lamp)) ? SS.lamp : lampPool[hsh(3) % lampPool.length];
+  const LIGHT_COLOR = { panel: 0xfff1dc, tube: 0xe4f1ff, pendant: 0xffd2a0, chandelier: 0xffe2b0, halo: 0xd9ecff, bulb: 0xffc98a, ...(SS.light ? { [lampStyle]: SS.light } : {}) }[lampStyle];
   const lightColorHex = '#' + LIGHT_COLOR.toString(16).padStart(6, '0');
 
   /* ② 地板 / 天花板材质 */
@@ -533,6 +536,29 @@ export function dressInterior(m, o) {
     if (gap[1] < b - 0.05) out.push([gap[1], b]);
     return out;
   };
+  // v3.8：窗户避让 —— 取这一面墙上的窗洞区间（来自 map.js 记录在 bld.winSpans），墙裙 / 挂画 / 壁灯 / 挂钟都避开窗户
+  const winSpansOf = (side) => {
+    const spans = (o.bld && o.bld.winSpans) || [];
+    if (!spans.length) return [];
+    const axisX = side === 'n' || side === 's';
+    const plane = side === 'n' ? z0 + FT / 2 : side === 's' ? z1 - FT / 2 : side === 'w' ? x0 + FT / 2 : x1 - FT / 2;
+    return spans.filter(s => s.alongX === axisX && Math.abs(s.p - plane) < 0.3).map(s => [s.a - 0.1, s.b + 0.1]);
+  };
+  const subtractSpans = (segs, cuts) => {
+    if (!cuts || !cuts.length) return segs;
+    let out = segs.slice();
+    for (const [ca, cb] of cuts) {
+      const nxt = [];
+      for (const [a, b] of out) {
+        if (cb <= a || ca >= b) { nxt.push([a, b]); continue; }
+        if (ca > a + 0.05) nxt.push([a, ca]);
+        if (cb < b - 0.05) nxt.push([cb, b]);
+      }
+      out = nxt;
+    }
+    return out;
+  };
+  const hitsWindow = (side, t, half) => winSpansOf(side).some(([a, b]) => t + half > a && t - half < b);
   // 在墙上放一个盒子（lw = 沿墙长度，lh = 高，lt = 离墙厚度）
   const wallBox = (key, side, t, off, y, lw, lh, lt) => {
     const [px, pz] = wallPos(side, t, off, x0, x1, z0, z1, FT);
@@ -551,7 +577,7 @@ export function dressInterior(m, o) {
     : (ROUGH && (floor.id === 'plankWorn' || hsh(5) % 3 === 0)) ? 'wainscotPanel' : null;
   const wh = small ? 0.9 : 1.02;
   for (const side of WALLS) {
-    for (const [a, b] of segsOf(side)) {
+    for (const [a, b] of subtractSpans(segsOf(side), winSpansOf(side))) {
       const len = b - a, mid = (a + b) / 2;
       if (wainscotKey) {
         wallBox(wainscotKey, side, mid, 0.022, FY + wh / 2, len, wh, 0.04);
@@ -620,6 +646,7 @@ export function dressInterior(m, o) {
     const scSides = WALLS.filter(s => s !== doorSide);
     for (const side of scSides.slice(0, 2)) {
       const [a, b] = spanOf(side), t = a + (b - a) * (0.5 + (hsh(side === 'n' ? 11 : side === 's' ? 12 : side === 'w' ? 13 : 14) % 5 - 2) * 0.06);
+      if (hitsWindow(side, t, 0.22)) continue;     // v3.8：别装在窗户上
       const yS = Math.min(H1 - 0.55, 2.25);
       wallBox('metal', side, t, 0.06, yS - 0.1, 0.1, 0.24, 0.06);
       const [px, pz] = wallPos(side, t, 0.12, x0, x1, z0, z1, FT);
@@ -637,8 +664,9 @@ export function dressInterior(m, o) {
       const want = Math.max(1, Math.round(targetArt / 3));
       for (let k = 0; k < want && frameCount < targetArt; k++) {
         const t = a + L * (0.22 + 0.56 * ((k + 0.5) / want)) + (hsh(20 + frameCount) % 7 - 3) * 0.15;
-        let cellIdx = hsh(40 + frameCount * 3 + side.charCodeAt(0)) % ART_COUNT; while (usedArt.has(cellIdx)) cellIdx = (cellIdx + 1) % ART_COUNT; usedArt.add(cellIdx);
         const pw = 0.9 + (hsh(50 + frameCount) % 4) * 0.18, ph = pw * (0.72 + (hsh(60 + frameCount) % 3) * 0.1);
+        if (hitsWindow(side, t, pw / 2 + 0.12)) continue;   // v3.8：挂画不挡窗
+        let cellIdx = hsh(40 + frameCount * 3 + side.charCodeAt(0)) % ART_COUNT; while (usedArt.has(cellIdx)) cellIdx = (cellIdx + 1) % ART_COUNT; usedArt.add(cellIdx);
         const yF = 1.95 + (hsh(70 + frameCount) % 3) * 0.1;
         wallPlane('art', side, t, 0.045, yF, pw, ph, atlasPlane(pw, ph, cellIdx));
         // 画框（金/木）
@@ -653,7 +681,11 @@ export function dressInterior(m, o) {
     // 挂钟：一面非门墙（优先选最宽的墙）
     {
       const side = WALLS.filter(s => s !== doorSide).sort((p, q) => (spanOf(q)[1] - spanOf(q)[0]) - (spanOf(p)[1] - spanOf(p)[0]))[0];
-      const [a, b] = spanOf(side), t = (a + b) / 2 + ((hsh(90) % 3) - 1) * 0.9;
+      const [a, b] = spanOf(side); let t = (a + b) / 2 + ((hsh(90) % 3) - 1) * 0.9;
+      // v3.8：挂钟避开窗户（被挡就换候选位置）
+      if (hitsWindow(side, t, 0.42)) {
+        for (const c of [(a + b) * 0.22, (a + b) * 0.78, (a + b) / 2, a + 0.8, b - 0.8]) { if (!hitsWindow(side, c, 0.42)) { t = c; break; } }
+      }
       const yC = Math.min(H1 - 0.42, 2.78);
       wallPlane('clock', side, t, 0.05, yC, 0.5, 0.5, new THREE.CircleGeometry(0.25, 24));
       const [hx, hz] = wallPos(side, t, 0.06, x0, x1, z0, z1, FT);

@@ -749,6 +749,7 @@ export class PoliceSystem {
     const r = c.r;
     r.x = nx + (Math.random() - 0.5) * 3; r.z = nz + (Math.random() - 0.5) * 3; r.y = 0;
     r.hp = 100; r.alive = true; r.group.visible = true;
+    if (this.remote && this.remote.resetBody) this.remote.resetBody(r);   // v3.9：复活恢复被打断的手脚
     c.respawnAt = 0; c.path = null; c.repathT = 0; c.hpSeen = 100; c.stuck = 0;
     c.state = this.wanted > 0 ? 'chase' : (c.car ? 'return' : 'beat');
   }

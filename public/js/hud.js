@@ -2,10 +2,11 @@
 import { WEAPONS, BUY_CATEGORIES, ARMOR_ITEMS, NADE_ORDER } from './weapons.js';
 import { ROLES, DEFAULT_ROLE } from './roles.js';
 import { CHARM_MAP } from './charms.js';   // v3.5：徽章系统（技能即徽章）
+import { STATUS, DEBUFF_IDS } from './status.js';   // v4.0：状态系统（运动 / 画面 / 持续伤害）
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
-const NADE_LABEL = { he: 'HE', frag: '破片', flash: '闪光', stun: '震撼', smoke: '烟雾', molotov: '燃烧瓶', incendiary: '燃烧弹', decoy: '诱饵' };
+const NADE_LABEL = { he: 'HE', frag: '破片', flash: '闪光', stun: '震撼', smoke: '烟雾', molotov: '燃烧瓶', incendiary: '燃烧弹', decoy: '诱饵', gas: '毒气', cryo: '冰霜' };
 
 export class Hud {
   constructor(player, remote, map, effects, sfx) {
@@ -17,7 +18,11 @@ export class Hud {
       weaponName: $('weapon-name'), ammo: $('ammo'), ammoMag: $('ammo-mag'), ammoReserve: $('ammo-reserve'), grenadeRow: $('grenade-row'),
       crosshair: $('crosshair'), hitmarker: $('hitmarker'), dmgInd: $('dmg-ind'),
       scope: $('scope-overlay'), scopeInfo: $('scope-info'),
-      vignetteHurt: $('vignette-hurt'), vignetteDead: $('vignette-dead'), flash: $('flash-overlay'),
+      vignetteHurt: $('vignette-hurt'), vignetteDead: $('vignette-dead'), flash: $('flash-overlay'), blood: $('blood-screen'),
+      // v4.0：状态画面层 + 状态栏
+      statusBar: $('status-bar'),
+      fx_bleed: $('fx-bleed'), fx_burn: $('fx-burn'), fx_frost: $('fx-frost'), fx_poison: $('fx-poison'), fx_choke: $('fx-choke'),
+      fx_concuss: $('fx-concuss'), fx_stun: $('fx-stun'), fx_knockdown: $('fx-knockdown'), fx_adrenaline: $('fx-adrenaline'), fx_regen: $('fx-regen'), fx_aegis: $('fx-aegis'),
       killfeed: $('killfeed'), notify: $('notify-list'), chatLog: $('chat-log'), chatWrap: $('chat-input-wrap'), chatInput: $('chat-input'),
       hint: $('hint-bar'), banner: $('banner'), bannerMain: $('banner-main'), bannerSub: $('banner-sub'),
       death: $('death-screen'), deathInfo: $('death-info'), deathRespawn: $('death-respawn'),
@@ -178,8 +183,77 @@ export class Hud {
     this.el.vignetteHurt.style.opacity = this.hurtOp;
   }
 
+  /* v3.9：人物疼痛 —— 屏幕血迹喷溅 / 濒死心跳血脉冲 / 重生清血 */
+  bloodHit(k = 0.6) {
+    this.bloodT = Math.max(this.bloodT || 0, 1.2); this.bloodHold = 0.55; this.bloodOp = Math.max(this.bloodOp || 0, clamp(k, 0, 1));
+    if (this.el.blood) {
+      this.el.blood.style.opacity = String(clamp(0.25 + this.bloodOp * 0.75, 0, 1));
+      this.el.blood.style.transform = `scale(${(1 + Math.random() * 0.05).toFixed(3)}) rotate(${((Math.random() - 0.5) * 4).toFixed(1)}deg)`;
+    }
+  }
+  bloodPulse() {
+    this.bloodT = Math.max(this.bloodT || 0, 0.65); this.bloodHold = Math.max(this.bloodHold || 0, 0.12); this.bloodOp = Math.max(this.bloodOp || 0, 0.42);
+  }
+  clearBlood() { this.bloodT = 0; this.bloodHold = 0; this.bloodOp = 0; if (this.el.blood) { this.el.blood.style.opacity = '0'; this.el.blood.style.transform = 'none'; } }
+
   flash(dur) {
     this.flashT = Math.max(this.flashT, dur); this.flashMax = Math.max(this.flashMax, dur);
+  }
+
+  /* ══════════════ v4.0：状态画面 —— 屏幕遮罩 + canvas 滤镜 + 顶部状态栏 ══════════════ */
+  statusPulse(kind) { this.stPulse = 1; }
+  _updateStatusFx(dt, time) {
+    const p = this.player; if (!p) return;
+    if (this.stPulse > 0) this.stPulse = Math.max(0, this.stPulse - dt * 3);
+    this.stFxT = (this.stFxT || 0) - dt;
+    if (this.stFxT > 0) return;
+    this.stFxT = 0.055;                                  // ~18Hz 刷新，足够顺滑又省性能
+    const list = p.getActiveStatuses ? p.getActiveStatuses() : [];
+    const has = {}; for (const s of list) has[s.id] = s;
+    const a = (id) => { const s = has[id]; return s ? Math.min(1, s.t / Math.max(0.5, s.max || 1)) : 0; };
+    const t = performance.now() / 1000;
+    const set = (id, k) => { const e = this.el['fx_' + id]; if (e) { const v = Math.max(0, Math.min(1, k)); e.style.opacity = v.toFixed(3); } };
+    set('bleed', a('bleed') * 0.55 + Math.min(0.6, (this.bloodOp || 0) * 0.5));
+    set('burn', a('burn') * (0.52 + 0.22 * Math.sin(t * 11) + 0.08 * Math.sin(t * 23)));
+    set('frost', a('frost') * 0.9);
+    set('poison', a('poison') * (0.68 + 0.12 * Math.sin(t * 1.8)));
+    set('choke', a('choked') * (0.62 + 0.14 * Math.sin(t * 6.5)));
+    set('concuss', a('concuss') * 0.85);
+    set('stun', a('stun') * (0.42 + 0.22 * Math.sin(t * 9.3)));
+    set('knockdown', (p.kdK || 0) * 0.88);
+    set('adrenaline', a('adrenaline') * (0.48 + 0.14 * Math.sin(t * 3.2)));
+    set('regen', a('regen') * (0.42 + 0.14 * Math.sin(t * 2.6)));
+    set('aegis', p.guardT > 0 ? 0.55 + 0.2 * Math.sin(t * 4.2) : 0);
+    // canvas 滤镜（模糊 / 去饱和 / 增艳）
+    const cv = document.getElementById('game');
+    if (cv) {
+      const f = [];
+      const blur = Math.max(a('concuss') * 2.2, a('knockdown') * 2.4, a('poison') * 0.9, a('stun') * 0.7, a('choked') * 1.0, (this.bloodOp || 0) > 0.55 ? 0.6 : 0);
+      if (blur > 0.06) f.push(`blur(${blur.toFixed(2)}px)`);
+      if (a('concuss') > 0.02) f.push(`grayscale(${(a('concuss') * 0.42).toFixed(2)})`);
+      if (a('frost') > 0.02) f.push(`brightness(${(1 + a('frost') * 0.12).toFixed(2)}) contrast(${(1 + a('frost') * 0.10).toFixed(2)})`);
+      if (a('adrenaline') > 0.02) f.push(`saturate(${(1 + a('adrenaline') * 0.45).toFixed(2)}) contrast(${(1 + a('adrenaline') * 0.08).toFixed(2)})`);
+      if (a('burn') > 0.02) f.push(`saturate(${(1 + a('burn') * 0.35).toFixed(2)})`);
+      if (a('knockdown') > 0.02) f.push(`sepia(${(a('knockdown') * 0.22).toFixed(2)})`);
+      if (a('poison') > 0.02) f.push(`hue-rotate(${(a('poison') * -12).toFixed(1)}deg)`);
+      if ((this.bloodOp || 0) > 0.25 && !has.bleed) f.push(`saturate(${(1 - Math.min(0.3, this.bloodOp * 0.28)).toFixed(2)})`);
+      const fs = f.join(' ');
+      if (fs !== (this._stFilter || '')) { cv.style.filter = fs; this._stFilter = fs; }
+    }
+    // 顶部状态栏 chips（签名变化才重建 DOM）
+    const bar = this.el.statusBar;
+    if (bar) {
+      const sig = list.map(s => s.id + ':' + Math.ceil(s.t)).join('|');
+      if (sig !== (this._stSig || '')) {
+        this._stSig = sig;
+        bar.innerHTML = list.map(s => {
+          const d = s.def || STATUS[s.id] || { name: s.id, ico: '●', desc: '', buff: false };
+          const left = Math.max(0, s.t);
+          const pct = Math.max(0, Math.min(100, left / Math.max(0.1, s.max || 1) * 100)).toFixed(0);
+          return `<div class="st-chip ${d.buff ? 'buff' : 'debuff'}" title="${d.name}：${d.desc || ''}"><span class="st-ico">${d.ico || '●'}</span><span class="st-name">${d.name}</span><span class="st-t">${left < 10 ? left.toFixed(1) : Math.ceil(left)}s</span><i class="st-prog" style="width:${pct}%"></i></div>`;
+        }).join('');
+      }
+    }
   }
 
   showDeath(killerName, weaponName, hs, respawnIn) {
@@ -745,6 +819,15 @@ export class Hud {
       if (this.hurtT <= 0) { this.el.vignetteHurt.style.opacity = '0'; }
       this.el.dmgInd.style.opacity = String(clamp(this.hurtT * 2.2, 0, 1));
     }
+    // v3.9：屏幕血迹衰减 / 低血量脉冲
+    if ((this.bloodT || 0) > 0) {
+      this.bloodT -= dt;
+      if (this.bloodHold > 0) this.bloodHold -= dt; else this.bloodOp = Math.max(0, (this.bloodOp || 0) - dt * 0.34);
+      if (this.el.blood) this.el.blood.style.opacity = String(clamp(this.bloodOp || 0, 0, 1));
+      if (this.bloodT <= 0 && (this.bloodOp || 0) <= 0.01) { this.bloodOp = 0; if (this.el.blood) this.el.blood.style.opacity = '0'; }
+    }
+    // v4.0：状态画面层 / 滤镜 / 状态栏
+    this._updateStatusFx(dt, this._now || (performance.now() / 1000));
     // 闪光
     if (this.flashT > 0) {
       this.flashT -= dt;

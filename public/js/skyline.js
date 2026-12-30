@@ -7,6 +7,7 @@
 // 由 districts.js 在 buildServices 之后、区域归属之前调用：buildSkyline36(m, H)
 // ═══════════════════════════════════════════════════════════════════════════
 import * as THREE from 'three';
+import { buildQualityRoofs } from './roofs.js';   // v4.2：屋顶系统 2.0（程序化屋面贴图 + 坡屋顶 + 立体屋顶结构 + 合批）
 
 const _h = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
 const _r = (s, i) => ((_h(s + '#' + i) % 10000) / 10000);
@@ -102,10 +103,23 @@ function buildGrandMall(m, H) {
     { type: 'box', x: cx + 2.2, z: z1 - 6.0, w: 2.6, h: 1.5, d: 1.3, color: 0x9fd8ff }, { type: 'box', x: cx + 2.2, z: z1 - 4.2, w: 2.6, h: 1.5, d: 1.3, color: 0xffd27a },
     // 大屏 + 收银台
     { type: 'screen', x: cx, z: z0 + 1.2, rot: 0, w: 6.4, h: 2.6 }, { type: 'desk', x: cx + (west ? -9.2 : 9.2), z: cz - 7.2, rot: Math.PI / 2, color: 0x3a3226 },
+    // v4.1：各楼层分区专属陈设（专柜 / 超市生鲜 / 服装 / 美妆 / 收银）
+    { type: 'displayCase', x: cx - 7.0, z: z0 + 8.2, rot: 0, w: 1.8, d: 0.6, h: 1.0, color: 0x3a2a4a, seed: 1 }, { type: 'displayCase', x: cx - 4.0, z: z0 + 8.2, rot: 0, w: 1.8, d: 0.6, h: 1.0, color: 0x2a3a4a, seed: 2 },
+    { type: 'displayCase', x: cx + 4.0, z: z0 + 8.2, rot: 0, w: 1.8, d: 0.6, h: 1.0, color: 0x4a2a3a, seed: 3 },
+    { type: 'mannequin', x: cx - 11.2, z: z0 + 8.6, rot: Math.PI / 2, color: 0xff5a9a, pants: 0x2a2f3a }, { type: 'mannequin', x: cx - 11.2, z: z0 + 10.2, rot: Math.PI / 2, color: 0x5fa8ff, pants: 0x2a2f3a },
+    { type: 'mannequin', x: cx + 11.2, z: z0 + 9.4, rot: -Math.PI / 2, color: 0xffd27a, pants: 0x3a3036 },
+    { type: 'freezer', x: cx - 8.4, z: z1 - 8.4, rot: 0, w: 1.7, d: 0.85 }, { type: 'freezer', x: cx - 5.4, z: z1 - 8.4, rot: 0, w: 1.7, d: 0.85 },
+    { type: 'fridge', x: cx + 8.6, z: z1 - 7.0, rot: Math.PI, w: 1.3, d: 0.72, h: 2.05 }, { type: 'fridge', x: cx + 10.2, z: z1 - 7.0, rot: Math.PI, w: 1.3, d: 0.72, h: 2.05 },
+    { type: 'cashReg', x: cx + (west ? -3.2 : 3.2), y: 1.36, z: cz - 4.2, rot: west ? -Math.PI / 2 : Math.PI / 2 },
+    { type: 'poster', x: cx - 12.8, z: z0 + 8.4, rot: Math.PI / 2, y: 2.9, key: 'mall1', w: 3.0, h: 1.0, title: '1F 品牌专柜', text: ['美妆 · 数码 · 服饰', '新品上市 会员 9 折'], bg: '#1a0d26', accent: '#ff5ad5', emoji: '🛍' },
+    { type: 'poster', x: cx + 12.8, z: z1 - 8.4, rot: -Math.PI / 2, y: 2.9, key: 'mall2', w: 3.0, h: 1.0, title: '1F 精品超市', text: ['生鲜 · 烘焙 · 日用百货', '每日现烤 新鲜直达'], bg: '#0d1a2a', accent: '#5fe6ff', emoji: '🛒' },
+    { type: 'neonSign', x: cx - 7.0, z: z0 + 8.4, rot: 0, y: 3.1, w: 2.4, h: 0.42, text: 'SKYBEAUTY · 美妆', color: '#ff77e0' },
+    { type: 'neonSign', x: cx - 6.0, z: z1 - 8.4, rot: Math.PI, y: 3.1, w: 2.6, h: 0.42, text: 'FRESH MARKET · 生鲜', color: '#5fe6ff' },
   ];
   m._enterableBuilding({
     x0, z0, x1, z1, h: 13.8, name: '星耀广场 · 环球购物中心', sub: 'STARLIGHT MALL · 1F 百货 / 专柜 / 超市 · 屋顶花园',
     accent, facade: 0x8e97b8, doorSide, doorPos: cz, floorColor: 0x4c4660, cornice: true, props,
+    shopStyle: { floor: 'tileIvory', ceil: 'coffer', lamp: 'chandelier', light: 0xffe2f0 },
   });
 
   // 门头雨棚 + 巨型霓虹字 + 两侧竖幅灯箱
@@ -140,6 +154,10 @@ function buildGrandMall(m, H) {
   N(cx, cz + 5.6, Math.PI, '商场导购'); N(cx - 4.2, cz - 5.2, 0.8, '顾客'); N(cx + 4.2, cz - 5.2, -0.8, '顾客');
   N(cx - 9.6, z0 + 5.2, Math.PI / 2, '专柜导购'); N(cx + 9.6, z1 - 5.2, -Math.PI / 2, '超市理货员');
   N(cx - 6.2, cz + 8.2, 0.4, '顾客'); N(cx + 6.4, cz + 8.2, -0.4, '顾客'); N(cx + 3.2, cz - 2.4, 0.1, '收银员'); N(cx - 10.4, cz - 2.0, 1.2, '商场保安');
+  // v4.1：各分区专属店员与顾客
+  N(cx - 7.0, z0 + 9.2, Math.PI, '美妆专柜导购'); N(cx + 7.0, z0 + 8.4, Math.PI, '数码专柜导购'); N(cx - 11.2, z0 + 11.4, -1.2, '服装导购');
+  N(cx - 6.8, z1 - 9.4, 0, '生鲜理货员'); N(cx + 8.8, z1 - 8.2, Math.PI, '超市收银员'); N(cx - 3.0, z1 - 6.2, 0.5, '挑水果的阿姨');
+  N(cx + 2.4, z0 + 5.6, -0.4, '逛街的情侣'); N(cx - 2.8, cz + 1.6, 2.2, '试妆的顾客');
 
   // 商场门前小广场：地砖 + 花坛 + 路灯
   const H2 = H || {};
@@ -150,140 +168,8 @@ function buildGrandMall(m, H) {
 
 /* ═══════════════════════ ② 屋顶全面精修 ═══════════════════════ */
 function upgradeRoofs(m, H) {
-  const g = m.group;
-  const M = {
-    slab: new THREE.MeshStandardMaterial({ color: 0x3f454d, roughness: 0.96, metalness: 0.05 }),
-    seam: new THREE.MeshStandardMaterial({ color: 0x2c3138, roughness: 0.9 }),
-    cap: new THREE.MeshStandardMaterial({ color: 0xaab1bb, roughness: 0.6, metalness: 0.25 }),
-    metal: new THREE.MeshStandardMaterial({ color: 0x8d96a2, roughness: 0.42, metalness: 0.72 }),
-    dark: new THREE.MeshStandardMaterial({ color: 0x262b32, roughness: 0.55, metalness: 0.55 }),
-    glass: new THREE.MeshStandardMaterial({ color: 0x8fe2ff, roughness: 0.08, metalness: 0.3, transparent: true, opacity: 0.42, emissive: 0x1b4a63, emissiveIntensity: 0.6 }),
-    solar: new THREE.MeshStandardMaterial({ color: 0x14284a, roughness: 0.2, metalness: 0.6, emissive: 0x0d2a55, emissiveIntensity: 0.45 }),
-    green: new THREE.MeshStandardMaterial({ color: 0x3f6b3a, roughness: 0.95 }),
-    heli: new THREE.MeshStandardMaterial({ color: 0x24382c, roughness: 0.85 }),
-    white: new THREE.MeshBasicMaterial({ color: 0xf2f6ff }),
-  };
-  const NEON = ['#3ee6ff', '#ff5ad5', '#ffb648', '#7dffb0', '#b86bff'].map(c => new THREE.MeshBasicMaterial({ color: new THREE.Color(c) }));
-  const add = (geo, mat, x, y, z, ry = 0) => { const mm = new THREE.Mesh(geo, mat); mm.position.set(x, y, z); mm.rotation.y = ry; mm.castShadow = true; g.add(mm); return mm; };
-  let count = 0, props = 0;
-
-  for (const b of m.buildings) {
-    const { x0, z0, x1, z1, h, name = 'b' } = b;
-    const w = x1 - x0, d = z1 - z0;
-    if (w < 4.2 || d < 4.2 || b.collapsed) continue;
-    count++;
-    const key = name + '@' + Math.round(x0) + ',' + Math.round(z0);
-    const neon = NEON[_h(key) % NEON.length];
-    const top = h + 0.03;
-
-    // ① 屋面地坪（碎石防水层）+ 接缝压条
-    const slab = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.2, d - 0.2), M.slab);
-    slab.rotation.x = -Math.PI / 2; slab.position.set(x0 + w / 2, top, z0 + d / 2); slab.receiveShadow = true; g.add(slab);
-    const seamN = Math.max(2, Math.round(w / 3.2));
-    for (let i = 1; i < seamN; i++) { const mm = add(new THREE.BoxGeometry(0.06, 0.03, d - 0.5), M.seam, x0 + (w * i) / seamN, top + 0.015, z0 + d / 2); mm.castShadow = false; }
-
-    // ② 女儿墙压顶 + 霓虹灯带（四面）
-    const cop = (sx, sz, px, pz) => { add(new THREE.BoxGeometry(sx, 0.12, sz), M.cap, px, h + 0.98, pz); add(new THREE.BoxGeometry(sx * 0.92, 0.05, sz * 0.92), neon, px, h + 0.9, pz); };
-    cop(w + 0.12, 0.44, x0 + w / 2, z1 - 0.14); cop(w + 0.12, 0.44, x0 + w / 2, z0 + 0.14);
-    cop(0.44, d + 0.12, x0 + 0.14, z0 + d / 2); cop(0.44, d + 0.12, x1 - 0.14, z0 + d / 2);
-
-    // ③ 空调机组（带顶部风扇格栅）—— 最多 2 台，靠角放置（内置 1.4m 内缩）
-    const acN = w >= 8 && d >= 8 ? 1 + (_h(key + 'ac') % 2) : 1;
-    for (let i = 0; i < acN; i++) {
-      const corner = (i + _h(key + 'c')) % 4;
-      const ax = (corner & 1) ? x1 - 1.9 : x0 + 1.9, az = (corner & 2) ? z1 - 1.9 : z0 + 1.9;
-      if (w < 7) continue;
-      const u = new THREE.Group(); u.position.set(ax, h, az); g.add(u);
-      const bx = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.82, 1.1), M.metal); bx.position.y = 0.55; bx.castShadow = true; u.add(bx);
-      const fan = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.06, 16), M.dark); fan.position.y = 0.99; u.add(fan);
-      for (let k = 0; k < 3; k++) { const bl = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.03, 0.14), M.cap); bl.position.y = 1.02; bl.rotation.y = (k * Math.PI) / 3; u.add(bl); }
-      for (const sx of [-0.6, 0.6]) for (const sz of [-0.4, 0.4]) { const lg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.16, 0.1), M.dark); lg.position.set(sx, 0.08, sz); u.add(lg); }
-      m.addBox(ax - 0.78, h, az - 0.58, ax + 0.78, h + 1.02, az + 0.58, 'metal');
-      props++;
-    }
-
-    // ④ 水箱（四腿 + 锥顶 + 箍带）
-    if (w >= 10 && d >= 10 && _r(key, 1) > 0.35) {
-      const tx = x0 + 2.4 + _r(key, 2) * (w - 4.8), tz = z0 + 2.4 + _r(key, 3) * (d - 4.8);
-      const t = new THREE.Group(); t.position.set(tx, h, tz); g.add(t);
-      for (const sx of [-0.55, 0.55]) for (const sz of [-0.55, 0.55]) { const lg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.55, 0.12), M.dark); lg.position.set(sx, 0.275, sz); t.add(lg); }
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 1.45, 18), M.metal); body.position.y = 1.28; body.castShadow = true; t.add(body);
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(0.95, 0.4, 18), M.dark); roof.position.y = 2.2; t.add(roof);
-      for (const yy of [0.9, 1.5]) { const bd = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.88, 0.08, 18), M.dark); bd.position.y = yy; t.add(bd); }
-      m.addBox(tx - 0.9, h, tz - 0.9, tx + 0.9, h + 2.3, tz + 0.9, 'metal');
-      props++;
-    }
-
-    // ⑤ 通风管（屋顶边缘一条折管 + 两个出风口）
-    if (w >= 9) {
-      const vx = x0 + 3 + _r(key, 4) * Math.max(1, w - 6), vz = z0 + 1.1;
-      add(new THREE.BoxGeometry(2.4, 0.36, 0.36), M.metal, vx, h + 0.32, vz);
-      add(new THREE.BoxGeometry(0.4, 0.55, 0.4), M.dark, vx - 1.1, h + 0.42, vz);
-      add(new THREE.BoxGeometry(0.4, 0.55, 0.4), M.dark, vx + 1.1, h + 0.42, vz);
-    }
-
-    // ⑥ 屋顶楼梯间 / 设备间（带门 + 门灯）
-    if (w >= 8.4 && d >= 7.6) {
-      const hx = (x1 - x0) > 12 ? x1 - 2.8 : x0 + 2.8, hz = z1 - 2.6;
-      if (_r(key, 5) > 0.25) {
-        add(new THREE.BoxGeometry(2.4, 2.3, 2.2), M.cap, hx, h + 1.15, hz);
-        add(new THREE.BoxGeometry(2.6, 0.16, 2.4), M.dark, hx, h + 2.36, hz);
-        add(new THREE.BoxGeometry(0.9, 1.9, 0.08), M.dark, hx, h + 0.98, hz + 1.12);
-        add(new THREE.BoxGeometry(0.28, 0.12, 0.22), neon, hx, h + 2.12, hz + 1.15);
-        m.addBox(hx - 1.2, h, hz - 1.1, hx + 1.2, h + 2.4, hz + 1.1, 'concrete');
-        props++;
-      }
-    }
-
-    // ⑦ 太阳能板阵（斜四十五度，3 块一排）
-    if (w >= 14 && d >= 11 && _r(key, 6) > 0.3) {
-      const sx0 = x0 + 3.5, sz0 = z0 + d - 3.6;
-      for (let k = 0; k < 3; k++) {
-        const p = add(new THREE.BoxGeometry(1.9, 0.07, 1.15), M.solar, sx0 + k * 2.15, h + 0.68, sz0);
-        p.rotation.x = 0.48;
-        add(new THREE.BoxGeometry(0.08, 0.62, 0.08), M.dark, sx0 + k * 2.15 - 0.6, h + 0.31, sz0);
-        add(new THREE.BoxGeometry(0.08, 0.62, 0.08), M.dark, sx0 + k * 2.15 + 0.6, h + 0.31, sz0);
-      }
-      props++;
-    }
-
-    // ⑧ 玻璃采光顶（四棱玻璃锥 + 基座）
-    if (w >= 12 && d >= 11 && _r(key, 7) > 0.42) {
-      const gx = x0 + 3.8 + _r(key, 8) * (w - 7.6), gz = z0 + 3.8 + _r(key, 9) * (d - 7.6);
-      add(new THREE.BoxGeometry(2.6, 0.3, 2.6), M.cap, gx, h + 0.15, gz);
-      const py = new THREE.Mesh(new THREE.ConeGeometry(1.72, 1.1, 4), M.glass); py.position.set(gx, h + 0.86, gz); py.rotation.y = Math.PI / 4; g.add(py);
-      props++;
-    }
-
-    // ⑨ 屋顶广告牌（较高建筑，朝向城外 / 低处方向）
-    if (h >= 13 && w >= 10 && _r(key, 10) > 0.5) {
-      const bx = x0 + w / 2, bz = (cxOut(x0, x1) < 0 ? z0 + 1.2 : z1 - 1.2), face = bz < (z0 + z1) / 2 ? -1 : 1;
-      const bw = Math.min(w * 0.62, 7.4);
-      add(new THREE.BoxGeometry(bw, 2.4, 0.16), M.dark, bx, h + 3.0, bz);
-      const q = m._signPlane('NEON CITY', ['#ff5ad5', '#3ee6ff', '#ffb648', '#b86bff'][_h(key) % 4], bw - 0.4, 2.0, '', false); q.position.set(bx, h + 3.0, bz + face * 0.1); q.rotation.y = face > 0 ? 0 : Math.PI; g.add(q);
-      for (const s of [-0.36, 0.36]) { add(new THREE.BoxGeometry(0.14, 1.9, 0.14), M.metal, bx + bw * s, h + 0.95, bz - face * 0.35); }
-      m.addBox(bx - bw / 2, h, bz - 0.25, bx + bw / 2, h + 4.2, bz + 0.25, 'metal');
-      props++;
-    }
-
-    // ⑩ 高楼直升机坪（h ≥ 26：圆盘 + 白圈 + H）
-    if (h >= 26 && w >= 13 && d >= 13) {
-      const px = x0 + w / 2, pz = z0 + d / 2;
-      const disc = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.3, 0.14, 28), M.heli); disc.position.set(px, h + 0.1, pz); disc.receiveShadow = true; g.add(disc);
-      const ring = new THREE.Mesh(new THREE.RingGeometry(2.85, 3.15, 32), M.white); ring.rotation.x = -Math.PI / 2; ring.position.set(px, h + 0.18, pz); g.add(ring);
-      add(new THREE.BoxGeometry(0.32, 0.04, 2.6), M.white, px - 0.55, h + 0.18, pz); add(new THREE.BoxGeometry(0.32, 0.04, 2.6), M.white, px + 0.55, h + 0.18, pz);
-      add(new THREE.BoxGeometry(1.42, 0.04, 0.32), M.white, px, h + 0.18, pz);
-      for (const a of [0, 2.09, 4.19]) add(new THREE.BoxGeometry(0.26, 0.06, 0.26), neon, px + Math.cos(a) * 3.3, h + 0.2, pz + Math.sin(a) * 3.3);
-      props++;
-    } else if (h >= 18 && _r(key, 11) > 0.5) {
-      // 卫星天线（抛物面）
-      const dx = x0 + 2.2, dz = z1 - 2.2;
-      add(new THREE.CylinderGeometry(0.07, 0.09, 1.3, 8), M.metal, dx, h + 0.65, dz);
-      const dsh = new THREE.Mesh(new THREE.SphereGeometry(0.75, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2.6), M.cap); dsh.position.set(dx, h + 1.55, dz); dsh.rotation.set(2.2, 0.4, 0); dsh.castShadow = true; g.add(dsh);
-      props++;
-    }
-  }
-  return { buildings: count, props };
+  // v4.2：整体交由 roofs.js「屋顶系统 2.0」处理（旧版纯色 slab + 简单摆件已全部淘汰）
+  return buildQualityRoofs(m);
 }
 function cxOut(x0, x1) { return (x0 + x1) / 2; }
 

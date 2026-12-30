@@ -13,7 +13,9 @@ import * as THREE from 'three';
 import { buildExpansion } from './expansion.js';
 import { buildElevated } from './elevated.js';   // v2.8：十字高架快速路
 import { buildServices } from './services.js';   // v2.8：功能性建筑群（32 栋）
-import { buildSkyline36 } from './skyline.js';   // v3.6：屋顶精修 + 高楼天桥网络 + 星耀广场购物中心
+import { LEGACY_SHOP } from './shop_theme.js';   // v4.1：港区 / 山脊店铺独立招牌主题
+import { buildSkyline36 } from './skyline.js';
+import { dressBlockRoof } from './roofs.js';   // v4.2：装饰楼/机库屋顶贴图与结构   // v3.6：屋顶精修 + 高楼天桥网络 + 星耀广场购物中心
 
 export const WORLD = 480;   // v2.7：世界半径（960m × 960m 岛屿）
 const ROADS = [-60, -30, 0, 30, 60];    // 内城道路中心线（与 map.js 一致）
@@ -78,6 +80,7 @@ export function buildOuterWorld(m) {
     const mm = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); mm.position.set(cx, h / 2, cz); mm.castShadow = true; mm.receiveShadow = true; g.add(mm);
     m.addBox(x0, 0, z0, x1, h, z1, 'concrete');
     m.radarRects.push({ x0, z0, x1, z1, type: 'bld' });
+    dressBlockRoof(m, { x0, z0, x1, z1, h, name: o.name || '机库', accent: o.accent || '#ffd27a' });   // v4.2：机库/装饰楼屋顶改金属屋面 + 立体屋脊/天窗（不再用立面贴图当顶）
     if (o.name) {
       const sg = m._signPlane(o.name, o.accent || '#3ee6ff', Math.min(w * 0.6, 8), 1.15, o.sub || '', true);
       sg.position.set(cx, Math.min(h - 1.2, Math.max(3.4, h * 0.62)), z1 + 0.1); g.add(sg);
@@ -651,13 +654,19 @@ export function buildOuterWorld(m) {
     EB({
       x0: 108, z0: 126, x1: 118, z1: 132, h: 3.9, name: '港区加油站', sub: 'GAS · 便利店', accent: '#ffd27a', facade: 0xb2ab99,
       doorSide: 'south', doorPos: 113, floorColor: 0x45413a,
+      shop: { name: '港区加油站', icon: '⛽', style: 'led', bg: '#260c0c', accent: '#d23a2e', tag: 'PORT GAS · 港区加油站', est: '24H 加油', window: ['92# / 95# 汽油', '柴油 · 机油', '便利店', '免费打水'] },
+      shopStyle: { floor: 'diamond', ceil: 'exposed', lamp: 'tube', light: 0xfff1dc },
       props: [
         { type: 'shelf', x: 109.3, z: 129, w: 0.9, d: 4.4, h: 2.1, rot: 0 }, { type: 'shelf', x: 116.7, z: 129, w: 0.9, d: 4.4, h: 2.1, rot: 0 },
         { type: 'counter', x: 113, z: 127.1, w: 5, d: 0.8, color: 0x4a4034, top: 0xc9a25a },
+        { type: 'cashReg', x: 114.4, z: 127.1, y: 1.34, rot: Math.PI },
+        { type: 'fridge', x: 116.5, z: 130.0, rot: Math.PI / 2, w: 1.2, d: 0.7, h: 1.95 },
+        { type: 'freezer', x: 109.4, z: 130.2, rot: Math.PI / 2, w: 1.4, d: 0.8 },
+        { type: 'poster', x: 113, z: 126.35, rot: 0, y: 2.55, key: 'pgas', w: 1.8, h: 0.7, title: '港区加油站', text: ['92# / 95# · 柴油 · 机油'], bg: '#260c0c', accent: '#d23a2e', emoji: '⛽' },
       ],
     });
     L('gas_safe1', 'safe', 115.6, 131.0, Math.PI);   // v2.8：保险柜原在门洞正后方挡住入口，挪到货架旁 L('gas_drawer1', 'drawer', 111.4, 128.0, 0); L('gas_file1', 'filecab', 108.8, 131.0, Math.PI);
-    N(114.2, 128.8, 0); N(112.0, 129.8, 0.7);
+    N(114.2, 128.8, Math.PI, 'stand', '加油站收银员'); N(112.0, 129.8, 0.7, 'stand', '过路司机'); N(108.9, 128.4, 1.6, 'stand', '货车司机');
     L('gas_trash1', 'trash', 112.5, 133.5, 0.3); L('gas_tool1', 'toolbox', 100.2, 141.5, Math.PI / 2); L('gas_mil1', 'military', 120.5, 133.2, -0.4);
   }
 
@@ -706,6 +715,7 @@ export function buildOuterWorld(m) {
   EB({
     x0: -288, z0: -62, x1: -220, z1: -14, h: 15, name: '山脊购物中心', sub: 'RIDGE MALL · 1F 超市', accent: '#ff3d81', facade: 0xa9a0b8,
     doorSide: 'east', doorPos: -38, floorColor: 0x565064,
+    shop: LEGACY_SHOP['山脊购物中心'], shopStyle: { floor: 'tileIvory', ceil: 'coffer', lamp: 'panel', light: 0xffe9f4 },
     props: [
       { type: 'shelf', x: -282, z: -54, w: 1.0, d: 5, h: 2.4, rot: 0 }, { type: 'shelf', x: -272, z: -54, w: 1.0, d: 5, h: 2.4, rot: 0 }, { type: 'shelf', x: -262, z: -54, w: 1.0, d: 5, h: 2.4, rot: 0 }, { type: 'shelf', x: -252, z: -54, w: 1.0, d: 5, h: 2.4, rot: 0 },
       { type: 'shelf', x: -282, z: -22, w: 1.0, d: 5, h: 2.4, rot: 0 }, { type: 'shelf', x: -272, z: -22, w: 1.0, d: 5, h: 2.4, rot: 0 }, { type: 'shelf', x: -262, z: -22, w: 1.0, d: 5, h: 2.4, rot: 0 }, { type: 'shelf', x: -252, z: -22, w: 1.0, d: 5, h: 2.4, rot: 0 },
@@ -713,13 +723,19 @@ export function buildOuterWorld(m) {
       { type: 'counter', x: -224.6, z: -55, w: 1.0, d: 8, color: 0x5a4632, top: 0xd9a55a },
       { type: 'box', x: -268, z: -36, w: 1.8, h: 1.5, d: 1.8, color: 0xff8fb0 }, { type: 'box', x: -244, z: -36, w: 1.6, h: 1.3, d: 1.6, color: 0xffd27a },
       { type: 'desk', x: -228, z: -24, rot: Math.PI / 2, color: 0x3a3226 },
+      { type: 'freezer', x: -278, z: -38, rot: 0, w: 1.7, d: 0.85 }, { type: 'fridge', x: -258, z: -60.8, rot: 0, w: 1.3, d: 0.72, h: 2.05 },
+      { type: 'fridge', x: -255, z: -60.8, rot: 0, w: 1.3, d: 0.72, h: 2.05 },
+      { type: 'cashReg', x: -224.6, z: -51.0, y: 1.36, rot: -Math.PI / 2 },
+      { type: 'mannequin', x: -268, z: -24, rot: 0, color: 0xff5a9a, pants: 0x2a2f3a }, { type: 'mannequin', x: -265.6, z: -24, rot: 0, color: 0x5fa8ff, pants: 0x2a2f3a },
+      { type: 'displayCase', x: -274, z: -24, rot: 0, w: 1.8, d: 0.6, h: 1.0, color: 0x5a2a4a },
+      { type: 'poster', x: -286.5, z: -38, rot: Math.PI / 2, y: 3.2, key: 'ridge', w: 4.0, h: 1.2, title: '山脊购物中心 · 1F 超市', text: ['生鲜 · 百货 · 服装 · 美妆', '会员日全场 9 折'], bg: '#2a0d24', accent: '#ff3d81', emoji: '🛍' },
     ],
   });
   L('mall_tool1', 'toolbox', -286.4, -46, Math.PI / 2); L('mall_tool2', 'toolbox', -286.4, -30, Math.PI / 2);
   L('mall_safe1', 'safe', -286.0, -60.4, 0); L('mall_safe2', 'safe', -246, -60.8, 0);
   L('mall_drawer1', 'drawer', -229.6, -24, 0.1); L('mall_drawer2', 'drawer', -224.6, -31.0, 0.4);
   L('mall_trash1', 'trash', -222.4, -18.0, 0.4); L('mall_trash2', 'trash', -236.0, -61.0, 0.2); L('mall_med1', 'medcab', -270, -60.8, 0);
-  N(-224.4, -40, -Math.PI / 2); N(-246, -44, 0); N(-266, -36, Math.PI); N(-230, -22, 0.8);
+  N(-224.4, -40, -Math.PI / 2, 'stand', '超市收银员'); N(-246, -44, 0, 'stand', '超市理货员'); N(-266, -36, Math.PI, 'stand', '专柜导购'); N(-230, -22, 0.8, 'stand', '顾客'); N(-274, -28, 0.4, 'stand', '逛街的居民'); N(-240, -28, -0.6, 'stand', '顾客');
 
   // 中央公园（草地 / 池塘 / 树 / 长椅 / 步道）
   {

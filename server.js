@@ -8,6 +8,8 @@
  *  - v3.1：功能道具大全 —— 商店 10 种功能道具 + 隐身 fx 联机同步
  *  - v3.2：P2P 网络层 —— 按 IP 记席位（命数 / 金钱 / 击杀，断线重进续接原命数，同 IP 顶号）；WebRTC 房间信令中转（rtc）；服务器改房间（/room /move · HTTP /api/move · roomchange）
  *  - v3.5：徽章系统（技能即徽章）—— 15 枚徽章（6 主动蓄力 G/T/U/J/K/L + 9 被动），最多佩戴 3 枚；6 个重要武器箱每局各 1 枚；服务端白名单 charms / skillHit / 铁壁减伤 / 血玉回血 / 贪婪赏金
+ *  - v3.9：全场景粒子 · 人物疼痛 · 断肢系统 —— 血雾/血滴/血泊贴花/枪口硝烟/爆炸余烬尘浪烟柱/火焰余烬/脚步扬尘/空气浮尘；受击后仰硬直+闷哼+弹孔血迹+屏幕血溅+濒死心跳；左右臂/左右腿细分命中、肢体耐久（服务器手臂 65 / 腿 90 权威结算）、断肢（隐藏肢体+血肉白骨断面+断肢 Rapier3D 刚体飞出+持续滴血+布娃娃缺肢+重生恢复），联机广播 {t:'limb',id,part,by}
+ *  - v3.8：真实窗户与物理破碎 —— 全部 114 栋可进入建筑 2848 扇可破坏玻璃窗（子弹/近战/爆炸一枪整扇碎、碎后可翻窗穿过、联机 destr 同步）；楼梯隐形斜坡（公寓外挂梯 + 6 座地铁/地下街入口）；室内/地下/楼梯/高架声学总线（低通+混响+回声）与 7 种材质脚步；Rapier3D 分材质碎片（玻璃/木板条/金属片/混凝土块）与动态道具耐久（木箱/高箱/油桶）
  *  - v3.7：武器扩展 —— 32 → 42 把枪（+10 把：双持贝瑞塔/92式/短剑/MP5SD/截短霰弹/SPAS-12/HK416/AK-74M/M82/PKM）+ 程序化枪模精修（导轨/散热孔/弹匣肋条/夜光机瞄/消音器/全息瞄具/两脚架/战术灯）+ 4 种新手雷（破片/震撼/燃烧弹/诱饵）+ C4 炸弹（T 购买 · 埋设 35s 引爆 · CT 按住 F 拆弹 5s · 服务器权威裁定回合胜负）
  *  - v3.6：天际线 3.0 —— 星耀广场·环球购物中心（自动选址 + 中庭/专柜/超市/屋顶花园）、114 栋楼屋顶精修（地坪/女儿墙霓虹压顶/空调风机/水箱/太阳能/广告牌/直升机坪等 493 件）、24 座天桥（10 座带室外楼梯可通行 + 14 座高空连廊）
  *  - v3.4：人物建模 3.0 —— 写实头雕（眼睑/虹膜高光/鼻梁鼻翼/双唇/喉结）+ 11 种人物造型（T 5 套：短乱发红头带 / 棒球帽 / 冷帽 不戴头盔 + 红头巾面罩 + 格纹头巾；CT 4 套：头盔 / 巴拉法面罩 / 棒球帽 / 冷帽；警员 2 套；NPC 8 套发型），按名字哈希稳定分配；布娃娃头部同步
@@ -22,7 +24,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { LanDiscovery } = require('./lan-discovery');
 
-const VERSION = '3.7';
+const VERSION = '4.3';
 const PORT = parseInt(process.env.PORT || '8090', 10);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const TICK_MS = 50;               // 20Hz 逻辑帧
@@ -46,13 +48,105 @@ const C4_FUSE = Math.max(3, +(process.env.CS3D_C4_FUSE || 35));      // 埋设�
 const C4_DEFUSE_T = Math.max(0.5, +(process.env.CS3D_DEFUSE_T || 5)); // 按住 F 拆弹耗时（秒）
 const C4_RADIUS = 19;                                                 // 爆炸致死半径（米）
 const C4_NEAR = 6;                                                    // 拆弹 / 埋设校验的最大距离（米）
-const BOOM_KINDS = new Set(['he', 'frag', 'flash', 'stun', 'smoke', 'molotov', 'incendiary', 'decoy']);
+const BOOM_KINDS = new Set(['he', 'frag', 'flash', 'stun', 'smoke', 'molotov', 'incendiary', 'decoy', 'gas', 'cryo']);
+
+// ══════════ v4.0：状态系统（与此客户端 public/js/status.js 的 STATUS 定义一致）══════════
+//   bleed 流血 2.0/s（pow 倍率，断肢 1.2~1.6×）· burn 燃烧 7/s · poison 中毒 3/s · frost 冻伤 1.2/s（全部忽略护甲，持续掉血）
+//   flash 致盲由客户端本地视觉判定，不进服务器权威表
+const ST_DEF = {
+  bleed: { dps: 2.0, max: 24 }, burn: { dps: 7, max: 8 }, poison: { dps: 3, max: 12 }, frost: { dps: 1.2, max: 8 },
+  stun: { max: 4.5 }, concuss: { max: 7 }, knockdown: { max: 3.2 }, choked: { max: 4 },
+};
+const ST_DOT = ['bleed', 'burn', 'poison', 'frost'];
+const ST_SERVER = new Set(Object.keys(ST_DEF));
+const ST_DOT_NAME = { bleed: '流血', burn: '燃烧', poison: '中毒', frost: '冻伤' };
+function stList(p) { const out = []; const st = p.status || {}; for (const id in st) { const s = st[id]; if (s && s.t > 0.01) out.push([id, +s.t.toFixed(2), s.pow || 1]); } return out; }
+function statusSend(room, p) { if (!p || p.spec) return; room.broadcast({ t: 'status', id: p.id, list: stList(p) }); }
+function statusApply(room, p, id, dur, pow = 1) {
+  if (!p || !p.alive || p.spec || !ST_SERVER.has(id) || !(dur > 0)) return false;
+  if (!p.status) p.status = {};
+  const prev = p.status[id];
+  const isNew = !prev || prev.t <= 0.01;
+  const t = Math.min(ST_DEF[id].max || 24, Math.max(isNew ? 0 : prev.t, dur));
+  p.status[id] = { t, pow: Math.max((prev && prev.pow) || 1, pow), acc: (prev && prev.acc) || 0 };
+  if (isNew) statusSend(room, p);
+  return isNew;
+}
+function statusClear(room, p) {
+  if (!p) return; const had = p.status && Object.keys(p.status).length; p.status = {}; if (had) statusSend(room, p);
+}
+// v4.0：服务器权威 DoT 扣血（忽略护甲）—— 死亡则按最近攻击者记击杀 / 赏金（无攻击者记环境伤害）
+function statusDotDamage(room, p, kind, dmg) {
+  if (!p || !p.alive || p.spec || dmg <= 0) return;
+  p.hp = Math.max(0, p.hp - dmg);
+  room.send(p, { t: 'dot', hp: p.hp, dmg, kind });
+  if (p.hp > 0) return;
+  const nm = ST_DOT_NAME[kind] || '持续伤害';
+  const atk = p.lastAttacker && p.lastAttacker !== p.id && room.players.get(p.lastAttacker) && Date.now() - (p.lastHurtAt || 0) < 15000 ? room.players.get(p.lastAttacker) : null;
+  let reward = 0;
+  if (atk && atk.team !== p.team) {
+    atk.kills += 1; atk.score += 2; p.score = Math.max(0, p.score - 1);
+    reward = KILL_REWARD.default; if (hasCharm(atk, 'ch_greed')) reward = Math.round(reward * 1.15);
+    atk.money = Math.min(16000, atk.money + reward); room.send(atk, { t: 'money', v: atk.money });
+    if (hasCharm(atk, 'ch_vital') && atk.alive) { atk.hp = Math.min(MAX_HP, atk.hp + 25); room.send(atk, { t: 'vital', hp: atk.hp, armor: atk.armor, helmet: atk.helmet, alive: atk.alive }); }
+  }
+  room.broadcast({ t: 'kill', killer: atk ? atk.id : '', killerName: atk ? atk.name : nm, victim: p.id, victimName: p.name, weapon: nm, hs: false, reward });
+  room.onPlayerDead(p);
+}
+// v4.0：每帧（20Hz）tick —— 状态计时、DoT 累计扣血、区域危害刷新、1 秒心跳同步
+function tickStatuses(room, dt, now) {
+  // 区域危害：火区 → 燃烧；毒气 → 中毒；烟雾 → 呛烟（队友除投放者外不受影响；同层才生效）
+  if (room.hzones && room.hzones.length) {
+    for (let i = room.hzones.length - 1; i >= 0; i--) {
+      const z = room.hzones[i];
+      z.life -= dt;
+      if (z.life <= 0) { room.hzones.splice(i, 1); continue; }
+      if (now < (z.nextTick || 0)) continue;
+      z.nextTick = now + 250;
+      for (const pl of room.players.values()) {
+        if (!pl.alive || pl.spec) continue;
+        if (pl.team === z.team && pl.id !== z.owner) continue;
+        if (z.y !== undefined && Math.abs((pl.pos.y || 0) - z.y) > 3.2) continue;
+        if (Math.hypot(pl.pos.x - z.x, pl.pos.z - z.z) > z.radius) continue;
+        if (z.kind === 'smoke') statusApply(room, pl, 'choked', 0.95, 1);
+        else statusApply(room, pl, z.kind, z.sidDur || 1.7, z.pow || 1);
+        if (z.kind === 'burn') { pl.lastAttacker = z.owner; pl.lastHurtAt = now; }
+        else if (z.kind === 'poison') { pl.lastAttacker = z.owner; pl.lastHurtAt = now; }
+      }
+    }
+  }
+  for (const p of room.players.values()) {
+    if (!p.alive || p.spec) continue;
+    const st = p.status; if (!st) continue;
+    let changed = false;
+    for (const id in st) {
+      const s = st[id]; if (!s) continue;
+      s.t -= dt;
+      if (s.t <= 0) { delete st[id]; changed = true; continue; }
+      if (ST_DOT.indexOf(id) >= 0) {
+        const dps = (ST_DEF[id].dps || 0) * (id === 'bleed' ? (s.pow || 1) : 1);
+        s.acc = (s.acc || 0) + dps * dt;
+      }
+    }
+    if (changed) statusSend(room, p);
+    // 每帧最多结算一种累计 ≥1 的 DoT（取累计最多的）
+    let bestId = null, bestAmt = 0;
+    for (const id of ST_DOT) { const s = st[id]; if (s && (s.acc || 0) >= 1) { const amt = Math.floor(s.acc); if (amt > bestAmt) { bestAmt = amt; bestId = id; } } }
+    if (bestId) {
+      st[bestId].acc -= bestAmt;
+      statusDotDamage(room, p, bestId, bestAmt);
+      if (!p.alive) continue;
+    }
+    if (Object.keys(st).length && now - (p.stSyncAt || 0) > 1000) { p.stSyncAt = now; statusSend(room, p); }
+  }
+}
+
 
 // 服务端只校验「购买价格」，武器数据表在客户端 public/js/weapons.js
 const PRICES = {
   kevlar: 650, helmet: 1000,
-  // 投掷物（v3.7：8 种手雷）+ C4
-  he: 300, frag: 350, flash: 200, stun: 250, smoke: 300, molotov: 400, incendiary: 400, decoy: 150, c4: 800,
+  // 投掷物（v3.7：8 种手雷 · v4.0 +毒气 / 冰霜）+ C4
+  he: 300, frag: 350, flash: 200, stun: 250, smoke: 300, molotov: 400, incendiary: 400, decoy: 150, gas: 350, cryo: 350, c4: 800,
   // 手枪（v2.9 +2 · v3.7 +2）
   glock: 200, usp: 200, p250: 300, deagle: 700, tec9: 500, cz75: 500, fiveseven: 500, r8: 600, dualberettas: 400, p92: 350,
   // 冲锋枪（v2.9 +3 · v3.7 +2）
@@ -68,7 +162,7 @@ const KILL_REWARD = {
   knife: 1500, mp9: 600, mp5: 600, mac10: 600, p90: 300, ump45: 600, mp7: 600, bizon: 600, vector: 600, mp5sd: 600,
   nova: 900, mag7: 900, xm1014: 900, aa12: 900, sawedoff: 900, spas12: 900,
   awp: 100, m82: 100, ssg08: 300, g3sg1: 300, scar20: 300,
-  he: 300, frag: 300, molotov: 300, incendiary: 300, stun: 300, decoy: 150, c4: 300, default: 300,
+  he: 300, frag: 300, molotov: 300, incendiary: 300, stun: 300, decoy: 150, c4: 300, gas: 300, cryo: 300, default: 300,
 };
 // ══════════ v3.5：徽章系统（技能即徽章）—— 严格白名单（与客户端 public/js/charms.js 一致）══════════
 //   佩戴上限 3 枚；短 cd：ch_iron（铁壁：受伤 -12%）/ ch_vital（血玉：击杀回 25 血）/ ch_greed（贪婪：击杀赏金 +15%）
@@ -101,11 +195,11 @@ const TEAM_ONLY = {
 const ROLE_NAMES = { assault: '突击兵', sniper: '狙击手', medic: '医疗兵', breacher: '爆破兵', scout: '侦察兵' };
 // v3.7：与 public/js/roles.js 的 ROLES[*].weapons 严格同步（新增 10 枪 + 4 手雷）
 const ROLE_WEAPONS = {
-  assault: ['ak47', 'm4a4', 'galil', 'famas', 'ak74m', 'hk416', 'glock', 'usp', 'p250', 'deagle', 'tec9', 'p92', 'dualberettas', 'he', 'frag', 'flash', 'stun', 'smoke', 'molotov', 'incendiary', 'decoy'],
-  sniper: ['ssg08', 'awp', 'm82', 'glock', 'usp', 'p250', 'deagle', 'tec9', 'p92', 'dualberettas', 'he', 'frag', 'flash', 'stun', 'smoke', 'decoy'],
-  medic: ['mp9', 'mac10', 'mp5', 'p90', 'vector', 'mp5sd', 'glock', 'usp', 'p250', 'deagle', 'tec9', 'p92', 'dualberettas', 'flash', 'stun', 'smoke', 'incendiary', 'decoy'],
-  breacher: ['nova', 'mag7', 'xm1014', 'spas12', 'sawedoff', 'm249', 'negev', 'pkm', 'glock', 'usp', 'p250', 'deagle', 'tec9', 'p92', 'dualberettas', 'he', 'frag', 'flash', 'stun', 'smoke', 'molotov', 'incendiary', 'decoy'],
-  scout: ['mp5', 'mp9', 'mac10', 'p90', 'vector', 'mp5sd', 'ssg08', 'glock', 'usp', 'p250', 'deagle', 'tec9', 'p92', 'dualberettas', 'flash', 'stun', 'smoke', 'decoy'],
+  assault: ['ak47', 'm4a4', 'galil', 'famas', 'ak74m', 'hk416', 'glock', 'usp', 'p250', 'deagle', 'tec9', 'p92', 'dualberettas', 'he', 'frag', 'flash', 'stun', 'smoke', 'molotov', 'incendiary', 'decoy', 'gas', 'cryo'],
+  sniper: ['ssg08', 'awp', 'm82', 'glock', 'usp', 'p250', 'deagle', 'tec9', 'p92', 'dualberettas', 'he', 'frag', 'flash', 'stun', 'smoke', 'decoy', 'gas', 'cryo'],
+  medic: ['mp9', 'mac10', 'mp5', 'p90', 'vector', 'mp5sd', 'glock', 'usp', 'p250', 'deagle', 'tec9', 'p92', 'dualberettas', 'flash', 'stun', 'smoke', 'incendiary', 'decoy', 'gas', 'cryo'],
+  breacher: ['nova', 'mag7', 'xm1014', 'spas12', 'sawedoff', 'm249', 'negev', 'pkm', 'glock', 'usp', 'p250', 'deagle', 'tec9', 'p92', 'dualberettas', 'he', 'frag', 'flash', 'stun', 'smoke', 'molotov', 'incendiary', 'decoy', 'gas', 'cryo'],
+  scout: ['mp5', 'mp9', 'mac10', 'p90', 'vector', 'mp5sd', 'ssg08', 'glock', 'usp', 'p250', 'deagle', 'tec9', 'p92', 'dualberettas', 'flash', 'stun', 'smoke', 'decoy', 'gas', 'cryo'],
 };
 const DEFAULT_ROLE = 'assault';
 function roleAllows(role, item) {
@@ -210,6 +304,7 @@ class Room {
     this.nextTb = 1;
     this.lastTbHitSync = 0;
     this.c4 = null;              // v3.7：C4 —— { x,y,z,team,by,byName,plantedAt,explodeAt,defusing:{by,byName,startedAt} }
+    this.hzones = [];            // v4.0：区域危害 —— 火区 burn / 毒气 poison / 烟雾 choked（服务器权威，每 250ms 给区域内玩家刷新状态）
   }
 
   /* ───────────── v3.7：C4 炸弹（权威状态）───────────── */
@@ -422,6 +517,7 @@ class Room {
     this.lastWin = null;
     this.winnerName = '';
     this.c4Reset();   // v3.7：新的一局 → 清掉上一局 C4
+    this.hzones = [];   // v4.0：清空上一局残留火区 / 毒气 / 烟雾
     this.assignSpawns();
     for (const p of this.players.values()) {
       if (p.spec) continue;   // v3.3：观战者不参加回合
@@ -431,6 +527,8 @@ class Room {
       p.lives = LIVES_PER_PLAYER;
       p.respawnAt = 0;
       p.keep = false;
+      p.limbDmg = {}; p.severed = {};   // v3.9：新一局重置断肢 / 肢体伤害
+      p.status = {}; p.lastAttacker = 0; p.lastHurtAt = 0; p.stSyncAt = 0;   // v4.0：新一局清空状态
       p.wanted = 0; p.lastPoliceHitAt = 0;
       if (first) { p.money = START_MONEY; p.kills = 0; p.deaths = 0; p.score = 0; }
       if (this.mode === 'trench') {   // v2.6：阵地战 —— 首次入局发 $900 军费；之后每开新一局 +$250 阵地经费
@@ -510,6 +608,8 @@ class Room {
   // v2.3：玩家阵亡（hit / police_hit 共用）—— 扣 1 条命、安排 30 秒后重生、通知本人 + 全房间
   onPlayerDead(target) {
     target.alive = false;
+    if (target.status && Object.keys(target.status).length) { target.status = {}; this.broadcast({ t: 'status', id: target.id, list: [] }); } else target.status = {};   // v4.0：阵亡清空状态
+    target.lastAttacker = 0;
     target.deaths += 1;
     target.lives = Math.max(0, (target.lives === undefined ? LIVES_PER_PLAYER : target.lives) - 1);
     target.respawnAt = target.lives > 0 ? Date.now() + RESPAWN_TIME * 1000 : 0;
@@ -538,6 +638,9 @@ class Room {
     p.respawnAt = 0;
     p.alive = true;
     p.hp = MAX_HP;
+    p.limbDmg = {}; p.severed = {};   // v3.9：重生恢复被打断的手脚（客户端 resetBody / spawnAt 同步清空）
+    p.status = {}; p.lastAttacker = 0; p.lastHurtAt = 0; p.stSyncAt = 0;   // v4.0：重生清空状态
+    if (p.spec) return;
     let sp = { x: p.spawn.x, y: p.spawn.y, z: p.spawn.z, yaw: p.spawn.yaw };
     if (this.mode === 'trench') sp = this.trenchSpawn(p.team, p.pos);
     p.pos = { x: sp.x, y: sp.y, z: sp.z };
@@ -548,6 +651,7 @@ class Room {
       armor: p.armor, helmet: p.helmet, lives: p.lives,
     });
     this.send(p, { t: 'vital', hp: p.hp, armor: p.armor, helmet: p.helmet, alive: true });
+    this.broadcast({ t: 'status', id: p.id, list: [] });   // v4.0：重生广播清空状态（其他人移除燃烧 / 中毒 / 倒地表现）
     this.saveSeat(p);
     this.broadcast({ t: 'roster', players: this.roster() });
     console.log(`[room ${this.id}] ${p.name} 重生（剩余 ${p.lives} 条命）${this.mode === 'trench' ? ' @阵地' : ''}`);
@@ -614,6 +718,7 @@ class Room {
 
     if (this.phase === 'live') {
       this.liveT += dt;
+      tickStatuses(this, dt, now);   // v4.0：状态计时 / 持续伤害 DoT / 区域危害（火 / 毒 / 烟）
       // v3.2：离线席位超时释放（默认 180s 没回来 → 释放席位，不再计入队伍命数）
       if (IP_SEAT_RESUME && this.seats.size) {
         const onlineIps = new Set(); for (const p of this.players.values()) if (p.ip) onlineIps.add(p.ip);
@@ -776,7 +881,7 @@ function handleJoin(ws, msg) {
       role: DEFAULT_ROLE, hp: 0, armor: 0, helmet: false, alive: false, money: 0, kills: 0, deaths: 0, score: 0,
       keep: false, pos: { x: 0, y: 20, z: 0 }, yaw: 0, pitch: 0, flags: 0, weapon: 0,
       spawn: { x: 0, y: 0, z: 0, yaw: 0 }, lastSeen: Date.now(), lastHitAt: 0, lastShotAt: 0,
-      wanted: 0, lastPoliceHitAt: 0, lives: 0, respawnAt: 0, ip, resumed: false, p2p: false, rtcAt: null,
+      wanted: 0, lastPoliceHitAt: 0, limbDmg: {}, severed: {}, status: {}, lastAttacker: 0, lastHurtAt: 0, stSyncAt: 0, lives: 0, respawnAt: 0, ip, resumed: false, p2p: false, rtcAt: null,
     };
     ws.playerId = sp.id; ws.roomId = room.id;
     room.players.set(sp.id, sp);
@@ -818,7 +923,7 @@ function handleJoin(ws, msg) {
     pos: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, flags: 0, weapon: 0,
     spawn: { x: 0, y: 0, z: 0, yaw: 0 },
     lastSeen: Date.now(), lastHitAt: 0, lastShotAt: 0,
-    wanted: 0, lastPoliceHitAt: 0,
+    wanted: 0, lastPoliceHitAt: 0, limbDmg: {}, severed: {}, status: {}, lastAttacker: 0, lastHurtAt: 0, stSyncAt: 0,
     lives: resume ? Math.max(0, seat.lives | 0) : LIVES_PER_PLAYER, respawnAt: 0,   // v3.2：续接原命数
     charms: resume ? sanitizeCharms(seat.charms) : [],                              // v3.5：佩戴的徽章（重进续接）
     ip, resumed: resume, p2p: false, rtcAt: null,
@@ -935,9 +1040,11 @@ function onMessage(ws, raw) {
       if (dx * dx + dz * dz > 160 * 160) return;
 
       const raw = Math.max(1, Math.min(200, +msg.dmg || 0));
-      const part = msg.part === 'head' ? 'head' : msg.part === 'legs' ? 'legs' : 'body';
+      // v3.9：命中部位细分 头 / 左臂 / 右臂 / 左腿 / 右腿 / 躯干（旧版 legs 兼容成 legL）
+      const PART_OK = { head: 1, body: 1, armL: 1, armR: 1, legL: 1, legR: 1 };
+      let part = PART_OK[msg.part] ? msg.part : msg.part === 'legs' ? 'legL' : 'body';
       const ap = Math.max(0.3, Math.min(1, +msg.ap || 0.5));
-      let mult = part === 'head' ? 4 : part === 'legs' ? 0.75 : 1;
+      let mult = part === 'head' ? 4 : /^arm/.test(part) ? 0.9 : /^leg/.test(part) ? 0.75 : 1;
       let dmg = raw * mult;
       let armorLoss = 0;
       const armored = target.armor > 0 && !(part === 'head' && !target.helmet);
@@ -950,8 +1057,30 @@ function onMessage(ws, raw) {
       dmg = Math.max(1, Math.round(dmg));
       target.hp = Math.max(0, target.hp - dmg);
       if (armorLoss > 0) target.armor = Math.max(0, target.armor - armorLoss);
+      target.lastAttacker = p.id; target.lastHurtAt = now;   // v4.0：DoT 击杀归属最近攻击者
+
+      // v3.9：肢体耐久（服务器权威）—— 手臂累计 65 / 腿累计 90 伤害 → 打断（广播给全房间，含本人）
+      if (/^(arm|leg)[LR]$/.test(part) && target.alive) {
+        target.limbDmg = target.limbDmg || {};
+        if ((target.limbDmg[part] || 0) < 9999) {
+          target.limbDmg[part] = (target.limbDmg[part] || 0) + dmg;
+          const limbTh = part[0] === 'a' ? 65 : 90;
+          if (target.limbDmg[part] >= limbTh) {
+            target.limbDmg[part] = 9999;
+            target.severed = target.severed || {}; target.severed[part] = true;
+            room.broadcast({ t: 'limb', id: target.id, part, by: p.id });   // v3.9：断肢广播（受害者也收到 → 屏幕大出血 + 残障）
+            statusApply(room, target, 'bleed', 20, /^leg/.test(part) ? 1.6 : 1.2);   // v4.0：断肢大出血 —— 持续掉血直到止血 / 重生
+          }
+        }
+      }
 
       const weapon = String(msg.weapon || '').slice(0, 16);
+      // v4.0：武器附带状态 / 重伤出血（服务器权威）
+      if (weapon === 'molotov' || weapon === 'incendiary') statusApply(room, target, 'burn', 4, 1);
+      else if (weapon === 'gas') statusApply(room, target, 'poison', 6, 1);
+      else if (weapon === 'cryo') statusApply(room, target, 'frost', 6, 1);
+      else if (weapon === 'stun') statusApply(room, target, 'stun', 3, 1);
+      else if (raw >= 24 && Math.random() < 0.3) statusApply(room, target, 'bleed', 6 + Math.random() * 4, 0.55);
       room.send(target, {
         t: 'hurt', hp: target.hp, armor: target.armor, helmet: target.helmet,
         from: p.id, fromName: p.name, dmg, weapon, hs: part === 'head', part,
@@ -959,6 +1088,7 @@ function onMessage(ws, raw) {
       });
 
       if (target.hp <= 0 && target.alive) {
+        target.hp = 0;
         p.kills += 1;
         p.score += 2;
         target.score = Math.max(0, target.score - 1);
@@ -1244,10 +1374,41 @@ function onMessage(ws, raw) {
       if (msg.x === undefined || !p.alive) return;
       const kind = String(msg.kind || 'he').slice(0, 10);
       if (!BOOM_KINDS.has(kind)) return;
+      const bx = +msg.x, by = +msg.y, bz = +msg.z;
       room.broadcast({
         t: 'boom', kind, id: p.id,
-        x: +msg.x, y: +msg.y, z: +msg.z,
+        x: bx, y: by, z: bz,
       }, p.id);
+      // v4.0：手雷落地 → 区域危害 / 范围状态（服务器权威，客户端只做视觉）
+      const nowB = Date.now();
+      const addZone = (zkind, radius, life, sidDur, pow) => { room.hzones.push({ kind: zkind, x: bx, y: by, z: bz, radius, life, sidDur, pow: pow || 1, owner: p.id, team: p.team, nextTick: 0 }); };
+      const forTargets = (radius, cb, includeSelf) => {
+        for (const pl of room.players.values()) {
+          if (!pl.alive || pl.spec) continue;
+          if (pl.team === p.team && (pl.id !== p.id || !includeSelf)) continue;   // 敌方 + （可选）投放者自己
+          if (Math.abs((pl.pos.y || 0) - (p.pos.y || 0)) > 4) continue;
+          const d = Math.hypot(pl.pos.x - bx, pl.pos.z - bz);
+          if (d <= radius) cb(pl, d);
+        }
+      };
+      if (kind === 'molotov' || kind === 'incendiary') {
+        addZone('burn', kind === 'incendiary' ? 3.8 : 3.4, kind === 'incendiary' ? 8 : 7, 1.8, 1);
+      } else if (kind === 'gas') {
+        addZone('poison', 4.6, 12, 1.7, 1);
+      } else if (kind === 'smoke') {
+        addZone('smoke', 4.6, 16, 1.0, 1);
+      } else if (kind === 'cryo') {
+        forTargets(6.5, (pl) => { statusApply(room, pl, 'frost', 8, 1); pl.lastAttacker = p.id; pl.lastHurtAt = nowB; }, true);
+      } else if (kind === 'stun') {
+        forTargets(9, (pl) => statusApply(room, pl, 'stun', 2.8, 1), true);
+      } else if (kind === 'he' || kind === 'frag') {
+        const R = kind === 'frag' ? 10.5 : 8.5;
+        forTargets(R, (pl, d) => {
+          if (d < R * 0.62) { statusApply(room, pl, 'concuss', 2.6 + 4.2 * (1 - d / (R * 0.62)), 1); pl.lastAttacker = p.id; pl.lastHurtAt = nowB; }
+          if (d < R * 0.36) statusApply(room, pl, 'knockdown', 1.4 + 1.3 * (1 - d / (R * 0.36)), 1);
+          if (d < R * 0.45) statusApply(room, pl, 'burn', 3.2, 1);
+        }, true);
+      }
       break;
     }
     case 'c4': {
@@ -1381,6 +1542,15 @@ function onMessage(ws, raw) {
       room.send(p, { t: 'money', v: p.money });
       break;
     }
+    case 'cure': {
+      // v4.0：解药 / 强心针 —— 客户端使用解毒剂 / 急救包 / 强心针后通知服务器清除对应负面状态
+      if (!p.alive || !p.status) return;
+      let ch = false;
+      if (msg.all) { for (const id of Object.keys(p.status)) { delete p.status[id]; ch = true; } }
+      else { const id = String(msg.id || '').slice(0, 16); if (ST_SERVER.has(id) && p.status[id]) { delete p.status[id]; ch = true; } }
+      if (ch) statusSend(room, p);
+      break;
+    }
     case 'heal': {
       // v1.2 医疗物品 / 防弹插板：限幅回复生命与护甲（400ms 节流）
       if (!p.alive) return;
@@ -1391,6 +1561,13 @@ function onMessage(ws, raw) {
       const arAdd = Math.max(0, Math.min(100, Math.round(Number(msg.armor) || 0)));
       p.hp = Math.min(100, p.hp + hpAdd);
       p.armor = Math.min(100, p.armor + arAdd);
+      // v4.0：治疗物品解除状态（cure: ['bleed'] / 'all' 清空负面状态；regen 由客户端本地处理）
+      if (msg.cure && p.status) {
+        const list = msg.cure === 'all' ? Object.keys(p.status) : (Array.isArray(msg.cure) ? msg.cure : []);
+        let ch = false;
+        for (const id of list) if (ST_SERVER.has(id) && p.status[id]) { delete p.status[id]; ch = true; }
+        if (ch) statusSend(room, p);
+      }
       room.send(p, { t: 'vital', hp: p.hp, armor: p.armor, helmet: p.helmet, alive: p.alive });
       break;
     }
@@ -1630,7 +1807,7 @@ server.listen(PORT, '0.0.0.0', () => {
   const ips = lanIPs();
   console.log('');
   console.log('  ╔══════════════════════════════════════════════════════╗');
-  console.log('  ║     CS3D · 局域网联机平台  已启动 (v3.7)           ║');
+  console.log(`  ║     CS3D · 局域网联机平台  已启动 (v${VERSION})           ║`);
   console.log('  ╚══════════════════════════════════════════════════════╝');
   console.log(`  本机访问:   http://localhost:${PORT}`);
   for (const ip of ips) console.log(`  局域网访问: http://${ip}:${PORT}   (同一 Wi-Fi 下的设备用这个)`);

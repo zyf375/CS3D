@@ -313,6 +313,15 @@ export const WEAPONS = {
     slot: 'grenade', type: 'grenade', gtype: 'decoy', name: 'Decoy', cn: '诱饵手雷', price: 150, killReward: 300,
     damage: 0, radius: 3, duration: 9, fuse: 0.7, throwSpeed: 15, draw: 0.5, maxCarry: 2, sound: 'flash', model: { style: 'nade', gtype: 'decoy' },
   },
+  /* ---------- v4.0 状态手雷：毒气弹 / 冰霜弹 ---------- */
+  gas: {
+    slot: 'grenade', type: 'grenade', gtype: 'gas', name: 'Gas Grenade', cn: '毒气弹', price: 350, killReward: 300,
+    damage: 0, radius: 4.6, duration: 12, fuse: 1.7, throwSpeed: 15, draw: 0.5, maxCarry: 1, sound: 'gas', model: { style: 'nade', gtype: 'gas' },
+  },
+  cryo: {
+    slot: 'grenade', type: 'grenade', gtype: 'cryo', name: 'Cryo Grenade', cn: '冰霜弹', price: 350, killReward: 300,
+    damage: 0, radius: 6.5, duration: 3, fuse: 1.5, throwSpeed: 16, draw: 0.5, maxCarry: 1, sound: 'flash', model: { style: 'nade', gtype: 'cryo' },
+  },
   c4: {
     slot: 'c4', type: 'c4', gtype: 'c4', name: 'C4', cn: 'C4 炸弹', price: 800, killReward: 300,
     damage: 0, radius: 19, fuse: 35, draw: 0.6, maxCarry: 1, model: { style: 'c4' },
@@ -321,13 +330,13 @@ export const WEAPONS = {
 
 for (const k of Object.keys(WEAPONS)) WEAPONS[k].id = k;
 
-export const NADE_ORDER = ['he', 'frag', 'flash', 'stun', 'smoke', 'molotov', 'incendiary', 'decoy'];
+export const NADE_ORDER = ['he', 'frag', 'flash', 'stun', 'smoke', 'molotov', 'incendiary', 'decoy', 'gas', 'cryo'];
 
 export const BUY_CATEGORIES = [
   { id: 'pistol', name: '手枪', items: ['glock', 'usp', 'p250', 'deagle', 'tec9', 'cz75', 'fiveseven', 'r8', 'dualberettas', 'p92'] },
   { id: 'smg', name: '冲锋枪 · 霰弹枪', items: ['mp9', 'mac10', 'mp5', 'p90', 'ump45', 'mp7', 'bizon', 'vector', 'mp5sd', 'nova', 'mag7', 'xm1014', 'aa12', 'sawedoff', 'spas12'] },
   { id: 'rifle', name: '步枪 · 狙击 · 机枪', items: ['galil', 'famas', 'ak47', 'm4a4', 'sg553', 'aug', 'm4a1s', 'hk416', 'ak74m', 'ssg08', 'awp', 'g3sg1', 'scar20', 'm82', 'm249', 'negev', 'pkm'] },
-  { id: 'nade', name: '投掷物（手雷 · 闪光 · 烟雾 · 燃烧）', items: ['he', 'frag', 'flash', 'stun', 'smoke', 'molotov', 'incendiary', 'decoy'] },
+  { id: 'nade', name: '投掷物（手雷 · 闪光 · 烟雾 · 燃烧 · 毒气 · 冰霜）', items: ['he', 'frag', 'flash', 'stun', 'smoke', 'molotov', 'incendiary', 'decoy', 'gas', 'cryo'] },
   { id: 'c4', name: '爆破装备（经典团战 · 埋设后 35 秒爆炸）', items: ['c4'] },
 ];
 
@@ -1037,6 +1046,28 @@ function buildNade(g, m) {
     for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.4; cylY(g, 0.006, 0.006, BLK(), Math.cos(a) * 0.029, 0.0, Math.sin(a) * 0.029, 8); }
     cylY(g, 0.016, 0.03, mat(0x2c3330, 0.5, 0.7), 0, 0.082, 0, 12);
     bx(g, 0.026, 0.008, 0.014, SILVER(), 0.026, 0.074, 0, 0, 0, 0.3);
+  } else if (t === 'gas') {
+    // v4.0 毒气弹：黄绿色毒气罐 + 骷髅/警示环 + 顶部释放阀
+    const base = mat(0x55682a, 0.5, 0.45);
+    cylY(g, 0.032, 0.135, base, 0, -0.005, 0, 18);
+    for (let i = 0; i < 3; i++) tor(g, 0.0325, 0.0045, mat(0xb8f23a, 0.35, 0.3), 0, -0.04 + i * 0.04, 0, Math.PI / 2, 0, 0, 18);
+    for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; cylY(g, 0.0055, 0.006, BLK(), Math.cos(a) * 0.03, 0.026, Math.sin(a) * 0.03, 8); }
+    cylY(g, 0.015, 0.032, mat(0x3b4030, 0.4, 0.8), 0, 0.08, 0, 12);
+    tor(g, 0.013, 0.003, SILVER(), 0.026, 0.078, 0, 0, 0, 0.4, 12);
+    // 毒气警示灯（黄绿发光）
+    cylY(g, 0.011, 0.007, emat(0xb8ff3a, 1.8), 0, 0.102, 0, 10);
+    bx(g, 0.05, 0.012, 0.006, mat(0x1c2110, 0.6, 0.2), 0, -0.002, -0.031);
+  } else if (t === 'cryo') {
+    // v4.0 冰霜弹：银白冷冻罐 + 冰蓝发光环 + 顶部冷凝阀
+    const base = mat(0xb9c7d4, 0.28, 0.85);
+    cylY(g, 0.032, 0.13, base, 0, -0.005, 0, 18);
+    for (let i = 0; i < 3; i++) tor(g, 0.0325, 0.0045, emat(0x5fd8ff, 1.25), 0, -0.04 + i * 0.04, 0, Math.PI / 2, 0, 0, 18);
+    // 六角冰晶浮雕
+    for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; bx(g, 0.013, 0.02, 0.008, mat(0xe6f6ff, 0.2, 0.4), Math.cos(a) * 0.033, 0.0, Math.sin(a) * 0.033, 0, -a, 0); }
+    cylY(g, 0.014, 0.032, mat(0x4a5a6a, 0.35, 0.85), 0, 0.08, 0, 12);
+    cylY(g, 0.019, 0.01, mat(0xdfefff, 0.2, 0.6), 0, 0.066, 0, 14);
+    cylY(g, 0.01, 0.008, emat(0x8fe8ff, 1.8), 0, 0.103, 0, 10);
+    bx(g, 0.028, 0.008, 0.012, SILVER(), 0.026, 0.078, 0, 0, 0, 0.3);
   } else if (t === 'decoy') {
     // 诱饵弹：圆柱弹体 + 扬声器格栅 + 绿色指示灯
     cylY(g, 0.031, 0.135, mat(0x33363b, 0.5, 0.6), 0, -0.005, 0, 16);

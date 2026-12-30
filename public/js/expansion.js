@@ -14,6 +14,8 @@
 // 由 districts.js 在 roadNet 建好之后、区域归属之前调用：buildExpansion(m, helpers)
 // ═══════════════════════════════════════════════════════════════════════════
 import * as THREE from 'three';
+import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
+import { LEGACY_SHOP } from './shop_theme.js';   // v4.1：南湾各店独立招牌/内饰主题
 
 export function buildExpansion(m, H) {
   const { g, T, rnd, matS, box, cyl, cone, ball, plane, pad, road, block, EB, L, N, tree, rock, bench, lamp, crate, tank } = H;
@@ -152,6 +154,72 @@ export function buildExpansion(m, H) {
     roofRing2.scale.set(rx, 1, rz); roofRing2.position.set(x, 19.0, z); g.add(roofRing2);
     const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.8, 16, 44, 1, true), new THREE.MeshStandardMaterial({ color: 0x6d7480, roughness: 0.9, side: THREE.BackSide }));
     bowl.scale.set(rx, 1, rz); bowl.position.set(x, 8, z); g.add(bowl);
+    /* v4.2：体育场屋顶结构 2.0 —— 径向钢桁架 + 倾斜雨棚板 + 内环张弦梁 + 场灯带（不再是一圈光板圆筒）*/
+    {
+      const NSEG = 36, gSteel = [], gPanel = [], gLamp = [];
+      const R0x = rx * 1.045, R0z = rz * 1.045;          // 外檐口
+      const R1x = rx * 0.73, R1z = rz * 0.73;            // 内环开口
+      const pushG = (arr, geo, px, py, pz, rx2, ry2, rz2) => {
+        const gg = geo.clone();
+        gg.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx2, ry2, rz2, 'YXZ')));
+        gg.translate(px, py, pz); arr.push(gg); geo.dispose();
+      };
+      for (let i = 0; i < NSEG; i++) {
+        const a = i / NSEG * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+        const ox = x + ca * R0x, oz = z + sa * R0z;
+        const ix = x + ca * R1x, iz = z + sa * R1z;
+        // 径向箱梁（从外檐 20.6 斜升到内环 24.4）
+        const dx = ix - ox, dy = 3.8, dz = iz - oz;
+        const len = Math.hypot(dx, dy, dz);
+        const yaw = Math.atan2(dx, dz);
+        const pitchA = -Math.atan2(dy, Math.hypot(dx, dz));
+        const bGeo = new THREE.BoxGeometry(0.34, 0.5, len);
+        const gg = bGeo.clone();
+        gg.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(pitchA, yaw, 0, 'YXZ')));
+        gg.translate((ox + ix) / 2, (20.6 + 24.4) / 2, (oz + iz) / 2);
+        gSteel.push(gg); bGeo.dispose();
+        // 斜向腹杆（V 字支撑）
+        for (const k of [0.18, 0.52]) {
+          const bx = ox + dx * k, bz = oz + dz * k, by = 20.6 + dy * k;
+          pushG(gSteel, new THREE.BoxGeometry(0.18, 0.34, 0.18), bx, by - 0.55, bz, 0, yaw, 0);
+          pushG(gSteel, new THREE.BoxGeometry(0.16, 0.95, 0.16), bx, by - 0.45, bz, 0.6, yaw, 0);
+        }
+        // 雨棚板（外圈 1.035R → 0.84R，略内倾，深灰蓝）
+        const mx = x + ca * rx * 0.935, mz = z + sa * rz * 0.935;
+        const segW = (2 * Math.PI * ((R0x + R1x) / 2)) / NSEG * 0.97;
+        const cGeo = new THREE.BoxGeometry(segW, 0.14, Math.hypot(R0x - R1x, R0z - R1z) * 0.62);
+        pushG(gPanel, cGeo, x + ca * ((R0x + R1x) / 2) * 1.02, 21.55, z + sa * ((R0z + R1z) / 2) * 1.02, -0.2, yaw, 0);
+        void mx; void mz;
+        // 场灯带（内环下沿，朝场内，每 3 段一条）
+        if (i % 3 === 0) {
+          const lx = x + ca * R1x * 0.99, lz = z + sa * R1z * 0.99;
+          pushG(gLamp, new THREE.BoxGeometry(3.4, 0.3, 0.42), lx, 24.05, lz, 0.5, yaw, 0);
+        }
+      }
+      // 内环闭合圈梁（上下两道）
+      for (const [ry2, ry, rad] of [[24.45, 24.45, 1.0], [23.1, 23.1, 0.96]]) {
+        const ring = new THREE.TorusGeometry(1, 0.055, 8, 64);
+        const gg = ring.clone(); gg.rotateX(Math.PI / 2); gg.scale(R1x * rad, 1.2, R1z * rad); gg.translate(x, ry2, z); gSteel.push(gg); ring.dispose();
+        void ry;
+      }
+      // 外檐口压顶环 + 支柱（每 3 段一根）
+      const outerRing = new THREE.TorusGeometry(1, 0.11, 8, 64);
+      { const gg = outerRing.clone(); gg.rotateX(Math.PI / 2); gg.scale(R0x, 1.4, R0z); gg.translate(x, 20.75, z); gSteel.push(gg); outerRing.dispose(); }
+      for (let i = 0; i < NSEG; i += 3) {
+        const a = i / NSEG * Math.PI * 2;
+        pushG(gSteel, new THREE.CylinderGeometry(0.22, 0.3, 2.2, 8), x + Math.cos(a) * R0x * 0.985, 19.7, z + Math.sin(a) * R0z * 0.985, 0, 0, 0);
+      }
+      const addMerged = (arr, mat) => {
+        if (!arr.length) return;
+        const merged = BufferGeometryUtils.mergeGeometries(arr, false);
+        arr.forEach(q => q.dispose());
+        if (!merged) return;
+        const mesh = new THREE.Mesh(merged, mat); mesh.castShadow = false; mesh.receiveShadow = false; g.add(mesh);
+      };
+      addMerged(gSteel, matS(0xb8c1cb, { rough: 0.42, metal: 0.7 }));
+      addMerged(gPanel, matS(0x3d4855, { rough: 0.55, metal: 0.35 }));
+      addMerged(gLamp, matS(0xfff3d0, { emissive: 0xffe6a8, ei: 1.4, rough: 0.3 }));
+    }
     const pitch = new THREE.Mesh(new THREE.CircleGeometry(1, 40), new THREE.MeshStandardMaterial({ color: 0x2f7a3f, roughness: 1 }));
     pitch.rotation.x = -Math.PI / 2; pitch.scale.set(rx * 0.62, rz * 0.55, 1); pitch.position.set(x, 0.55, z); g.add(pitch);
     for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
@@ -712,39 +780,62 @@ export function buildExpansion(m, H) {
     // 5. 冲浪用品店（6m）
     EB({
       x0: 82, z0: 318, x1: 118, z1: 344, h: 6, name: '冲浪用品店', sub: 'SURF SHOP · 冲浪 / 潜水', accent: '#3ee6ff', facade: 0x8fc7d0, doorSide: 'north', doorPos: 100, floorColor: 0x4f5458,
+      shop: LEGACY_SHOP['冲浪用品店'], shopStyle: { floor: 'linoleum', ceil: 'exposed', lamp: 'tube', light: 0xdff4ff },
       props: [
         P('shelf', 86.4, 332, { w: 1.0, d: 7, h: 2.4, rot: 0 }), P('shelf', 114.6, 332, { w: 1.0, d: 7, h: 2.4, rot: 0 }), P('counter', 100, 322.2, { w: 8, d: 1.0, color: 0x4a4034, top: 0xc9a25a }),
+        P('surfRack', 93.5, 340.2, { rot: 0, w: 3.2, h: 2.3 }), P('surfRack', 106.5, 340.2, { rot: 0, w: 3.2, h: 2.3 }),
+        P('wetsuitRack', 100, 342.4, { rot: Math.PI, w: 2.6, h: 2.0 }),
+        P('displayCase', 88.5, 322.6, { w: 2.0, d: 0.6, h: 1.0, color: 0x0b3a52 }),
+        P('mannequin', 111.2, 322.6, { color: 0x0ea5e9, pants: 0x1e3a5a }),
+        P('cashReg', 102.4, 322.2, { y: 1.36, rot: Math.PI }),
+        P('poster', 100, 341.6, { rot: Math.PI, y: 2.75, key: 'surf', w: 2.8, h: 0.85, title: '南湾冲浪用品店', text: ['冲浪板租售 · 潜水装备', '教练预约 · 防晒泳衣'], bg: '#06243a', accent: '#3ee6ff', emoji: '🏄' }),
         P('box', 92, 340, { w: 1.8, h: 1.6, d: 1.8, color: 0x3e6fa0 }), P('box', 108, 340, { w: 1.6, h: 1.4, d: 1.6, color: 0xff8a4a }), P('plant', 84, 320.5),
       ],
     });
     LQ('surf_safe1', 'safe', 116.2, 320.8, 0); LQ('surf_drawer1', 'drawer', 100, 323.8, 0); LQ('surf_tool1', 'toolbox', 84.4, 340.0, 0); LQ('surf_trash1', 'trash', 114, 342.0, 0.3); LQ('surf_med1', 'medcab', 84.4, 326.0, 0);
-    NQ(100, 325.4, Math.PI, 'stand', 'reception'); NQ(92, 334, 0.4); NQ(108, 334, -0.4);
+    NQ(100, 325.4, Math.PI, 'stand', 'reception'); NQ(92, 334, 0.4); NQ(108, 334, -0.4); NQ(97.0, 336.2, 0.8, 'stand', '冲浪教练'); NQ(111.4, 330.4, -0.9, 'stand', '潜水员'); NQ(103.2, 337.6, 2.4, 'stand', '买泳衣的游客');
 
     // 6. 海鲜餐厅（6.5m）
     EB({
       x0: 134, z0: 318, x1: 176, z1: 346, h: 6.5, name: '海鲜餐厅', sub: 'SEAFOOD · 南湾渔港', accent: '#ffb648', facade: 0xc9b79a, doorSide: 'north', doorPos: 155, floorColor: 0x51483c,
+      shop: LEGACY_SHOP['海鲜餐厅'], shopStyle: { floor: 'plankOak', ceil: 'tin', lamp: 'pendant', light: 0xffd2a0 },
       props: [
         P('counter', 155, 322.4, { w: 12, d: 1.2, color: 0x5a4632, top: 0xd9a55a }), P('shelf', 136.6, 332, { w: 0.9, d: 6, h: 2.4, rot: 0 }),
+        P('fishTub', 143.5, 340.5, { rot: 0, w: 2.2, d: 0.95, color: 0x1f4a5a }), P('fishTub', 148.6, 340.5, { rot: 0, w: 2.2, d: 0.95, color: 0x1f4a5a }),
+        P('fishTub', 169.5, 340.5, { rot: 0, w: 2.2, d: 0.95, color: 0x1f4a5a }),
+        P('crabCrate', 162.5, 341.2, { rot: 0 }), P('crabCrate', 165.2, 341.2, { rot: 0 }),
+        P('stove', 171.6, 322.8, { rot: Math.PI, w: 2.4, d: 0.9 }),
+        P('menuBoard', 155, 320.2, { rot: 0, y: 2.75, w: 4.2, h: 1.0, title: '南湾海鲜餐厅 · 时价', text: ['清蒸石斑 $88   蒜蓉龙虾 $128', '椒盐皮皮虾 $58   海鲜粥 $28'], bg: '#0a2630', accent: '#ffb648', emoji: '🦞' }),
+        P('diningTable', 146.5, 331.5, { rot: 0, w: 1.15, color: 0x6a5032, stool: 0x1f6a7a }), P('diningTable', 154.0, 332.6, { rot: 0, w: 1.15, color: 0x6a5032, stool: 0x1f6a7a }),
+        P('diningTable', 161.5, 331.5, { rot: 0, w: 1.15, color: 0x6a5032, stool: 0x1f6a7a }),
+        P('cashReg', 158.0, 322.4, { y: 1.36, rot: Math.PI }),
         P('box', 142, 338, { w: 1.6, h: 0.9, d: 1.6, color: 0x9a7a4a }), P('box', 152, 338, { w: 1.6, h: 0.9, d: 1.6, color: 0x9a7a4a }), P('box', 162, 338, { w: 1.6, h: 0.9, d: 1.6, color: 0x9a7a4a }), P('box', 170, 338, { w: 1.6, h: 0.9, d: 1.6, color: 0x9a7a4a }),
         P('plant', 136, 320.5), P('plant', 174, 320.5),
       ],
     });
     LQ('rest_safe1', 'safe', 174.2, 320.8, 0); LQ('rest_drawer1', 'drawer', 155, 324.0, 0); LQ('rest_trash1', 'trash', 172, 343.8, 0.3); LQ('rest_tool1', 'toolbox', 136.4, 342.0, 0); LQ('rest_med1', 'medcab', 174.4, 326.0, 0);
-    NQ(155, 327.0, Math.PI, 'stand', 'reception'); NQ(146, 332, 0.2); NQ(164, 331, -0.2); NQ(150, 336, Math.PI);
+    NQ(155, 327.0, Math.PI, 'stand', 'reception'); NQ(146, 332, 0.2); NQ(164, 331, -0.2); NQ(150, 336, Math.PI); NQ(153.2, 323.6, Math.PI, 'stand', '海鲜厨师'); NQ(145.2, 329.4, 0.6, 'stand', '食客'); NQ(160.2, 334.6, -0.5, 'stand', '渔民');
 
     // 7. 滨海便利店（5m）
     EB({
       x0: 196, z0: 318, x1: 222, z1: 336, h: 5, name: '滨海便利店', sub: '24H · 便利店', accent: '#ffd27a', facade: 0xb9b3a4, doorSide: 'north', doorPos: 209, floorColor: 0x4c4a44,
+      shop: LEGACY_SHOP['滨海便利店'], shopStyle: { floor: 'tileCheck', ceil: 'panelBar', lamp: 'panel', light: 0xfff6e8 },
       props: [
         P('shelf', 199.0, 327, { w: 0.9, d: 6, h: 2.3, rot: 0 }), P('shelf', 219.0, 327, { w: 0.9, d: 6, h: 2.3, rot: 0 }), P('counter', 209, 321.6, { w: 6, d: 0.9, color: 0x4a4034, top: 0xc9a25a }),
+        P('fridge', 202.4, 333.6, { rot: Math.PI, w: 1.3, d: 0.72, h: 2.05 }), P('fridge', 206.4, 333.6, { rot: Math.PI, w: 1.3, d: 0.72, h: 2.05 }),
+        P('freezer', 213.0, 332.8, { rot: 0, w: 1.7, d: 0.85 }),
+        P('waterCooler', 219.8, 321.2, { rot: Math.PI }),
+        P('cashReg', 211.4, 321.6, { y: 1.36, rot: Math.PI }),
+        P('poster', 209, 334.6, { rot: Math.PI, y: 2.65, key: 'bay24', w: 2.4, h: 0.85, title: '滨海便利店 · 24H', text: ['冰镇饮料 · 沙滩用品', '防晒霜 · 拖鞋 · 免费补给'], bg: '#3a2a08', accent: '#ffd27a', emoji: '🏖' }),
       ],
     });
     LQ('shop_safe1', 'safe', 220.2, 322.0, 0); LQ('shop_drawer1', 'drawer', 209, 323.2, 0); LQ('shop_trash1', 'trash', 218, 334.0, 0.3); LQ('shop_med1', 'medcab', 197.4, 333.0, 0); LQ('shop_tool1', 'toolbox', 197.4, 322.0, 0);
-    NQ(209, 325.6, Math.PI, 'stand', 'reception'); NQ(204, 330, 0.4);
+    NQ(209, 325.6, Math.PI, 'stand', 'reception'); NQ(204, 330, 0.4); NQ(207.6, 324.2, Math.PI, 'stand', '便利店收银员'); NQ(214.4, 328.4, -0.6, 'stand', '游客'); NQ(202.8, 330.6, 0.8, 'stand', '冲浪客');
 
     // 8. 南湾海洋馆（12m）
     EB({
       x0: 236, z0: 318, x1: 300, z1: 362, h: 12, name: '南湾海洋馆', sub: 'OCEANARIUM · 海洋馆', accent: '#4fd6ff', facade: 0x6f93a8, doorSide: 'north', doorPos: 268, floorColor: 0x2f4a5a,
+      shop: LEGACY_SHOP['南湾海洋馆'],
       props: [
         P('counter', 252, 322.4, { w: 10, d: 1.2, color: 0x35424e, top: 0x6fb6cc }), P('counter', 288, 322.4, { w: 8, d: 1.2, color: 0x35424e, top: 0x6fb6cc }),
         P('shelf', 238.6, 340, { w: 0.9, d: 8, h: 2.5, rot: 0 }), P('shelf', 297.4, 340, { w: 0.9, d: 8, h: 2.5, rot: 0 }),

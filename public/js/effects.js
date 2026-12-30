@@ -31,6 +31,19 @@ export class Effects {
       smoke: radialTex(128, [[0, 'rgba(225,222,215,0.95)'], [0.45, 'rgba(190,188,182,0.7)'], [0.8, 'rgba(150,148,145,0.25)'], [1, 'rgba(140,140,140,0)']], true),
       blood: radialTex(64, [[0, 'rgba(150,10,10,0.95)'], [0.5, 'rgba(110,8,8,0.6)'], [1, 'rgba(80,5,5,0)']]),
       ring: radialTex(128, [[0, 'rgba(255,255,255,0)'], [0.55, 'rgba(255,255,255,0)'], [0.78, 'rgba(255,255,255,0.9)'], [1, 'rgba(255,255,255,0)']]),
+      // v3.9：粒子 / 血迹 / 血泊贴图
+      soft: radialTex(32, [[0, 'rgba(255,255,255,1)'], [0.45, 'rgba(255,255,255,0.85)'], [1, 'rgba(255,255,255,0)']]),
+      bloodSplat: (() => {
+        const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+        const cx = 64, cy = 64;
+        const grd = g.createRadialGradient(cx, cy, 2, cx, cy, 52);
+        grd.addColorStop(0, 'rgba(96,4,4,0.98)'); grd.addColorStop(0.55, 'rgba(120,8,8,0.85)'); grd.addColorStop(1, 'rgba(90,4,4,0)');
+        g.fillStyle = grd; g.beginPath();
+        for (let i = 0; i <= 26; i++) { const a = i / 26 * 6.283, r = 26 + Math.random() * 20 + (i % 3 === 0 ? 12 : 0); const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r; i ? g.lineTo(x, y) : g.moveTo(x, y); }
+        g.closePath(); g.fill();
+        for (let i = 0; i < 18; i++) { const a = Math.random() * 6.28, d = 26 + Math.random() * 34; g.fillStyle = `rgba(${90 + Math.random() * 40 | 0},${4 + Math.random() * 10 | 0},4,${0.55 + Math.random() * 0.4})`; g.beginPath(); g.ellipse(cx + Math.cos(a) * d, cy + Math.sin(a) * d, 1.5 + Math.random() * 6, 1 + Math.random() * 3.5, a, 0, 6.3); g.fill(); }
+        const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+      })(),
     };
 
     /* ---------- 弹孔 / 焦痕 贴花池 ---------- */
@@ -83,9 +96,9 @@ export class Effects {
     const sm = new THREE.PointsMaterial({ size: 0.075, map: this.tex.glow, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true });
     this.sparkPoints = new THREE.Points(sg, sm); this.sparkPoints.frustumCulled = false; scene.add(this.sparkPoints);
 
-    /* ---------- 烟尘 / 血雾 喷团池 ---------- */
+    /* ---------- 烟尘 / 血雾 喷团池（v3.9：扩到 44 个，容纳枪口硝烟 / 爆炸烟柱 / 血雾） ---------- */
     this.puffs = [];
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0; i < 44; i++) {
       const mat = new THREE.SpriteMaterial({ map: this.tex.smoke, transparent: true, depthWrite: false, opacity: 0 });
       const s = new THREE.Sprite(mat); s.visible = false; scene.add(s);
       this.puffs.push({ s, life: 0, max: 0.5, vx: 0, vy: 0, vz: 0, s0: 0.3, s1: 0.9, op: 0.7 });
@@ -105,8 +118,47 @@ export class Effects {
     this.smokes = [];   // {group, sprites:[{s,base,phase}], pos, radius, life, max, active}
     /* ---------- 燃烧区域 ---------- */
     this.fires = [];    // {group, sprites, light, pos, radius, life, max}
+    this.gases = [];    // v4.0：毒气云 {group, sprites, pos, radius, life, max}（与 smokes 同构，供玩家区域状态检测）
     this.dynamicLights = 0;
     this.fxExtra = [];       // v3.5：徽章技能临时特效（冲击波 / 光束 / 护盾罩 / 血怒光环 / 残影）
+
+    /* ══════════ v3.9：全场景粒子系统 ══════════ */
+    // 血滴 / 肉屑 / 骨渣 / 灰尘颗粒（普通混合 Points，物理：重力 + 落地血迹）
+    this.bitMax = 460;
+    this.bitList = [];
+    this.bitPos = new Float32Array(this.bitMax * 3);
+    this.bitCol = new Float32Array(this.bitMax * 3);
+    const bg = new THREE.BufferGeometry();
+    bg.setAttribute('position', new THREE.BufferAttribute(this.bitPos, 3));
+    bg.setAttribute('color', new THREE.BufferAttribute(this.bitCol, 3));
+    bg.setDrawRange(0, 0);
+    const bm = new THREE.PointsMaterial({ size: 0.105, map: this.tex.soft, vertexColors: true, transparent: true, opacity: 0.96, depthWrite: false, sizeAttenuation: true });
+    this.bitPoints = new THREE.Points(bg, bm); this.bitPoints.frustumCulled = false; this.bitPoints.renderOrder = 3; scene.add(this.bitPoints);
+
+    // 地面血泊 / 墙上血溅 贴花池（36 片）
+    this.bloodDecalMax = 36;
+    this.bloodDecals = []; this.bloodDecalIdx = 0;
+    const bdGeo = new THREE.PlaneGeometry(1, 1);
+    for (let i = 0; i < this.bloodDecalMax; i++) {
+      const mat = new THREE.MeshBasicMaterial({ map: this.tex.bloodSplat, transparent: true, depthWrite: false, opacity: 0.9, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
+      const m = new THREE.Mesh(bdGeo, mat); m.visible = false; m.renderOrder = 3; m.rotation.x = -Math.PI / 2; scene.add(m);
+      this.bloodDecals.push(m);
+    }
+
+    // 空气中的浮尘（跟随镜头的一团微粒，增强光感 / 空气感）
+    this.moteCount = 140;
+    this.motePos = new Float32Array(this.moteCount * 3);
+    this.moteSeed = new Float32Array(this.moteCount * 3);
+    this.moteBox = 18;
+    for (let i = 0; i < this.moteCount; i++) {
+      this.motePos[i * 3] = (Math.random() - 0.5) * this.moteBox; this.motePos[i * 3 + 1] = Math.random() * 7; this.motePos[i * 3 + 2] = (Math.random() - 0.5) * this.moteBox;
+      this.moteSeed[i * 3] = Math.random() * 6.28; this.moteSeed[i * 3 + 1] = 0.15 + Math.random() * 0.45; this.moteSeed[i * 3 + 2] = 0.4 + Math.random() * 1.4;
+    }
+    const mg = new THREE.BufferGeometry();
+    mg.setAttribute('position', new THREE.BufferAttribute(this.motePos, 3));
+    const mm = new THREE.PointsMaterial({ size: 0.045, map: this.tex.soft, color: 0xfff1d6, transparent: true, opacity: 0.38, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true });
+    this.motePoints = new THREE.Points(mg, mm); this.motePoints.frustumCulled = false; scene.add(this.motePoints);
+    this._moteInit = false;
   }
   _addFx(fn, life, onEnd) { const o = { t: 0, life, fn, onEnd }; this.fxExtra.push(o); return o; }
 
@@ -128,6 +180,14 @@ export class Effects {
 
   /* ------------------------------ 命中反馈 ------------------------------ */
   impact(point, normal, mat, kind = 'bullet') {
+    // v3.9：打到肉（布娃娃 / 断肢）→ 血雾血滴
+    if (mat === 'flesh') { this.bloodSpray(point, normal, {}); return; }
+    // v3.8：玻璃 —— 不贴弹孔，爆出冷白色玻璃星屑
+    if (mat === 'glass') {
+      this._sparks(point, normal, 14, 0xcdf2ff, 4.8);
+      this._puff(point, normal, 0xcfeeff, 1, 0.32, 0.35);
+      return;
+    }
     this.decal(point, normal, 'hole', 0.12);
     const n = normal;
     if (mat === 'metal' || mat === 'container') {
@@ -141,9 +201,114 @@ export class Effects {
     }
   }
 
+  /* ------------------------------ v3.8：玻璃整扇碎裂的闪光 + 冷白星屑 ------------------------------ */
+  glassBurst(pos, piece) {
+    this._sparks(pos, [0, 1, 0], 30, 0xd6f3ff, 6.5);
+    this._puff(pos, [0, 0.4, 0], 0xcfeaff, 3, 0.5, 0.4);
+    const fl = this.flashLights[this.flashLightIdx++ % this.flashLights.length];
+    fl.l.position.set(pos[0], pos[1], pos[2]); fl.l.color.setHex(0xbfe8ff);
+    fl.l.intensity = 14; fl.l.visible = true; fl.life = 0.12;
+  }
+
   blood(point, dir, armor = false) {
     const d = [dir[0] || 0, dir[1] || 0, dir[2] || 0];
     this._puff(point, [-d[0] * 0.5, 0.3, -d[2] * 0.5], armor ? 0xffd070 : 0x9a1010, 3, 0.45);
+  }
+
+  /* ══════════════════════════ v3.9：完整粒子特效 ══════════════════════════ */
+  _vecDir(dir) {
+    if (!dir) return [0, 0, 0];
+    if (Array.isArray(dir)) return [dir[0] || 0, dir[1] || 0, dir[2] || 0];
+    return [dir.x || 0, dir.y || 0, dir.z || 0];
+  }
+  _bit(x, y, z, vx, vy, vz, r, g, b, life, kind = 'dust', grav = 13) {
+    if (this.bitList.length >= this.bitMax) this.bitList.shift();
+    this.bitList.push({ x, y, z, vx, vy, vz, r, g, b, life, max: life, kind, grav, pooled: false });
+  }
+  // 地面 / 墙面血泊血溅贴花（y 为平面高度，平面默认朝上）
+  bloodPoolDecal(x, y, z, size = 0.5, normalY = true) {
+    const m = this.bloodDecals[this.bloodDecalIdx++ % this.bloodDecalMax];
+    m.position.set(x, y + 0.012, z);
+    if (normalY) { m.rotation.set(-Math.PI / 2, 0, Math.random() * Math.PI * 2); } else { m.rotation.set(0, Math.random() * Math.PI * 2, 0); }
+    const s = size * (0.8 + Math.random() * 0.5);
+    m.scale.set(s, s, s);
+    m.rotation.z = Math.random() * Math.PI * 2;
+    m.material.color.setHex(0xffffff);
+    m.material.opacity = 0.78 + Math.random() * 0.2;
+    m.visible = true;
+  }
+  // 血液喷溅：沿命中方向的暗红血滴（Points 物理粒子）+ 血雾 + 落地血泊
+  bloodSpray(point, dir, opts = {}) {
+    const d = this._vecDir(dir); const L = Math.hypot(d[0], d[1], d[2]) || 1;
+    const dx = d[0] / L, dy = d[1] / L, dz = d[2] / L;
+    const heavy = !!opts.heavy, hs = opts.hs || opts.part === 'head';
+    const n = heavy ? 26 : hs ? 18 : 12;
+    for (let i = 0; i < n; i++) {
+      const sp = (heavy ? 2.2 : 1.4) + Math.random() * (heavy ? 5.5 : 3.6);
+      const rx = (Math.random() - 0.5) * 2.2, ry = (Math.random() - 0.5) * 1.8 + 0.35, rz = (Math.random() - 0.5) * 2.2;
+      const cr = 0.30 + Math.random() * 0.14, cg = 0.015 + Math.random() * 0.02, cb = 0.015 + Math.random() * 0.02;
+      this._bit(point[0] + (Math.random() - 0.5) * 0.08, point[1] + (Math.random() - 0.5) * 0.08, point[2] + (Math.random() - 0.5) * 0.08,
+        dx * sp * 0.9 + rx, dy * sp * 0.6 + ry + 0.4, dz * sp * 0.9 + rz, cr, cg, cb, 0.45 + Math.random() * 0.5, 'blood', 14);
+    }
+    // 细血雾（喷溅方向）+ 背后飞溅
+    this._puff(point, [dx * 0.4, 0.25, dz * 0.4], 0x8f0d0d, hs ? 3 : 2, heavy ? 0.62 : 0.42, 0.72);
+    if (heavy) {
+      for (let k = 0; k < 4; k++) this._puff([point[0] + (Math.random() - 0.5) * 0.3, point[1] + (Math.random() - 0.5) * 0.35, point[2] + (Math.random() - 0.5) * 0.3], [dx * 0.5 + (Math.random() - 0.5), 0.4, dz * 0.5 + (Math.random() - 0.5)], 0x7a0808, 1, 0.7, 0.8);
+    }
+    // 近地命中直接留一片血泊；否则靠粒子落地时生成
+    const gp = opts.ground;
+    if (gp) this.bloodPoolDecal(gp[0] + (Math.random() - 0.5) * 0.5, gp[1], gp[2] + (Math.random() - 0.5) * 0.5, heavy ? 0.75 + Math.random() * 0.5 : 0.3 + Math.random() * 0.35);
+    else if (point[1] < 0.5) this.bloodPoolDecal(point[0] + (Math.random() - 0.5) * 0.4, 0.012, point[2] + (Math.random() - 0.5) * 0.4, heavy ? 0.7 : 0.28 + Math.random() * 0.3);
+  }
+  // 断肢喷血：大血雾 + 血柱 + 肉屑骨渣 + 地面大片血泊
+  goreBurst(point, dir, ground) {
+    const d = this._vecDir(dir); const L = Math.hypot(d[0], d[1], d[2]) || 1;
+    const dx = d[0] / L, dy = d[1] / L, dz = d[2] / L;
+    for (let i = 0; i < 44; i++) {
+      const sp = 2.0 + Math.random() * 6.5;
+      const rx = (Math.random() - 0.5) * 3.2, ry = Math.random() * 2.4 + 0.5, rz = (Math.random() - 0.5) * 3.2;
+      const flesh = Math.random() < 0.16;
+      const cr = flesh ? 0.55 + Math.random() * 0.18 : 0.30 + Math.random() * 0.15, cg = flesh ? 0.09 + Math.random() * 0.07 : 0.01 + Math.random() * 0.02, cb = flesh ? 0.09 : 0.01 + Math.random() * 0.02;
+      this._bit(point[0] + (Math.random() - 0.5) * 0.16, point[1] + (Math.random() - 0.5) * 0.16, point[2] + (Math.random() - 0.5) * 0.16,
+        dx * sp * 0.6 + rx, dy * sp * 0.5 + ry, dz * sp * 0.6 + rz, cr, cg, cb, 0.6 + Math.random() * 0.7, flesh ? 'flesh' : 'blood', 14);
+    }
+    for (let k = 0; k < 8; k++) this._puff([point[0] + (Math.random() - 0.5) * 0.35, point[1] + (Math.random() - 0.5) * 0.4 + 0.1 * k, point[2] + (Math.random() - 0.5) * 0.35], [dx * 0.4 + (Math.random() - 0.5) * 0.8, 0.6, dz * 0.4 + (Math.random() - 0.5) * 0.8], k % 3 === 0 ? 0xa81414 : 0x7a0808, 1, 0.7 + Math.random() * 0.5, 0.85);
+    const g = ground || [point[0], 0.012, point[2]];
+    this.bloodPoolDecal(g[0], g[1], g[2], 0.95 + Math.random() * 0.6);
+    for (let k = 0; k < 5; k++) this.bloodPoolDecal(g[0] + (Math.random() - 0.5) * 1.4, g[1], g[2] + (Math.random() - 0.5) * 1.4, 0.25 + Math.random() * 0.45);
+    const fl = this.flashLights[this.flashLightIdx++ % this.flashLights.length];
+    fl.l.position.set(point[0], point[1], point[2]); fl.l.color.setHex(0x8a1010); fl.l.intensity = 6; fl.l.visible = true; fl.life = 0.18;
+  }
+  // 断肢持续滴血（每帧少量）
+  bloodDrip(x, y, z, power = 1) {
+    for (let i = 0; i < (power > 1 ? 2 : 1); i++) this._bit(x + (Math.random() - 0.5) * 0.08, y, z + (Math.random() - 0.5) * 0.08, (Math.random() - 0.5) * 0.5 * power, -1.2 - Math.random() * 1.4, (Math.random() - 0.5) * 0.5 * power, 0.32, 0.02, 0.02, 0.8, 'blood', 12);
+  }
+  // 枪口硝烟
+  muzzleSmoke(pos, dir) {
+    const d = this._vecDir(dir); const p = this.puffs[this.puffIdx++ % this.puffs.length];
+    p.s.position.set(pos[0] + d[0] * 0.14, pos[1] + d[1] * 0.14, pos[2] + d[2] * 0.14);
+    p.s.material.color.setHex(0xc7c4bc); p.s.material.map = this.tex.smoke; p.s.material.opacity = 0.22; p.s.visible = true;
+    p.vx = d[0] * 1.5 + (Math.random() - 0.5) * 0.35; p.vy = 0.5 + Math.random() * 0.35; p.vz = d[2] * 1.5 + (Math.random() - 0.5) * 0.35;
+    p.s0 = 0.08; p.s1 = 0.44 + Math.random() * 0.18; p.s.scale.setScalar(p.s0); p.op = 0.24; p.max = 0.5 + Math.random() * 0.3; p.life = p.max;
+    p.s.material.rotation = Math.random() * 6.28;
+  }
+  // 脚步扬尘（室外沥青 / 室内地板）
+  footDust(x, y, z, outdoor = true) {
+    if (this.puffIdx % 2 === 0) this._puff([x + (Math.random() - 0.5) * 0.2, y + 0.04, z + (Math.random() - 0.5) * 0.2], [0, 0.22, 0], outdoor ? 0xb9b3a8 : 0x9a958c, 1, outdoor ? 0.3 : 0.22, outdoor ? 0.2 : 0.16);
+    else this.puffIdx++;
+  }
+  // 爆炸余烬 / 火星（向上飘的发光粒子）
+  embers(point, count = 30, color = 0xffa040, power = 1) {
+    const c = new THREE.Color(color);
+    for (let i = 0; i < count; i++) {
+      if (this.sparkList.length >= this.sparkMax) this.sparkList.shift();
+      const a = Math.random() * 6.28, r = Math.random() * 2.4 * power;
+      this.sparkList.push({
+        x: point[0] + (Math.random() - 0.5) * 0.6, y: point[1] + Math.random() * 0.5, z: point[2] + (Math.random() - 0.5) * 0.6,
+        vx: Math.cos(a) * r, vy: 1.6 + Math.random() * 3.8 * power, vz: Math.sin(a) * r,
+        life: 0.6 + Math.random() * 0.9, max: 1.5, r: c.r * 1.1, g: c.g * 1.05, b: c.b, grav: -1.2,
+      });
+    }
   }
 
   /* ------------------------------ 抛射物 / 枪口 ------------------------------ */
@@ -180,9 +345,21 @@ export class Effects {
     fl.l.position.set(pos[0], pos[1] + 0.5, pos[2]); fl.l.color.setHex(0xffa040);
     fl.l.intensity = 120; fl.l.visible = true; fl.life = 0.35;
     this._sparks(pos, [0, 1, 0], 46, 0xffb050, 12, false);
+    this.embers([pos[0], pos[1] + 0.3, pos[2]], 34, 0xff9a3c, 1.2);          // v3.9：爆炸余烬
+    this.shockwave([pos[0], Math.max(0.03, pos[1] - 0.3), pos[2]], Math.min(radius * 0.9, 7.5), 0xffb060);   // 冲击波尘环
     for (let i = 0; i < 8; i++) {
       const a = Math.random() * 6.28, r = Math.random() * radius * 0.45;
       this._puff([pos[0] + Math.cos(a) * r, pos[1] + 0.4 + Math.random(), pos[2] + Math.sin(a) * r], [Math.cos(a) * 0.4, 1, Math.sin(a) * 0.4], 0x55504a, 1, 2.4, 0.55);
+    }
+    // v3.9：外圈尘浪（贴地向外扩散）+ 大团黑烟柱 + 飞溅碎石粒
+    for (let i = 0; i < 14; i++) {
+      const a = i / 14 * 6.28 + Math.random() * 0.3, rr = radius * (0.28 + Math.random() * 0.32);
+      this._puff([pos[0] + Math.cos(a) * rr, pos[1] + 0.2 + Math.random() * 0.25, pos[2] + Math.sin(a) * rr], [Math.cos(a) * 1.4, 0.35, Math.sin(a) * 1.4], 0xa79c8c, 1, 1.5 + Math.random() * 1.1, 0.42);
+    }
+    for (let i = 0; i < 10; i++) this._puff([pos[0] + (Math.random() - 0.5) * radius * 0.25, pos[1] + 0.6 + i * 0.35, pos[2] + (Math.random() - 0.5) * radius * 0.25], [(Math.random() - 0.5) * 0.5, 1.5, (Math.random() - 0.5) * 0.5], i < 4 ? 0x2e2b28 : 0x4a4641, 1, 2.2 + Math.random() * 1.2, 0.5);
+    for (let i = 0; i < 26; i++) {
+      const a = Math.random() * 6.28, sp = 3 + Math.random() * 8;
+      this._bit(pos[0], pos[1] + 0.15, pos[2], Math.cos(a) * sp, 2 + Math.random() * 5, Math.sin(a) * sp, 0.22, 0.19, 0.15, 0.7 + Math.random() * 0.6, 'dust', 15);
     }
     this.decal([pos[0], 0.01, pos[2]], [0, 1, 0], 'scorch', radius * 0.55);
     this.shake = Math.max(this.shake, 0.6);
@@ -234,6 +411,50 @@ export class Effects {
     this.fires.push({ group, sprites, light, pos: [pos[0], 0, pos[2]], radius, life: duration, max: duration });
   }
 
+  // v4.0 毒气云：黄绿色毒雾，持续 12 秒；进入者中毒（player._tickStatuses 读 this.gases）
+  gasCloud(pos, radius = 4.6, duration = 12) {
+    const group = new THREE.Group();
+    const sprites = [];
+    for (let i = 0; i < 20; i++) {
+      const mat = new THREE.SpriteMaterial({ map: this.tex.smoke, transparent: true, depthWrite: false, opacity: 0, color: 0x9fdc3c });
+      const s = new THREE.Sprite(mat);
+      const a = Math.random() * 6.28, rr = Math.pow(Math.random(), 0.6) * radius * 0.78;
+      s.position.set(Math.cos(a) * rr, 0.45 + Math.random() * 1.7, Math.sin(a) * rr);
+      s.scale.setScalar(radius * (0.85 + Math.random() * 0.65));
+      s.material.rotation = Math.random() * 6.28;
+      group.add(s); sprites.push({ s, base: s.scale.x, phase: Math.random() * 6.28, ys: s.position.y });
+    }
+    group.position.set(pos[0], 0, pos[2]);
+    this.scene.add(group);
+    this.gases.push({ group, sprites, pos: [pos[0], 0, pos[2]], radius, life: duration, max: duration, rise: Math.random() * 6 });
+    // 初始毒气爆散 + 地面绿雾环
+    for (let i = 0; i < 18; i++) { const a = i / 18 * 6.28; this._puff([pos[0] + Math.cos(a) * radius * 0.5, 0.5, pos[2] + Math.sin(a) * radius * 0.5], [Math.cos(a) * 2, 0.3, Math.sin(a) * 2], 0xa8e050, 1, 1.6, 0.3); }
+  }
+
+  // v4.0 冰霜爆裂：蓝白冰晶环 + 冰雾，范围结霜冲击
+  frostBurst(pos, radius = 6.5) {
+    const [x, y, z] = pos;
+    // 冰环（扩散的扁球冲击）
+    const ringGeo = new THREE.RingGeometry(0.4, 0.9, 32);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xbfeaff, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = -Math.PI / 2; ring.position.set(x, Math.max(0.06, y * 0.2), z); this.scene.add(ring);
+    this.fxExtra.push({ t: 0, life: 0.55, fn: (k) => { ring.scale.setScalar(0.5 + k * radius * 1.1); ringMat.opacity = 0.85 * (1 - k); }, onEnd: () => { this.scene.remove(ring); ringGeo.dispose(); ringMat.dispose(); } });
+    // 中心冰雾球
+    const coreGeo = new THREE.SphereGeometry(0.5, 12, 10);
+    const coreMat = new THREE.MeshBasicMaterial({ color: 0xd8f4ff, transparent: true, opacity: 0.7, depthWrite: false, blending: THREE.AdditiveBlending });
+    const core = new THREE.Mesh(coreGeo, coreMat); core.position.set(x, Math.max(0.3, y), z); this.scene.add(core);
+    this.fxExtra.push({ t: 0, life: 0.4, fn: (k) => { core.scale.setScalar(0.4 + k * 2.2); coreMat.opacity = 0.7 * (1 - k); }, onEnd: () => { this.scene.remove(core); coreGeo.dispose(); coreMat.dispose(); } });
+    // 冰晶碎片 / 冷雾
+    for (let i = 0; i < 30; i++) {
+      const a = Math.random() * 6.28, rr = Math.random() * radius * 0.8;
+      const px = x + Math.cos(a) * rr, pz = z + Math.sin(a) * rr;
+      this._puff([px, 0.3 + Math.random() * 1.2, pz], [Math.cos(a) * 0.5, 0.8, Math.sin(a) * 0.5], i % 3 === 0 ? 0xffffff : 0x9fdcff, 1, 1.1, 0.4);
+      this._sparks([px, 0.4 + Math.random() * 1.2, pz], [0, 1, 0], 2, 0xcdefff, 3.2);
+    }
+    const fl = this.flashLights[this.flashLightIdx++ % this.flashLights.length]; fl.l.color.setHex(0xaee4ff); fl.l.position.set(x, y + 1.2, z); fl.l.intensity = 30; fl.l.distance = radius * 2.6; fl.l.visible = true; fl.life = 0.3;
+  }
+
   /* ------------------------------ 内部：粒子 ------------------------------ */
   _sparks(point, normal, count, color, speed = 5, gravity = true) {
     const c = new THREE.Color(color);
@@ -254,7 +475,8 @@ export class Effects {
       const p = this.puffs[this.puffIdx++ % this.puffs.length];
       p.s.position.set(point[0] + (Math.random() - 0.5) * 0.1, point[1], point[2] + (Math.random() - 0.5) * 0.1);
       p.s.material.color.setHex(color);
-      p.s.material.map = color === 0x9a1010 || color === 0xffd070 ? this.tex.blood : this.tex.smoke;
+      const isBlood = color === 0x9a1010 || color === 0xffd070 || (((color >> 16) & 255) > 0x60 && ((color >> 8) & 255) < 0x40 && (color & 255) < 0x40);
+      p.s.material.map = isBlood ? this.tex.blood : this.tex.smoke;
       p.s.material.opacity = opacity; p.s.visible = true;
       p.vx = (dir[0] || 0) * 0.9 + (Math.random() - 0.5) * 0.6;
       p.vy = (dir[1] === undefined ? 0.3 : dir[1]) * 0.7 + 0.2 + Math.random() * 0.3;
@@ -380,7 +602,7 @@ export class Effects {
     this._puff([pos.x, pos.y + 1.1, pos.z], [0, 1, 0], 0x6cf59a, 2, 0.8, 0.4);
   }
 
-  update(dt, time) {
+  update(dt, time, camPos) {
     // 曳光
     for (const t of this.tracers) {
       if (t.life > 0) {
@@ -416,6 +638,54 @@ export class Effects {
     this.sparkPoints.geometry.setDrawRange(0, n);
     this.sparkPoints.geometry.attributes.position.needsUpdate = true;
     this.sparkPoints.geometry.attributes.color.needsUpdate = true;
+
+    // v3.9：血滴 / 肉屑 / 灰尘粒子（重力 + 落地留血泊）
+    const bl = this.bitList;
+    let bn = 0;
+    for (let i = bl.length - 1; i >= 0; i--) {
+      const p = bl[i];
+      p.life -= dt;
+      if (p.life <= 0) { bl.splice(i, 1); continue; }
+      p.vy -= p.grav * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+      if (p.y <= 0.025 && p.vy < 0) {
+        if (p.kind === 'blood' || p.kind === 'flesh') {
+          if (!p.pooled) { p.pooled = true; if (Math.random() < 0.7) this.bloodPoolDecal(p.x, 0.012, p.z, p.kind === 'flesh' ? 0.26 + Math.random() * 0.25 : 0.16 + Math.random() * 0.26); }
+          bl.splice(i, 1); continue;
+        }
+        p.y = 0.025; p.vy *= -0.3; p.vx *= 0.6; p.vz *= 0.6;
+      }
+    }
+    for (let i = 0; i < bl.length && bn < this.bitMax; i++) {
+      const p = bl[i], a = Math.min(1, p.life * 3.2);
+      this.bitPos[bn * 3] = p.x; this.bitPos[bn * 3 + 1] = p.y; this.bitPos[bn * 3 + 2] = p.z;
+      this.bitCol[bn * 3] = p.r * a; this.bitCol[bn * 3 + 1] = p.g * a; this.bitCol[bn * 3 + 2] = p.b * a;
+      bn++;
+    }
+    this.bitPoints.geometry.setDrawRange(0, bn);
+    this.bitPoints.geometry.attributes.position.needsUpdate = true;
+    this.bitPoints.geometry.attributes.color.needsUpdate = true;
+
+    // v3.9：空气中的浮尘（围绕镜头循环漂浮）
+    if (camPos) {
+      const B = this.moteBox, mp = this.motePos, ms = this.moteSeed;
+      if (!this._moteInit) { this._moteInit = true; for (let i = 0; i < this.moteCount; i++) { mp[i * 3] += camPos.x; mp[i * 3 + 1] += camPos.y - 1.2; mp[i * 3 + 2] += camPos.z; } }
+      for (let i = 0; i < this.moteCount; i++) {
+        const ix = i * 3;
+        mp[ix] += Math.sin(time * ms[ix] + i) * dt * 0.12 + dt * 0.05;
+        mp[ix + 1] += Math.sin(time * 0.6 + ms[ix + 1]) * dt * 0.06;
+        mp[ix + 2] += Math.cos(time * ms[ix] + i * 0.7) * dt * 0.12;
+        let dx = mp[ix] - camPos.x, dz = mp[ix + 2] - camPos.z, dy = mp[ix + 1] - (camPos.y - 1.2);
+        if (Math.abs(dx) > B || Math.abs(dz) > B || Math.abs(dy) > 12) {   // 镜头瞬移（重生 / 观战切换）→ 重新铺到镜头周围
+          mp[ix] = camPos.x + (Math.random() - 0.5) * B; mp[ix + 1] = camPos.y - 1.2 + Math.random() * 7; mp[ix + 2] = camPos.z + (Math.random() - 0.5) * B;
+        } else {
+          if (dx > B / 2) mp[ix] -= B; else if (dx < -B / 2) mp[ix] += B;
+          if (dz > B / 2) mp[ix + 2] -= B; else if (dz < -B / 2) mp[ix + 2] += B;
+          if (dy > 7) mp[ix + 1] -= 7; else if (dy < -1.5) mp[ix + 1] += 7;
+        }
+      }
+      this.motePoints.geometry.attributes.position.needsUpdate = true;
+    }
 
     // 烟尘
     for (const p of this.puffs) {
@@ -459,6 +729,30 @@ export class Effects {
         this.smokes.splice(i, 1);
       }
     }
+    // v4.0：毒气云（黄绿色，呼吸 + 缓慢上升毒泡）
+    for (let i = this.gases.length - 1; i >= 0; i--) {
+      const c = this.gases[i];
+      c.life -= dt;
+      const fadeIn = Math.min(1, (c.max - c.life) / 0.5);
+      const fadeOut = Math.min(1, c.life / 2.0);
+      const a = Math.max(0, Math.min(fadeIn, fadeOut));
+      for (const sp of c.sprites) {
+        sp.phase += dt * 0.8;
+        const breathe = 1 + Math.sin(sp.phase + c.rise) * 0.1;
+        sp.s.scale.setScalar(sp.base * breathe);
+        sp.s.material.opacity = 0.78 * a * (0.75 + 0.25 * Math.sin(time * 2.3 + sp.phase));
+        sp.s.position.y = sp.ys + Math.max(0, Math.sin(time * 0.6 + sp.phase)) * 0.35;
+      }
+      if (a > 0.25) {
+        c.bubT = (c.bubT || 0) - dt;
+        if (c.bubT <= 0) { c.bubT = 0.12; const ga = Math.random() * 6.28, gr = Math.random() * c.radius * 0.85; this._puff([c.pos[0] + Math.cos(ga) * gr, 0.15, c.pos[2] + Math.sin(ga) * gr], [0, 0.9, 0], Math.random() < 0.3 ? 0xd8ff70 : 0x7fc42a, 1, 0.6, 0.34); }
+      }
+      if (c.life <= 0) {
+        this.scene.remove(c.group);
+        c.sprites.forEach(sp => sp.s.material.dispose());
+        this.gases.splice(i, 1);
+      }
+    }
     // 燃烧区域
     for (let i = this.fires.length - 1; i >= 0; i--) {
       const f = this.fires[i];
@@ -473,6 +767,14 @@ export class Effects {
         sp.s.material.color.setHSL(0.06 + k * 0.05, 1.0, 0.5 + k * 0.1);
       }
       f.light.intensity = (18 + Math.sin(time * 19) * 7) * a;
+      // v3.9：火焰上方不断飘起余烬火星
+      f.emberT = (f.emberT || 0) - dt;
+      if (f.emberT <= 0 && a > 0.3) {
+        f.emberT = 0.07;
+        const ea = Math.random() * 6.28, er = Math.random() * f.radius * 0.8;
+        this.embers([f.pos[0] + Math.cos(ea) * er, 0.4, f.pos[2] + Math.sin(ea) * er], 2, Math.random() < 0.5 ? 0xff8a30 : 0xffc060, 0.8);
+        if (Math.random() < 0.35) this._puff([f.pos[0] + Math.cos(ea) * er, 1.1, f.pos[2] + Math.sin(ea) * er], [0, 0.9, 0], 0x3a3632, 1, 0.7, 0.28);
+      }
       if (f.life <= 0) {
         this.scene.remove(f.group); this.scene.remove(f.light);
         f.sprites.forEach(sp => sp.s.material.dispose());
@@ -502,9 +804,14 @@ export class Effects {
     for (const o of this.fxExtra) { if (o.onEnd) { try { o.onEnd(o); } catch (e) {} } }
     this.fxExtra = [];
     for (const d of this.decals) d.visible = false;
+    this.bitList.length = 0; this.bitPoints.geometry.setDrawRange(0, 0);
+    for (const b of this.bloodDecals) b.visible = false;
+    this._moteInit = false;
     for (const c of this.smokes) { this.scene.remove(c.group); c.sprites.forEach(sp => sp.s.material.dispose()); }
     this.smokes = [];
     for (const f of this.fires) { this.scene.remove(f.group); this.scene.remove(f.light); f.sprites.forEach(sp => sp.s.material.dispose()); }
     this.fires = [];
+    for (const g of this.gases) { this.scene.remove(g.group); g.sprites.forEach(sp => sp.s.material.dispose()); }
+    this.gases = [];   // v4.0
   }
 }

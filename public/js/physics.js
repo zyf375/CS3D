@@ -48,9 +48,12 @@ export class Physics {
     this.ready = false;
     this.props = [];        // 动态道具（木箱 / 高箱 / 油桶）
     this.grenades = [];     // 飞行中的投掷物刚体
-    this.debris = [];       // 爆炸碎屑
+    this.debris = [];       // 爆炸碎屑（v3.8：含玻璃碎片 · glass 标记）
     this.casings = [];      // 弹壳
+    this.onPropBreak = null;   // v3.8：木箱 / 油桶被击碎回调（音效 / 烟尘由 main.js 注入）
     this.ragdolls = [];     // 布娃娃
+    this.severed = [];      // v3.9：被打断飞出去的手脚刚体
+    this.onSeveredLand = null;   // v3.9：断肢落地回调（血肉落地音效）
     this.vehicles = [];     // 载具（{ rb, mass, ref }）
     this.onPreStep = null;  // 每个物理子步前回调（载具驱动）
     this.onPostStep = null; // 物理步进后回调（载具视觉同步 / 撞击检测）
@@ -122,7 +125,8 @@ export class Physics {
       cd.setMass(pr.mass).setFriction(pr.friction ?? 0.72).setRestitution(pr.restitution ?? 0.08)
         .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
       const col = world.createCollider(cd, rb);
-      const prop = { kind: pr.kind, mat: pr.mat || 'wood', mesh: pr.mesh, rb, col, mass: pr.mass, home: { x: pr.x, y: pr.y, z: pr.z }, prevSpeed: 0 };
+      const hp = pr.kind === 'tall' ? 160 : pr.kind === 'barrel' ? 150 : 115;
+      const prop = { kind: pr.kind, mat: pr.mat || 'wood', mesh: pr.mesh, rb, col, mass: pr.mass, home: { x: pr.x, y: pr.y, z: pr.z }, prevSpeed: 0, hp, maxHp: hp, broken: false, shape: pr.shape, hx: pr.hx || pr.r || 0.4, hy: pr.hy || pr.r || 0.4, hz: pr.hz || pr.r || 0.4 };
       this.bodyOwner.set(col.handle, { kind: 'prop', ref: prop });
       this.props.push(prop);
     }
@@ -181,7 +185,7 @@ export class Physics {
     if (!hit) return null;
     const owner = this.bodyOwner.get(hit.collider.handle) || { kind: 'unknown' };
     // 远程玩家的碰撞胶囊交给 remote.raycast（按头/身/腿分段判定）；布娃娃不挡子弹；静态/自身跳过
-    if (owner.kind === 'static' || owner.kind === 'character' || owner.kind === 'remote' || owner.kind === 'ragdoll') return null;
+    if (owner.kind === 'static' || owner.kind === 'character' || owner.kind === 'remote' || owner.kind === 'ragdoll' || owner.kind === 'limb') return null;
     const n = hit.normal || { x: 0, y: 1, z: 0 };
     return { t: hit.timeOfImpact, normal: [n.x, n.y, n.z], owner, mat: owner.kind === 'prop' ? owner.ref.mat : owner.kind === 'ragdoll' ? 'flesh' : 'metal' };
   }
@@ -278,28 +282,113 @@ export class Physics {
     this.casings.push(c);
     while (this.casings.length > 40) this._dropThing(this.casings.shift(), 'casing');
   }
+  /* ══════════ v3.8：通用碎片刚体（按材质：混凝土块 / 木板条 / 金属片 / 沙粒 / 玻璃片）══════════ */
+  _spawnDebrisPiece(px, py, pz, sx, sy, sz, mat, color, vx, vy, vz, life = 5.5, glass = false) {
+    const R = this.R, world = this.world;
+    if (!this._debMats) this._debMats = {};
+    const key = 'deb_' + mat;
+    let m = this._debMats[key];
+    if (!m) {
+      if (glass) {
+        m = this._debMats[key] = new THREE.MeshPhysicalMaterial({ color, roughness: 0.04, metalness: 0.0, transparent: true, opacity: 0.55, emissive: 0x2a6d8f, emissiveIntensity: 0.55, depthWrite: false, side: THREE.DoubleSide });
+      } else {
+        m = this._debMats[key] = new THREE.MeshStandardMaterial({ color, roughness: mat === 'metal' ? 0.42 : 0.86, metalness: mat === 'metal' ? 0.72 : 0.02 });
+      }
+    }
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m);
+    mesh.position.set(px, py, pz); mesh.castShadow = !glass; this.scene.add(mesh);
+    const rb = world.createRigidBody(R.RigidBodyDesc.dynamic()
+      .setTranslation(px, py, pz)
+      .setLinvel(vx, vy, vz)
+      .setAngvel({ x: Math.random() * 18 - 9, y: Math.random() * 18 - 9, z: Math.random() * 18 - 9 })
+      .setLinearDamping(glass ? 0.28 : 0.1).setAngularDamping(glass ? 0.6 : 0.3));
+    const rest = mat === 'metal' ? 0.36 : mat === 'glass' ? 0.16 : mat === 'wood' ? 0.26 : 0.16;
+    const col = world.createCollider(R.ColliderDesc.cuboid(sx / 2, Math.max(0.008, sy / 2), sz / 2)
+      .setMass(glass ? 0.035 : 0.12).setRestitution(rest).setFriction(mat === 'glass' ? 0.32 : 0.8), rb);
+    this.bodyOwner.set(col.handle, { kind: 'debris' });
+    const d = { mesh, rb, col, life, glass };
+    this.debris.push(d);
+    return d;
+  }
   spawnDebris(x, y, z, count = 10, color = 0x8a6e4a, power = 4.2, mat = 'wood') {
     if (!this.ready) return;
-    const R = this.R, world = this.world;
-    const key = 'deb_' + mat;
-    if (!this._debMats) this._debMats = {};
-    const m = this._debMats[key] || (this._debMats[key] = new THREE.MeshStandardMaterial({ color, roughness: mat === 'metal' ? 0.45 : 0.85, metalness: mat === 'metal' ? 0.7 : 0.02 }));
     for (let i = 0; i < count; i++) {
-      const sx = 0.04 + Math.random() * 0.09, sy = 0.015 + Math.random() * 0.03, sz = 0.05 + Math.random() * 0.12;
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m);
-      const px = x + (Math.random() - 0.5) * 0.6, py = Math.max(0.08, y + Math.random() * 0.4), pz = z + (Math.random() - 0.5) * 0.6;
-      mesh.position.set(px, py, pz); mesh.castShadow = true; this.scene.add(mesh);
-      const a = Math.random() * Math.PI * 2, sp = power * (0.35 + Math.random() * 0.85);
-      const rb = world.createRigidBody(R.RigidBodyDesc.dynamic()
-        .setTranslation(px, py, pz)
-        .setLinvel(Math.cos(a) * sp, power * (0.45 + Math.random() * 0.8), Math.sin(a) * sp)
-        .setAngvel({ x: Math.random() * 16 - 8, y: Math.random() * 16 - 8, z: Math.random() * 16 - 8 })
-        .setLinearDamping(0.1).setAngularDamping(0.3));
-      const col = world.createCollider(R.ColliderDesc.cuboid(sx / 2, sy / 2, sz / 2).setMass(0.12).setRestitution(0.28).setFriction(0.8), rb);
-      this.bodyOwner.set(col.handle, { kind: 'debris' });
-      this.debris.push({ mesh, rb, col, life: 5.5 });
+      // 按材质给不同形状的碎块（混凝土块 / 木板条 / 金属片 / 沙粒）
+      let sx, sy, sz;
+      if (mat === 'wood') { sx = 0.07 + Math.random() * 0.13; sy = 0.025 + Math.random() * 0.035; sz = 0.16 + Math.random() * 0.36; if (Math.random() < 0.5) { const t = sx; sx = sz; sz = t; } }
+      else if (mat === 'metal') { sx = 0.1 + Math.random() * 0.22; sy = 0.012 + Math.random() * 0.012; sz = 0.1 + Math.random() * 0.22; }
+      else if (mat === 'sand') { sx = 0.05 + Math.random() * 0.07; sy = 0.05 + Math.random() * 0.07; sz = 0.05 + Math.random() * 0.07; }
+      else { sx = 0.08 + Math.random() * 0.2; sy = 0.05 + Math.random() * 0.13; sz = 0.08 + Math.random() * 0.2; }
+      const px = x + (Math.random() - 0.5) * 0.7, py = Math.max(0.08, y + Math.random() * 0.5), pz = z + (Math.random() - 0.5) * 0.7;
+      const a = Math.random() * Math.PI * 2, sp = power * (0.35 + Math.random() * 0.9);
+      this._spawnDebrisPiece(px, py, pz, sx, sy, sz, mat, color, Math.cos(a) * sp, power * (0.45 + Math.random() * 0.85), Math.sin(a) * sp, 5.5, false);
     }
-    while (this.debris.length > 56) this._dropThing(this.debris.shift(), 'debris');
+    while (this.debris.length > 72) this._dropThing(this.debris.shift(), 'debris');
+  }
+
+  /* ══════════ v3.8：玻璃整扇碎裂（透明玻璃碎片刚体 · 沿冲击方向双侧散射）══════════ */
+  spawnGlassShatter(b, piece, opts = {}) {
+    if (!this.ready || !b) return;
+    const alongX = (b.maxX - b.minX) >= (b.maxZ - b.minZ);
+    const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2, cz = (b.minZ + b.maxZ) / 2;
+    const w = alongX ? (b.maxX - b.minX) : (b.maxZ - b.minZ), h = b.maxY - b.minY;
+    const color = 0xbfe8ff;
+    const n = opts.small ? 6 : Math.min(34, Math.max(18, Math.round(w * h * 3.4)));
+    const side = Math.random() < 0.5 ? 1 : -1;
+    const normOff = alongX ? 0.24 : 0.24;   // 出生在墙外表面之外，避免与砖墙穿插
+    for (let i = 0; i < n; i++) {
+      const u = Math.random(), v = Math.random();
+      const py = b.minY + 0.04 + (h - 0.08) * v;
+      const px = alongX ? b.minX + (b.maxX - b.minX) * u : cx + side * normOff;
+      const pz = alongX ? cz + side * normOff : b.minZ + (b.maxZ - b.minZ) * u;
+      const tri = Math.random() < 0.5;
+      const sx = tri ? 0.14 + Math.random() * 0.3 : 0.035 + Math.random() * 0.05;
+      const sz = tri ? 0.1 + Math.random() * 0.24 : 0.12 + Math.random() * 0.3;
+      const vn = side * (1.0 + Math.random() * 3.0), vt = (Math.random() - 0.5) * 2.5;
+      const vy = opts.small ? 0.6 + Math.random() * 1.6 : -0.5 + Math.random() * 2.4;
+      this._spawnDebrisPiece(px, py, pz, sx, 0.01 + Math.random() * 0.012, sz, 'glass', color,
+        (alongX ? 0 : vn) + (alongX ? vt : 0), vy, (alongX ? vn : 0) + (alongX ? 0 : vt), 4.6, true);
+    }
+    // 玻璃碎片池：最多保留 48 片，超过的从最旧开始清
+    let gc = 0;
+    for (let i = this.debris.length - 1; i >= 0; i--) {
+      if (!this.debris[i].glass) continue;
+      gc++; if (gc > 48) this._dropThing(this.debris.splice(i, 1)[0], 'debris');
+    }
+    while (this.debris.length > 90) this._dropThing(this.debris.shift(), 'debris');
+  }
+
+  /* ══════════ v3.8：动态道具损坏（木箱劈裂 / 高箱散架 / 油桶压扁炸开）══════════ */
+  damageProp(prop, dmg, dir = null) {
+    if (!prop || prop.broken || !this.ready) return false;
+    prop.hp -= dmg;
+    if (prop.hp > 0) return false;
+    this._breakProp(prop, dir);
+    return true;
+  }
+  _breakProp(prop, dir) {
+    if (prop.broken) return;
+    prop.broken = true;
+    let t = { x: prop.home.x, y: prop.home.y, z: prop.home.z };
+    try { t = prop.rb.translation(); } catch (e) {}
+    const mat = prop.mat === 'metal' ? 'metal' : 'wood';
+    const col = mat === 'metal' ? 0x87919c : 0x9a7444;
+    this.bodyOwner.delete(prop.col.handle);
+    try { this.world.removeRigidBody(prop.rb); } catch (e) {}
+    const i = this.props.indexOf(prop); if (i >= 0) this.props.splice(i, 1);
+    if (prop.mesh && prop.mesh.parent) prop.mesh.parent.remove(prop.mesh);
+    const hx = prop.hx, hy = prop.hy, hz = prop.hz;
+    const n = mat === 'wood' ? 16 : 12;
+    for (let k = 0; k < n; k++) {
+      const a = Math.random() * Math.PI * 2, sp = 1.4 + Math.random() * 3.4;
+      const sx = mat === 'wood' ? 0.05 + Math.random() * 0.06 : 0.1 + Math.random() * 0.14;
+      const sy = mat === 'wood' ? 0.02 + Math.random() * 0.02 : 0.012 + Math.random() * 0.014;
+      const sz = mat === 'wood' ? (prop.kind === 'tall' ? 0.5 + Math.random() * 0.5 : 0.26 + Math.random() * 0.3) : 0.14 + Math.random() * 0.16;
+      const px = t.x + (Math.random() - 0.5) * hx * 1.5, py = Math.max(0.1, t.y + (Math.random() - 0.5) * hy * 1.6), pz = t.z + (Math.random() - 0.5) * hz * 1.5;
+      this._spawnDebrisPiece(px, py, pz, sx, sy, sz, mat, col,
+        Math.cos(a) * sp + (dir ? dir.x * 2.2 : 0), 1.4 + Math.random() * 2.8, Math.sin(a) * sp + (dir ? dir.z * 2.2 : 0), 5.5, false);
+    }
+    if (this.onPropBreak) { try { this.onPropBreak(prop, t, dir); } catch (e) {} }
   }
   _dropThing(t, kind) {
     if (!t) return;
@@ -345,7 +434,12 @@ export class Physics {
       accent: new THREE.MeshStandardMaterial({ color: C.accent, emissive: C.accent, emissiveIntensity: 0.45, roughness: 0.6 }),
       boot: new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.85 }),
     };
+    // v3.9：已经断掉的手 / 脚不再生成布娃娃对应刚体（留给飞出去的断肢）
+    const miss = o.missing || {};
+    const missingPart = (n) => (miss.armL && (n === 'uarmL' || n === 'larmL')) || (miss.armR && (n === 'uarmR' || n === 'larmR')) ||
+      (miss.legL && (n === 'ulegL' || n === 'llegL')) || (miss.legR && (n === 'ulegR' || n === 'llegR')) || !!miss[n];
     for (const P of RAG_PARTS) {
+      if (missingPart(P.n)) continue;
       const wp = toWorld(P.p);
       const rb = world.createRigidBody(R.RigidBodyDesc.dynamic()
         .setTranslation(wp.x, wp.y, wp.z).setRotation(qYaw)
@@ -405,6 +499,7 @@ export class Physics {
     const joints = [];
     for (const [a, b, anchor, type] of RAG_JOINTS) {
       const A = parts[a], B = parts[b];
+      if (!A || !B) continue;   // v3.9：断肢关节不再连接
       const p1 = { x: anchor[0] - A.p.p[0], y: anchor[1] - A.p.p[1], z: anchor[2] - A.p.p[2] };
       const p2 = { x: anchor[0] - B.p.p[0], y: anchor[1] - B.p.p[1], z: anchor[2] - B.p.p[2] };
       const jd = type === 'revolute' ? R.JointData.revolute(p1, p2, { x: 1, y: 0, z: 0 }) : R.JointData.spherical(p1, p2);
@@ -449,6 +544,68 @@ export class Physics {
     }
   }
 
+  /* ═══════════════ v3.9：断肢刚体（被打断飞出去的手 / 脚，Rapier3D 真实翻滚落地） ═══════════════ */
+  spawnSeveredLimb(o = {}) {
+    if (!this.ready) return null;
+    const R = this.R, world = this.world;
+    const part = o.part || 'armR', isArm = part === 'armL' || part === 'armR';
+    const team = o.team || 'T', C = RAG_COLORS[team] || RAG_COLORS.T;
+    if (!this._sevGeo) {
+      this._sevGeo = {
+        arm: new THREE.CapsuleGeometry(0.062, 0.28, 5, 10),
+        leg: new THREE.CapsuleGeometry(0.086, 0.44, 5, 12),
+        hand: new THREE.SphereGeometry(0.062, 8, 6),
+        boot: new THREE.BoxGeometry(0.17, 0.12, 0.28),
+        stump: new THREE.SphereGeometry(0.072, 10, 8),
+        bone: new THREE.CylinderGeometry(0.02, 0.016, 0.12, 6),
+      };
+    }
+    const skinCol = o.npc ? 0xc08a62 : (team === 'CT' ? 0xe2b48c : 0xc08a62);
+    const skinM = new THREE.MeshStandardMaterial({ color: skinCol, roughness: 0.72 });
+    const clothM = new THREE.MeshStandardMaterial({ color: team === 'CT' || o.cop ? 0x2b3a52 : 0x6b5233, roughness: 0.86 });
+    const pantsM = new THREE.MeshStandardMaterial({ color: team === 'CT' || o.cop ? 0x1c2634 : 0x5d4c38, roughness: 0.9 });
+    const bootM = new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.8 });
+    const goreM = new THREE.MeshStandardMaterial({ color: 0x6e0c0c, roughness: 0.42 });
+    const boneM = new THREE.MeshStandardMaterial({ color: 0xe0d6c2, roughness: 0.6 });
+    const g = new THREE.Group();
+    const hh = isArm ? 0.14 : 0.22, rr = isArm ? 0.062 : 0.086;
+    const bodyM = new THREE.Mesh(this._sevGeo[isArm ? 'arm' : 'leg'], isArm ? (team === 'T' && !o.cop ? skinM : clothM) : pantsM);
+    bodyM.castShadow = true; g.add(bodyM);
+    if (isArm) {   // 手套 / 手
+      const hand = new THREE.Mesh(this._sevGeo.hand, team === 'T' ? skinM : bootM); hand.position.y = -hh - 0.02; hand.scale.set(0.95, 1.15, 0.8); g.add(hand);
+    } else {       // 靴子
+      const boot = new THREE.Mesh(this._sevGeo.boot, bootM); boot.position.set(0, -hh - 0.02, -0.04); g.add(boot);
+    }
+    // 断面：暗红血肉 + 露出的白骨
+    const stump = new THREE.Mesh(this._sevGeo.stump, goreM); stump.position.y = hh + 0.005; stump.scale.set(1.0, 0.65, 1.0); g.add(stump);
+    const bone = new THREE.Mesh(this._sevGeo.bone, boneM); bone.position.y = hh + 0.03; g.add(bone);
+    const yaw = o.yaw || 0;
+    const rb = world.createRigidBody(R.RigidBodyDesc.dynamic()
+      .setTranslation(o.x || 0, o.y || 1, o.z || 0)
+      .setRotation({ x: Math.random() * 0.8 - 0.4, y: Math.sin(yaw / 2), z: Math.random() * 0.8 - 0.4, w: Math.cos(yaw / 2) })
+      .setLinvel((o.dir ? o.dir.x * 4.2 : (Math.random() - 0.5) * 2), 2.6 + Math.random() * 1.6, (o.dir ? o.dir.z * 4.2 : (Math.random() - 0.5) * 2))
+      .setAngvel({ x: (Math.random() - 1) * 9, y: (Math.random() - 0.5) * 6, z: (Math.random() - 0.5) * 9 })
+      .setLinearDamping(0.18).setAngularDamping(0.55).setCcdEnabled(false));
+    const cd = R.ColliderDesc.capsule(isArm ? 0.13 : 0.21, isArm ? 0.065 : 0.088).setMass(isArm ? 2.2 : 4.2)
+      .setFriction(0.85).setRestitution(0.06).setCollisionGroups(0x00020001).setActiveEvents(R.ActiveEvents.COLLISION_EVENTS);
+    const col = world.createCollider(cd, rb);
+    this.bodyOwner.set(col.handle, { kind: 'limb' });
+    this.scene.add(g);
+    const s = { g, rb, col, life: 24, maxLife: 24, prevSpeed: 0, part, isArm };
+    this.severed.push(s);
+    while (this.severed.length > 16) this._removeSevered(this.severed.shift());
+    const t = rb.translation(), q = rb.rotation(); g.position.set(t.x, t.y, t.z); g.quaternion.set(q.x, q.y, q.z, q.w);
+    return s;
+  }
+  _removeSevered(s) {
+    if (!s || s.dead) return;
+    s.dead = true;
+    this.scene.remove(s.g);
+    try { s.g.traverse(o => { if (o.isMesh && o.material && o.material.dispose && !o.material.__shared) o.material.dispose(); }); } catch (e) {}
+    this.bodyOwner.delete(s.col.handle);
+    try { this.world.removeRigidBody(s.rb); } catch (e) {}
+  }
+
   /* =============================== 爆炸冲击波 =============================== */
   // 对范围内所有动态物体 / 布娃娃 / 投掷物施加按距离衰减的冲量；返回是否有人被推
   applyExplosion(x, y, z, radius, power = 7.0, debris = false) {
@@ -462,14 +619,15 @@ export class Physics {
       const f = Math.pow(Math.max(0, 1 - d / radius), 1.35);
       return { dx: dx / d, dy: dy / d, dz: dz / d, f, d };
     };
-    // 动态道具
-    for (const p of this.props) {
+    // 动态道具（v3.8：先造成冲击伤害 —— 木箱 / 油桶在爆炸中会直接碎裂）
+    for (const p of [...this.props]) {
       const t = p.rb.translation();
       const w = fall(t.x, t.y, t.z); if (!w) continue;
       const s = power * w.f * p.mass;
       p.rb.applyImpulse({ x: w.dx * s, y: (w.dy * 0.6 + 0.55) * s, z: w.dz * s }, true);
       p.rb.applyTorqueImpulse({ x: (Math.random() - 0.5) * s * 0.35, y: (Math.random() - 0.5) * s * 0.25, z: (Math.random() - 0.5) * s * 0.35 }, true);
       p.rb.wakeUp();
+      if (p.hp !== undefined && w.f > 0.22) this.damageProp(p, 240 * w.f, { x: w.dx, z: w.dz });
     }
     // 碎屑 / 弹壳 / 飞行中的投掷物
     const pushOne = (rb, mass) => {
@@ -478,6 +636,7 @@ export class Physics {
       rb.applyImpulse({ x: w.dx * s, y: (w.dy * 0.6 + 0.6) * s, z: w.dz * s }, true); rb.wakeUp();
     };
     for (const d of this.debris) pushOne(d.rb, 0.12);
+    for (const s of this.severed) pushOne(s.rb, s.isArm ? 2.2 : 4.2);   // v3.9：断肢也被爆炸掀飞
     for (const g of this.grenades) pushOne(g.rb, 0.38);
     // 载具（质量大，按 0.7 倍冲量掀翻/推动）
     for (const v of this.vehicles) {
@@ -502,6 +661,7 @@ export class Physics {
   /* ================================ 每帧步进 ================================ */
   update(dt) {
     if (!this.ready) return;
+    this._now = (this._now || 0) + dt;
     const world = this.world;
     // 固定步长 1/60 累积（高帧率下稳定，低帧率最多补 3 步）
     this.acc = Math.min(this.acc + dt, this._step * 3);
@@ -511,6 +671,7 @@ export class Physics {
       // 记录步前速度（用于碰撞音效）
       for (const g of this.grenades) g.prevSpeed = Math.hypot(g.rb.linvel().x, g.rb.linvel().y, g.rb.linvel().z);
       for (const p of this.props) p.prevSpeed = Math.hypot(p.rb.linvel().x, p.rb.linvel().y, p.rb.linvel().z);
+      for (const s of this.severed) s.prevSpeed = Math.hypot(s.rb.linvel().x, s.rb.linvel().y, s.rb.linvel().z);
       if (this.onPreStep) this.onPreStep(this._step);
       world.step(this.eventQueue);
       this.eventQueue.drainCollisionEvents((h1, h2, started) => {
@@ -526,6 +687,8 @@ export class Physics {
             }
           } else if (o.kind === 'prop' && other && other.kind !== 'prop' && o.ref.prevSpeed > 1.6) {
             this.onPropImpact && this.onPropImpact(o.ref, o.ref.prevSpeed);
+          } else if (o.kind === 'limb' && other && other.kind !== 'limb' && o.ref.prevSpeed > 1.8) {
+            if (!o.ref._landCd || this._now - o.ref._landCd > 0.25) { o.ref._landCd = this._now || 0; this.onSeveredLand && this.onSeveredLand(o.ref, o.ref.prevSpeed); }
           }
         }
       });
@@ -557,6 +720,15 @@ export class Physics {
       c.mesh.position.set(t.x, t.y, t.z); c.mesh.quaternion.set(q.x, q.y, q.z, q.w);
       c.life -= dt;
       if (c.life <= 0) { this._dropThing(c, 'casing'); this.casings.splice(i, 1); }
+    }
+    // v3.9：断肢刚体同步 / 淡出
+    for (let i = this.severed.length - 1; i >= 0; i--) {
+      const sv = this.severed[i];
+      const t = sv.rb.translation(), q = sv.rb.rotation();
+      sv.g.position.set(t.x, t.y, t.z); sv.g.quaternion.set(q.x, q.y, q.z, q.w);
+      sv.life -= dt;
+      if (sv.life < 2.0) sv.g.scale.setScalar(Math.max(0.02, sv.life / 2.0));
+      if (sv.life <= 0) { this._removeSevered(sv); this.severed.splice(i, 1); }
     }
     for (let i = this.ragdolls.length - 1; i >= 0; i--) {
       const rd = this.ragdolls[i];

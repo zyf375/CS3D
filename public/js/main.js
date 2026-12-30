@@ -75,7 +75,16 @@ async function boot() {
     const t = pr.rb.translation();
     G.sfx.spatial('land', t.x, t.y, t.z, { vol: Math.min(0.8, 0.12 + speed / 11), maxDist: 38, rate: pr.kind === 'barrel' ? 0.78 : 1.05 });
   };
+  // v3.8：木箱 / 高箱 / 油桶被子弹或爆炸打碎 → 材质破裂声 + 烟尘（碎片由 physics 生成）
+  G.physics.onPropBreak = (pr, t, dir) => {
+    const wood = pr.mat !== 'metal';
+    G.sfx.spatial(wood ? 'break_wood' : 'break_metal', t.x, Math.max(0.3, t.y), t.z, { vol: 0.9, maxDist: 55 });
+    if (G.effects && G.effects.smokeCloud) G.effects.smokeCloud([t.x, Math.max(0.4, t.y), t.z], wood ? 1.7 : 1.2, 5);
+  };
+  // v3.9：断肢刚体落地 → 血肉落地声
+  G.physics.onSeveredLand = (sv, speed) => { try { const t = sv.rb.translation(); G.sfx.spatial('gore_splat', t.x, Math.max(0.15, t.y), t.z, { vol: Math.min(0.95, 0.35 + speed / 9), maxDist: 42, rate: 0.88 + Math.random() * 0.25 }); } catch (e) {} };
   G.remote = new RemoteManager(engine.scene, G.map, G.effects, G.sfx, G.physics);
+  // v3.9：本地打断别人手脚（单人 / 警员 / NPC）→ 不联网；联机由服务器权威广播 limb 给所有人
 
   await step(90, '装配全部武器（36 种）· 城市载具（58 辆可驾驶）· 物品 / 背包 / 搜刮 / 商店 · 警力系统…');
   G.player = new Player(engine, G.map, G.effects, G.sfx, G.remote, null, { team: 'T', physics: G.physics });
@@ -808,6 +817,20 @@ function wireNet(net) {
   });
   net.on('vital', (m) => G.player.setVital(m.hp, m.armor, m.helmet, m.alive));
   net.on('hurt', (m) => G.player.onHurt(m));
+  // v4.0：服务器权威状态列表（负面状态计时 / 解除）与持续伤害结算
+  net.on('status', (m) => {
+    if (!m || !Array.isArray(m.list)) return;
+    if (m.id === G.myId) { if (G.player.setServerStatuses) G.player.setServerStatuses(m.list); }
+    else if (G.remote.setStatus) G.remote.setStatus(m.id, m.list);
+  });
+  net.on('dot', (m) => { if (m && G.player.onDot) G.player.onDot(m); });
+  // v3.9：服务器权威断肢广播 —— 被打的人屏幕大出血 + 肢体残障；其他人看到断臂断腿 + 断肢飞出
+  net.on('limb', (m) => {
+    if (!m || !m.part) return;
+    if (m.id === G.myId) { G.player.onLimbSevered(m.part); return; }
+    const r = G.remote.players.get(m.id);
+    if (r && r.alive) G.remote.severRemote(m.id, m.part, null);
+  });
   net.on('kill', (m) => {
     const w = WEAPONS[m.weapon];
     G.hud.killfeed(m.killerName, m.victimName, w ? w.cn : (m.weapon || '击杀'), m.hs, m.killer === G.myId || m.victim === G.myId);
@@ -827,6 +850,7 @@ function wireNet(net) {
     const def = WEAPONS[m.weapon]; if (!def) return;
     const mp = G.remote.getMuzzlePos(r);
     G.effects.muzzleFlash(mp, null, { size: def.type === 'sniper' ? 0.55 : def.type === 'pistol' ? 0.25 : 0.42, light: 10 });
+    if (G.effects.muzzleSmoke && def.type !== 'knife') G.effects.muzzleSmoke(mp, { x: -Math.sin(r.yaw), y: 0.05, z: -Math.cos(r.yaw) });   // v3.9：远处玩家开枪的枪口硝烟
     G.sfx.spatial(def.type === 'knife' ? 'knife' : (def.sound || 'rifle'), mp[0], mp[1], mp[2], { vol: 0.95, maxDist: 85 });
   });
   net.on('boom', (m) => {
@@ -866,6 +890,15 @@ function wireNet(net) {
       G.player.applyFlash(x, y, z, 9, 3.4);
       G.player.applyStun(x, y, z, 9, 2.8);
       if (dist < 22) { G.effects.shake = Math.max(G.effects.shake, 0.5 * (1 - dist / 22)); }
+    } else if (kind === 'gas') {
+      // v4.0：毒气弹 —— 绿色毒气云持续 12 秒（area 状态由服务器 status + 本地 gases 检测双重生效）
+      G.effects.gasCloud([x, 0, z], 4.6, 12);
+      G.sfx.spatial('gas', x, y, z, { vol: 0.95, maxDist: 55 });
+    } else if (kind === 'cryo') {
+      // v4.0：冰霜弹 —— 冰爆范围冻伤
+      G.effects.frostBurst([x, y, z], 6.5);
+      G.sfx.spatial('frost', x, y, z, { vol: 1.0, maxDist: 60 });
+      if (dist < 6.5) G.effects.shake = Math.max(G.effects.shake, 0.25);
     } else if (kind === 'decoy') {
       // v3.7：诱饵手雷 —— 模拟枪声把警察 / 对手吸引过去
       G.sfx.spatial('pistol', x, y, z, { vol: 1.0, maxDist: 95 });
@@ -1087,7 +1120,7 @@ function frame(now) {
     if (G.trench) G.trench.update(dt); // v2.6：阵地战建筑动画 / 受击上送 / HP 面板
     if (G.c4) G.c4.update(dt, t);       // v3.7：C4 倒计时 / 蜂鸣 / 拆弹进度 / 爆炸
     if (!G.spec) updatePrompt();
-    G.effects.update(dt, t);
+    G.effects.update(dt, t, G.engine.camera.position);   // v3.9：浮尘粒子跟随镜头
     G.hud.update(dt, t);
     if (G.p2p) G.p2p.tick(now);   // v3.2：P2P 保活 / 对等端 RTT / 失败重试
     if (now - G.netHudT > 250) { G.netHudT = now; updateNetHud(now); }   // v3.2：网络 HUD 4Hz 刷新
@@ -1100,6 +1133,13 @@ function frame(now) {
     } else {
       G.sfx.setListener(G.player.pos.x, G.player.pos.y + G.player.eyeH, G.player.pos.z, G.player.yaw);
       G.engine.setShadowFocus(G.player.pos.x, G.player.pos.z);   // v2.1：阴影相机跟随玩家（720m 大地图处处有影子）
+    }
+    // v3.8：空间声学 —— 室外 / 室内 / 地下 / 楼梯 / 高架桥面 自动切换（干声低通 + 混响 + 地下回声）
+    if (G.map.spaceAt) {
+      const lp = G.spec && G.engine.camera ? G.engine.camera.position : G.player.pos;
+      const ly = (G.spec && G.engine.camera) ? lp.y : G.player.pos.y + G.player.eyeH;
+      G._spaceT = (G._spaceT || 0) + dt;
+      if (G._spaceT > 0.12) { G._spaceT = 0; G.sfx.setSpace(G.map.spaceAt(lp.x, ly, lp.z)); }
     }
   }
   G.engine.render();

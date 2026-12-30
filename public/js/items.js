@@ -28,10 +28,11 @@ export const AMMO_WEAPONS = {
 
 export const ITEMS = {
   // ── 医疗 ──
-  bandage:    { name: '绷带', rarity: 'common', cat: 'med', price: 40, value: 20, stack: 5, heal: 25, ico: '✚', desc: '恢复 25 点生命' },
-  medkit:     { name: '急救包', rarity: 'uncommon', cat: 'med', price: 220, value: 110, stack: 3, heal: 60, ico: '✚', desc: '恢复 60 点生命' },
+  bandage:    { name: '绷带', rarity: 'common', cat: 'med', price: 40, value: 20, stack: 5, heal: 25, cure: ['bleed'], ico: '✚', desc: '恢复 25 点生命并止血（解除持续流血）' },
+  medkit:     { name: '急救包', rarity: 'uncommon', cat: 'med', price: 220, value: 110, stack: 3, heal: 60, cure: ['bleed', 'burn', 'poison', 'frost'], regenT: 6, ico: '✚', desc: '恢复 60 点生命；清除流血 / 灼烧 / 中毒 / 冻伤，6 秒内持续再生（每秒 +2）' },
+  antidote:   { name: '解毒剂', rarity: 'uncommon', cat: 'med', price: 110, value: 55, stack: 3, heal: 10, cure: ['poison', 'choked', 'bleed'], ico: '☣', desc: '恢复 10 点生命；中和毒素（解除中毒 / 呛烟 / 流血）' },
   painkiller: { name: '止痛药', rarity: 'uncommon', cat: 'med', price: 120, value: 60, stack: 3, heal: 15, buff: 'pain', buffT: 10, ico: '✜', desc: '恢复 15 生命；10 秒内受到的伤害 -30%' },
-  adrenaline: { name: '肾上腺素', rarity: 'rare', cat: 'med', price: 180, value: 90, stack: 3, buff: 'adrenaline', buffT: 12, ico: '⚡', desc: '12 秒内移动速度 +25%' },
+  adrenaline: { name: '肾上腺素', rarity: 'rare', cat: 'med', price: 180, value: 90, stack: 3, buff: 'adrenaline', buffT: 12, cure: ['stun', 'concuss', 'knockdown', 'frost'], ico: '⚡', desc: '12 秒内移动速度 +25%；强效兴奋解除眩晕 / 脑震荡 / 倒地 / 冻伤' },
   armor_plate:{ name: '防弹插板', rarity: 'rare', cat: 'med', price: 300, value: 150, stack: 3, armor: 50, ico: '⛨', desc: '修复 50 点护甲（上限 100）' },
   // ── 弹药盒 ──
   ammo_556:   { name: '5.56 弹药盒', rarity: 'common', cat: 'ammo', price: 60, value: 30, stack: 5, ammoType: 'rifle556', ammoN: 30, ico: '▮', desc: '为加利尔 / FAMAS / M4A4 / 机枪补充 30 发备弹' },
@@ -61,7 +62,7 @@ export const ITEMS = {
   ssd:        { name: '固态硬盘', rarity: 'common', cat: 'valuable', value: 340, stack: 1, ico: '▤', desc: '2TB NVMe，拆机件' },
   doc_folder: { name: '项目标书', rarity: 'common', cat: 'valuable', value: 300, stack: 1, ico: '☰', desc: '厚厚的文件夹，装订整齐' },
   sandwich:   { name: '三明治', rarity: 'common', cat: 'med', price: 30, value: 15, stack: 3, heal: 20, ico: '▲', desc: '恢复 20 点生命' },
-  coffee:     { name: '罐装咖啡', rarity: 'common', cat: 'med', price: 50, value: 25, stack: 3, heal: 10, buff: 'coffee', buffT: 14, ico: '☕', desc: '恢复 10 生命；14 秒内移动速度 +12%' },
+  coffee:     { name: '罐装咖啡', rarity: 'common', cat: 'med', price: 50, value: 25, stack: 3, heal: 10, buff: 'coffee', buffT: 14, cure: ['frost'], ico: '☕', desc: '恢复 10 生命；14 秒内移动速度 +12%；暖身解除冻伤/发抖' },
   energy_drink:{ name: '能量饮料', rarity: 'uncommon', cat: 'med', price: 90, value: 45, stack: 3, heal: 15, buff: 'adrenaline', buffT: 10, ico: '⚡', desc: '恢复 15 生命；10 秒内移动速度 +25%' },
   // ── v2.0：建筑材料（在空地「废弃工地」按 V 搭建掩体；工地建材堆也可搜刮到）──
   wood_plank:    { name: '木板', rarity: 'common', cat: 'mat', price: 60, value: 30, stack: 10, ico: '▬', desc: '搭建掩体材料：木板掩体（×2）' },
@@ -83,8 +84,8 @@ export const ITEMS = {
     desc: '10 秒内 50m 内所有敌人（隔墙 / 烟雾也扫得到）在雷达上显形，并画出扫描范围圈' },
   lockpick:   { name: '电子开锁器', rarity: 'uncommon', cat: 'func', price: 180, value: 90, stack: 2, ico: '⚿', dur: 60,
     desc: '60 秒内搜刮速度翻倍：搜箱子 / 保险箱 / 金库的读条时间减半' },
-  stim:       { name: '强心针', rarity: 'rare', cat: 'func', price: 260, value: 130, stack: 2, ico: '↯',
-    desc: '立即恢复 35 点生命，并在 8 秒内移动速度 +25%' },
+  stim:       { name: '强心针', rarity: 'rare', cat: 'func', price: 260, value: 130, stack: 2, ico: '↯', cureAll: true, regenT: 8,
+    desc: '立即恢复 35 点生命，解除全部负面状态（流血 / 灼烧 / 中毒 / 冻伤 / 眩晕 / 倒地…），8 秒内移速 +25% 并持续再生' },
   spring_boots:{ name: '弹簧战靴', rarity: 'rare', cat: 'func', price: 240, value: 120, stack: 2, ico: '⤒', dur: 15,
     desc: '15 秒内跳跃高度 +45%（跳上矮墙、集装箱、窗台更轻松）' },
   aegis:      { name: '应急护盾发生器', rarity: 'epic', cat: 'func', price: 480, value: 240, stack: 2, ico: '⬡', dur: 6,
@@ -196,8 +197,8 @@ const BASE_CORPSE = [['bandage', 6, 1, 1], ['coffee', 5, 1, 1], ['sandwich', 4, 
 
 // 掉落表：[物品 id, 权重, 最少, 最多]
 const LOOT_TABLES = {
-  military: [['stim', 2.4, 1, 1], ['sky_lock', 1.2, 1, 1], ['glider', 2.0, 1, 1], ['spring_boots', 1.8, 1, 1], ['ammo_556', 9, 1, 2], ['ammo_762', 8, 1, 2], ['ammo_9mm', 8, 1, 2], ['ammo_12g', 6, 1, 2], ['bandage', 8, 1, 2], ['medkit', 3, 1, 1], ['armor_plate', 3, 1, 1], ['painkiller', 3, 1, 1], ['gpu', 1.2, 1, 1], ['battery', 2.5, 1, 2], ['keycard', 2, 1, 1], ['energy_drink', 4, 1, 2], ['sandwich', 5, 1, 2], ['sandbag', 4, 1, 3], ['wood_plank', 3, 1, 2], ['steel_plate', 1.5, 1, 1], ['concrete_block', 2, 1, 2]],
-  medcab:   [['bandage', 10, 1, 3], ['medkit', 7, 1, 2], ['painkiller', 7, 1, 2], ['adrenaline', 4, 1, 1], ['armor_plate', 4.5, 1, 2]],
+  military: [['stim', 2.4, 1, 1], ['sky_lock', 1.2, 1, 1], ['glider', 2.0, 1, 1], ['spring_boots', 1.8, 1, 1], ['ammo_556', 9, 1, 2], ['ammo_762', 8, 1, 2], ['ammo_9mm', 8, 1, 2], ['ammo_12g', 6, 1, 2], ['bandage', 8, 1, 2], ['medkit', 3, 1, 1], ['antidote', 4, 1, 2], ['armor_plate', 3, 1, 1], ['painkiller', 3, 1, 1], ['gpu', 1.2, 1, 1], ['battery', 2.5, 1, 2], ['keycard', 2, 1, 1], ['energy_drink', 4, 1, 2], ['sandwich', 5, 1, 2], ['sandbag', 4, 1, 3], ['wood_plank', 3, 1, 2], ['steel_plate', 1.5, 1, 1], ['concrete_block', 2, 1, 2]],
+  medcab:   [['bandage', 10, 1, 3], ['medkit', 7, 1, 2], ['antidote', 5, 1, 2], ['painkiller', 7, 1, 2], ['adrenaline', 4, 1, 1], ['armor_plate', 4.5, 1, 2]],
   toolbox:  [['lockpick', 2.4, 1, 1], ['grapple', 1.2, 1, 1], ['compass', 1.5, 1, 1], ['pulse_radar', 1.4, 1, 1], ['battery', 8, 1, 2], ['cpu', 4, 1, 1], ['camera', 4, 1, 1], ['gpu', 2.5, 1, 1], ['sdoc', 3, 1, 1], ['ammo_9mm', 5, 1, 2], ['keycard', 4, 1, 1], ['bandage', 4, 1, 1], ['ssd', 6, 1, 2], ['laptop', 2, 1, 1], ['burner_phone', 3, 1, 1], ['coffee', 5, 1, 2], ['wood_plank', 6, 1, 3], ['steel_plate', 3, 1, 2], ['concrete_block', 4, 1, 2], ['sandbag', 5, 1, 3]],
   safe:     [['aegis', 1.4, 1, 1], ['cloak', 0.8, 1, 1], ['compass', 1.6, 1, 1], ['gold_bar', 3, 1, 1], ['rolex', 7, 1, 1], ['ring', 6, 1, 1], ['vase', 8, 1, 1], ['sdoc', 9, 1, 2], ['intel_usb', 7, 1, 1], ['keycard', 8, 1, 1], ['cpu', 6, 1, 1], ['gold_pen', 5, 1, 1], ['laptop', 4, 1, 1], ['wine', 4, 1, 1]],
   trash:    [['bandage', 8, 1, 2], ['battery', 6, 1, 1], ['keycard', 4, 1, 1], ['camera', 2, 1, 1], ['ammo_9mm', 5, 1, 1], ['coffee', 7, 1, 2], ['doc_folder', 5, 1, 1], ['sandwich', 5, 1, 1], ['ssd', 3, 1, 1], ['wood_plank', 4, 1, 2], ['sandbag', 3, 1, 2]],
@@ -1185,9 +1186,16 @@ _buildContainerMesh(kind) {
     }
 
     // 医疗 / 护甲 / 增益
+    // v4.0：需要解毒 / 止痛 / 解控时即使满血也能使用
+    const needCure = !!(d.cure && p.hasStatus && d.cure.some(id => p.hasStatus(id)));
+    const needBuff = !!d.buff || !!d.cureAll;
     if (d.armor && p.armor >= 100) { this.hud.notify('护甲已满', 'warn'); return; }
-    if (d.heal && !d.buff && p.hp >= 100) { this.hud.notify('生命值已满', 'warn'); return; }
+    if (d.heal && !d.buff && !needCure && !needBuff && p.hp >= 100) { this.hud.notify('生命值已满', 'warn'); return; }
     if (d.heal) { p.applyHeal(d.heal, 0); this.hud.notify(`使用 ${d.name}：+${d.heal} 生命`, 'kill'); }
+    // v4.0：解除负面状态
+    if (d.cureAll && p.cureDebuffs) { const n = p.cureDebuffs(); if (n) this.hud.notify(`强心针：清除了 ${n} 项负面状态`, 'kill'); }
+    else if (d.cure && p.cureStatus) { let n = 0; for (const sid of d.cure) if (p.cureStatus(sid, true)) n++; if (n) { this.hud.notify(`${d.name}：解除 ${n} 项负面状态`, 'kill'); if (p.hud.statusPulse) p.hud.statusPulse('cure'); } }
+    if (d.regenT && p.addRegen) p.addRegen(d.regenT);
     if (d.armor) { p.applyHeal(0, d.armor); this.hud.notify(`使用 ${d.name}：护甲 +${d.armor}`, 'kill'); }
     if (d.buff === 'pain') { p.painT = Math.max(p.painT || 0, d.buffT); this.hud.notify(`止痛药生效：${d.buffT} 秒内减伤 30%`, ''); }
     if (d.buff === 'adrenaline') { p.adrenT = Math.max(p.adrenT || 0, d.buffT); this.hud.notify(`肾上腺素生效：${d.buffT} 秒内移速 +25%`, ''); }
@@ -1221,7 +1229,16 @@ _buildContainerMesh(kind) {
       // 满血时自动修甲
       for (const c of this.inv.containers()) { const i = c.arr.findIndex(s => s && s.id === 'armor_plate'); if (i >= 0) { this.useAt(c.key, i); return true; } }
     }
-    for (const id of ['medkit', 'bandage', 'sandwich', 'painkiller', 'coffee', 'energy_drink']) {   // v1.7：加入三明治 / 咖啡 / 能量饮料
+    // v4.0：先按当前负面状态对症下药（解毒剂 / 急救包 / 咖啡 / 肾上腺素）
+    if (p.hasStatus) {
+      const need = [];
+      if (p.hasStatus('stun') || p.hasStatus('knockdown') || p.hasStatus('concuss')) need.push('adrenaline');
+      if (p.hasStatus('poison') || p.hasStatus('choked')) need.push('antidote');
+      if (p.hasStatus('burn') || p.hasStatus('frost') || p.hasStatus('bleed')) need.push('medkit');
+      if (p.hasStatus('frost')) need.push('coffee');
+      for (const id of need) for (const c of this.inv.containers()) { const i = c.arr.findIndex(s => s && s.id === id); if (i >= 0) { this.useAt(c.key, i); return true; } }
+    }
+    for (const id of ['medkit', 'bandage', 'antidote', 'sandwich', 'painkiller', 'coffee', 'energy_drink']) {   // v1.7：加入三明治 / 咖啡 / 能量饮料；v4.0 解毒剂
       for (const c of this.inv.containers()) {
         const i = c.arr.findIndex(s => s && s.id === id);
         if (i >= 0) { this.useAt(c.key, i); return true; }
@@ -1262,7 +1279,7 @@ _buildContainerMesh(kind) {
   renderShopItems(el) {
     const cats = [
       ['功能道具（v3.1 · 按 Z 快捷使用 / 背包点击使用）', ['compass', 'sky_lock', 'glider', 'grapple', 'cloak', 'pulse_radar', 'lockpick', 'stim', 'spring_boots', 'aegis']],
-      ['医疗 / 护甲', ['bandage', 'medkit', 'painkiller', 'adrenaline', 'armor_plate']],
+      ['医疗 / 护甲', ['bandage', 'medkit', 'antidote', 'painkiller', 'adrenaline', 'armor_plate']],
       ['弹药盒', ['ammo_556', 'ammo_762', 'ammo_9mm', 'ammo_12g']],
       ['装备升级', ['bag_lv2', 'rig_lv2']],
       ['建筑材料（v2.0 · 空地搭掩体）', ['wood_plank', 'sandbag', 'concrete_block', 'steel_plate']],

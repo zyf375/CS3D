@@ -10,6 +10,7 @@
 // 运行时交互：export class ServiceSystem（main.js：G.services = new ServiceSystem(G)；F 键办事）
 // ═══════════════════════════════════════════════════════════
 import * as THREE from 'three';
+import { SHOP_SPEC, npcStyleFor } from './shop_theme.js';   // v4.1：每店独立招牌 / 内饰 / NPC 主题
 
 /* ───────────── 32 栋功能建筑清单： [id, 名称, 副标题, 霓虹色, 类型, x0, z0, x1, z1, 高, 门朝向] ───────────── */
 const BUILDINGS = [
@@ -97,58 +98,53 @@ export function buildServices(m, H) {
     /* —— 室外水泥场坪（让建筑有"地基"，不悬空） —— */
     pad(x0 - 2.4, z0 - 2.4, x1 + 2.4, z1 + 2.4, 0x8f8b82);
 
-    /* —— 柜台（靠里墙 1.3m，正对门口；门口 → 通道 → 柜台前办事点）—— */
-    const cw = Math.min(4.6, Math.max(2.2, latHalf * 2 - 6.4));
-    const cDepth = opp + sT * 1.3;
-    addP('counter', 0, cDepth, { w: cw, d: 1.0, h: 1.05, color: 0x6a4a2e, top: 0xd9dde4 });
-
-    /* —— 两侧靠墙货架 ×4 —— */
-    for (const sa of [-1, 1]) for (const off of [-2.5, 2.5]) {
-      if (dHalf - Math.abs(off) - 1.6 < 0.3) continue;
-      addP('shelf', sa * (latHalf - 0.82), cDep + off, { w: 1.0, d: 3.0, h: 2.05 });
-    }
-
-    /* —— 按类型的特色陈设（只放在前半区，远离门口通道与后区柜台） —— */
+    const SP = SHOP_SPEC[id] || {};
     const fDep = cDep + sT * Math.min(dHalf - 2.3, 3.4);
-    if (kind === 'clinic') {
-      for (const sa of [-1, 1]) addP('bed', sa * Math.min(latHalf - 2.6, 3.6), fDep, {});
-    } else if (kind === 'police' || kind === 'netcafe') {
-      for (const sa of [-1, 1]) addP('desk', sa * Math.min(latHalf - 2.6, 3.4), fDep, { w: 1.9, d: 0.9 });
-    } else if (kind === 'bank') {
-      // 里墙边金库门（仅进深沿 z 的楼；另一朝向则放在侧墙边）
-      if (ns) addP('vault', Math.min(latHalf - 2.4, 4.2) * (rnd() > 0.5 ? 1 : -1), opp + sT * 0.72, { w: 2.4, h: Math.min(2.6, h - 3.4), rot: 0 });
-      for (const sa of [-1, 1]) addP('plant', sa * (latHalf - 1.3), cDep + sT * (dHalf - 1.05));
-    } else if (kind === 'food') {
-      for (const sa of [-1, 1]) addP('desk', sa * Math.min(latHalf - 2.8, 3.4), fDep, { w: 1.7, d: 1.1, rot: ns ? 0 : Math.PI / 2 });
-    } else if (kind === 'garage' || kind === 'fuel' || kind === 'hardware') {
-      for (const sa of [-1, 1]) addP('box', sa * Math.min(latHalf - 2.2, 3.6), cDep + sT * (dHalf - 1.7), { w: 0.95, h: 0.85, d: 0.95, color: 0x7a5c34 });
-    } else if (kind === 'market' || kind === 'courier') {
-      for (const sa of [-1, 1]) addP('box', sa * Math.min(latHalf - 2.2, 3.8), cDep + sT * (dHalf - 1.6), { w: 0.8, h: 0.7, d: 0.8, color: 0x8a6a44 });
-    }
+    const backRot = ns ? (sT > 0 ? 0 : Math.PI) : (sT > 0 ? Math.PI / 2 : -Math.PI / 2);
+    const cw = Math.min(4.6, Math.max(2.2, latHalf * 2 - 6.4));
+    const Lc = { a: latHalf, dh: dHalf, cd: cDep, ns, rot, h, cw, back: (k) => opp + sT * k, front: (k) => doorAt - sT * k, backRot, rnd };
+    const list = SP.props ? SP.props(Lc) : [];
+    // 默认柜台（位于里墙前 1.3m，正对门口；若主题已自带柜台则不重复）
+    if (!list.some(it => it[0] === 'counter')) list.unshift(['counter', 0, opp + sT * 1.3, { w: cw, d: 1.0, h: 1.05, color: 0x6a4a2e, top: 0xd9dde4 }]);
+    // 银行金库门（保留 v2.8 特色）
+    if (kind === 'bank' && ns && !list.some(it => it[0] === 'vault')) list.push(['vault', Math.min(latHalf - 2.4, 4.2) * (rnd() > 0.5 ? 1 : -1), opp + sT * 0.72, { w: 2.4, h: Math.min(2.6, h - 3.4), rot: 0 }]);
     // 门内两侧盆栽（距离门口 1.85m，不挡 2m 门洞）
-    for (const sa of [-1, 1]) addP('plant', sa * 1.85, doorAt - sT * 0.95);
+    for (const sa of [-1, 1]) list.push(['plant', sa * 1.85, doorAt - sT * 0.95, {}]);
+    for (const [type, a, b, o] of list) addP(type, a, b, o || {});
 
-    /* —— 建筑本体 —— */
+    /* —— 建筑本体（v4.1：独立招牌 + 专属室内装修）—— */
     EB({
       x0, z0, x1, z1, h, name, sub, accent, facade: K.facade, doorSide: door, floorColor: K.floor,
-      props, roof: { props: [P('ac', x0 + 2.6, z0 + 2.5, { w: 1.6, d: 1.2 }), P('tank', x1 - 2.4, z1 - 2.5)], antenna: [cx + 2.2, cz] },
+      shop: SP.sign, shopStyle: SP.interior,
+      props,   // v4.2：不再塞固定 ac/tank —— 屋顶由 roofs.js 统一生成（低层老店自动坡瓦顶 / 现代店平屋顶全套设备）
     });
     st.buildings++;
 
-    /* —— NPC：店员（柜台后） + 2 名顾客 / 办事群众（前半区两侧）—— */
-    const [ckx, ckz] = M(0, opp + sT * 0.72);
+    /* —— NPC：v4.1 每店独立名单（店员穿本店制服色 + 本店专属顾客）—— */
+    const hash = (t) => { let h2 = 2166136261; for (let i = 0; i < t.length; i++) { h2 ^= t.charCodeAt(i); h2 = Math.imul(h2, 16777619); } return h2 >>> 0; };
     const clerkYaw = ns ? (sT > 0 ? 0 : Math.PI) : (sT > 0 ? Math.PI / 2 : -Math.PI / 2);
-    m.npcSpots.push({ x: ckx, z: ckz, yaw: clerkYaw, kind: 'stand', y: 0.15, roleName: K.clerk });
-    const GUESTS = {
-      police: ['报案市民', '协勤队员'], clinic: ['候诊病人', '病人家属'], pharmacy: ['买药的居民', '老人'], bank: ['取钱的市民', '理财客户'],
-      lottery: ['彩民', '老彩民'], market: ['购物的居民', '学生'], courier: ['取件的居民', '快递小哥'], hardware: ['装修工人', '包工头'],
-      food: ['食客', '吃饱的工人'], garage: ['等修车的司机', '货车司机'], fuel: ['加油的司机', '过路司机'], netcafe: ['打游戏的青年', '上网的学生'],
-      book: ['看书的工程师', '航天爱好者'],
-    }[kind] || ['顾客', '路人'];
-    const g1 = M(-(latHalf - 2.2), fDep + sT * 0.6), g2 = M(latHalf - 2.2, fDep - sT * 0.8);
-    m.npcSpots.push({ x: g1[0], z: g1[1], yaw: ns ? (sT > 0 ? Math.PI : 0) : (sT > 0 ? -Math.PI / 2 : Math.PI / 2), kind: 'stand', y: 0.15, roleName: GUESTS[0] });
-    m.npcSpots.push({ x: g2[0], z: g2[1], yaw: ns ? (sT > 0 ? Math.PI : 0) : (sT > 0 ? -Math.PI / 2 : Math.PI / 2), kind: 'stand', y: 0.15, roleName: GUESTS[1] });
-    st.npc += 3;
+    const guestYaw = ns ? (sT > 0 ? Math.PI : 0) : (sT > 0 ? -Math.PI / 2 : Math.PI / 2);
+    const SPOT = {
+      clerk: [0, opp + sT * 0.72, clerkYaw],
+      clerk2: [Math.min(2.3, Math.max(1.6, latHalf - 4.2)), opp + sT * 0.72, clerkYaw],
+      g0: [-(latHalf - 2.3), fDep + sT * 0.6, guestYaw],
+      g1: [latHalf - 2.3, fDep - sT * 0.8, guestYaw],
+      g2: [-(latHalf - 2.8), cDep - sT * 1.2, ns ? (sT > 0 ? 0 : Math.PI) : (sT > 0 ? Math.PI / 2 : -Math.PI / 2)],
+      g3: [latHalf - 2.8, cDep + sT * 0.8, ns ? (sT > 0 ? 0 : Math.PI) : (sT > 0 ? Math.PI / 2 : -Math.PI / 2)],
+      g4: [Math.min(3.2, latHalf - 3.6), fDep + sT * 0.2, guestYaw],
+    };
+    const roster = SP.roster || [['店员', null, 'clerk'], ['顾客', null, 'g0'], ['路人', null, 'g2']];
+    roster.forEach(([role, uni, at], idx) => {
+      const sp = SPOT[at] || SPOT['g' + (idx % 2)];
+      if (!sp) return;
+      const [ax, bz, yw] = sp;
+      const active = at === 'clerk' || at === 'clerk2' || at === 'g0' || at === 'g1' || at === 'g2' || at === 'g3' || at === 'g4';
+      if (!active) return;
+      // 店员放柜台后，顾客放营业区（避免落进两侧货架/陈设里）
+      const [wx, wz] = M(ax, bz);
+      const style = npcStyleFor(hash(id + role) % 16, uni);
+      m.npcSpots.push({ x: wx, z: wz, yaw: yw, kind: 'stand', y: 0.15, roleName: role, style, shop: id });
+    });
 
     /* —— 搜刮容器 ×2（里墙两角，柜台两侧）—— */
     const lp1 = M(latHalf - 1.35, opp + sT * 0.85), lp2 = M(-(latHalf - 1.35), opp + sT * 0.85);

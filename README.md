@@ -2370,3 +2370,336 @@ v2.4 的 `ONE_IP_PER_ROUND`（同一个 IP 一局只能进一次，第二次直�
 
 - 新增：`public/js/c4.js`（C4System：埋设 / 倒计时 / 蜂鸣 / LED / 拆弹读条 / 爆炸特效 / 联机 `c4` 消息 / 雷达标记）。
 - 修改：`public/js/weapons.js`（+10 枪 +4 手雷 +C4 数据、模型段整体重写、`BUY_CATEGORIES` 补齐、`createC4WorldModel` 导出）、`public/js/player.js`（8 手雷背包 / C4 埋设 / 震撼减速 / 诱饵 / canBuy）、`public/js/roles.js`、`public/js/hud.js`（`setAction` / `setC4` / 雷达 C4 / 8 种手雷 HUD）、`public/js/main.js`（C4 接线 + 新 boom kind + round c4 同步）、`public/js/police.js`（诱饵通缉）、`public/index.html`（`#c4-hud` / `#action-bar` / 版本文案）、`public/css/style.css`、`server.js`（PRICES 全量 / ROLE_WEAPONS / TEAM_ONLY / KILL_REWARD / C4 权威状态机 / 版本 3.7）、`package.json`、`start.js`、本 README；打包 `CS3D-LAN-v3.7.zip`。
+
+---
+
+## 二十六、v3.8 真实窗户与物理破碎（可打碎玻璃窗 · 楼梯隐形斜坡 · 室内混响与材质脚步 · 分材质刚体碎片）
+
+> 主题：**「能打碎、能翻过去、听得见」**——全城 114 栋可进入建筑的 2,848 扇窗全部换成真实窗洞结构，每扇玻璃都是一块独立可破坏件：子弹一枪 / 近战一刀 / 手雷·C4 爆炸冲击波当场整扇炸碎，透明玻璃碎片受 Rapier3D 刚体物理驱动飞溅落地，碎掉后窗洞可翻越穿过（好窗仍然挡人）；公寓外挂梯与 6 座地铁 / 地下街入口台阶改为隐形斜坡，上下楼不卡脚；新增室内 / 地下 / 楼梯 / 高架声学总线与 7 种地板材质脚步；木箱、高箱、油桶等动态道具拥有耐久，可被劈成木板条 / 撕成金属片。
+
+### 26.1 全城可打碎玻璃窗（`map.js` · `destruct.js` · `effects.js`）
+
+- **窗洞结构重写**：`_enterableBuilding` 的墙体生成改为按窗段拼接 —— 窗台高 `SILL = 0.42m`（可踩），窗顶 `WIN_TOP = min(2.55, 层高 - 0.38)`，单窗宽 `WIN_W = 1.55m`；墙段净长 ≥ 3.4m 即开窗，每段窗数 `nw = max(1, round(span / 4.6))`；窗台下方与窗楣上方的墙块仍是可以单独打碎的砖块（hp 130 / 170）。
+- **窗框合批**：窗框 / 竖中梃 / 横梃 / 外窗台板 / 窗台砖全部进 `THREE.InstancedMesh`（`_winBars` / `_winPanes` → `_finalizeWindows()`）——全城实测 **2,848 扇窗 = 2,848 块玻璃 + 19,936 根窗框成员**，全部只占 2 个 draw call。
+- **玻璃件登记**：每扇玻璃通过 `_regDestruct({ mat:'glass', hp:6, box, kind:'glass', instIdx })` 进入 `destruct.pieces`（id 形如 `w123`），由 `hideGlassInstance(idx)` 把对应实例矩阵缩放清零来「消失」，因此联机 `destr` 广播 / 晚加入 `welcome.destroyed` 补发都能复原现场。
+- **三种打碎方式**：
+  - 子弹：`destruct.bulletHit` 遇到玻璃直接 `damage(999)` → 整扇碎（穿透玻璃继续判定后方目标）；
+  - 近战：`player.melee` 命中盒带 `destr` 时调 `bulletHit` → 一刀碎；
+  - 爆炸：`applyExplosion` 冲击波对玻璃件 `damage` → C4 / 手雷 / 火箭筒都能把一圈窗全部震碎。
+- **打碎表现**：`destruct.destroy` 新增 `glass` 分支 —— 隐藏实例 + `physics.spawnGlassShatter(b, piece, { small })` 生成 18~34 片透明三角/四边形玻璃碎片（双侧散射沿冲击方向）+ `effects.glassBurst(pos)` 玻璃星屑与冷烟 + 空间音 `glass_break`，广播 `{ t:'destr', id, kind:'glass' }`；玻璃碎不参与塌楼（`bldCollapsed` 不变）。
+- **碎后翻窗**：`player._tryWindowVault(time)` —— 只对**已碎玻璃**的窗洞生效：玩家贴窗（距窗平面 0.15~1.0m）且朝向窗（`vTo > 0.8`）时自动给 `vel.y = max(vel.y, 4.95)` 小跳翻越，落地后 0.8s 冷却并播放 `vault` 音效。完整玻璃窗仍保留碰撞盒，挡人。
+- **室内装修避窗**：`interiors.js` 新增 `winSpansOf / subtractSpans / hitsWindow`，墙裙（护墙板）、顶角线、壁灯、挂画、挂钟自动避开窗洞，不会悬在窗户中间。
+- **空间查询**：`map.spaceAt(x, y, z)` 返回 `underground | stairs | indoor | elevated | outdoor` 五种空间，用于声效与出生判定。
+
+### 26.2 楼梯全面优化（隐形斜坡）——`map.js` · `underground.js` · `elevated.js`
+
+- **公寓外挂楼梯重写**（`_buildApartmentStairs`）：28 级 × 0.25m 级高 × 0.3143m 踏面（约 38.5°），带黄黑防滑前缘条 + 双扶手；踏步网格 `noRapier = true`（只做视觉），碰撞用一块旋转的 Rapier cuboid 隐形斜坡板，上下楼平滑不卡脚；楼梯区登记进 `map.stairZones`（空间查询返回 `stairs`）。
+- **6 座地铁 / 地下街入口台阶**（`underground.js`）：新增通用 `addRamp(alongZ, lat, hw, topC, dir, yTop, n, rise, run)` —— `buildKiosk` 的 16 级入口台阶与地下 `stepsAlongZ / stepsAlongX` 全部改为「踏步视觉 + 隐形斜坡碰撞」，6 个入口（1~4 号口 + 商场东 / 西口）上下行实测平滑（下行到 y≈-3.98，上行回 y≈0.02）。
+- **高架 / 天桥楼梯**（`elevated.js`）：`buildStair` 的斜坡同步登记 `map.stairZones`（全图共 9 个楼梯区、19 块斜坡碰撞体）。
+
+### 26.3 楼内声效：声学总线 + 混响 + 材质脚步（`audio.js` · `player.js` · `main.js`）
+
+- **声学总线**：`audio.js` 输入链改为 `input → lp（低通 BiquadFilter）→ dry → master`，并新增程序生成的卷积混响 `ConvolverNode`（`_makeIR()`，白噪声指数衰减脉冲响应）+ 0.26s 反馈延迟回声 `echo`。
+- **按空间自动切换**：`sfx.setSpace(space)` 用 `setTargetAtTime` 平滑过渡（不会咔哒）：
+
+| 空间 | 低通截止 | 混响 wet | 回声 wet | 听感 |
+|---|---|---|---|---|
+| `outdoor` 室外 | 20 kHz | 0.05 | 0 | 开阔干声 |
+| `indoor` 室内 | 6.2 kHz | 0.30 | 0.10 | 闷一点的房间混响 |
+| `underground` 地下 | 3.0 kHz | 0.45 | 0.22 | 地下通道低闷 + 长回声 |
+| `stairs` 楼梯间 | 12 kHz | 0.20 | 0.06 | 半室内 |
+| `elevated` 高架 / 桥面 | 16 kHz | 0.10 | 0.02 | 半开放 |
+
+- `main.js` 每帧末尾用 `map.spaceAt(玩家位置)`（0.12s 节流）调 `sfx.setSpace`。
+- **7 种材质脚步**（`player._stepSound()`）：地下 → `step_tile`；楼梯 → `step_stair`；高架 / y>6 → `step_metal`；室内按地板材质分流（`carpet → step_carpet`、`plank / herring → step_wood`、`tile / marble → step_tile`、其他 → `step_concrete`）；室外 → `step`。实测：银行 herringbone → 木地板，军械店 tile → 瓷砖，健身房 linoleum → 水泥，公寓 → 地毯，高架 → 金属。
+- **新增 11 种音效**（全部由 WebAudio 合成，无外部资源）：`glass_hit`、`glass_break`、`break_wood`、`break_metal`、`step_wood`、`step_tile`、`step_concrete`、`step_carpet`、`step_metal`、`step_stair`、`vault`。
+
+### 26.4 物理破碎效果升级（展示 Rapier3D）——`physics.js` · `destruct.js` · `main.js`
+
+- **分材质刚体碎片**：`_spawnDebrisPiece` 按材质决定形状 / 弹性 / 摩擦 / 材质池；`spawnDebris` 重写 —— 砖墙出混凝土块、木围挡出木板条（`break_wood`）、金属围栏与路障出金属片（`break_metal`）、沙粒；碎片总上限 72。
+- **玻璃碎片**：`spawnGlassShatter` 生成透明双侧玻璃片（上限 48，总碎片上限 90），每片都是 Rapier3D 动态刚体（质量轻、摩擦低），实测 90 帧后全部落地进入休眠（y = 0.008~0.024）。
+- **动态道具耐久与碎裂**：`physics` 的 crate / tall / barrel 等道具新增 `hp / maxHp / broken / shape / hx / hy / hz` —— **木箱 hp 115、高箱 160、油桶 150**；子弹 / 近战调用 `damageProp(prop, dmg, dir)`，耐久≤0 时 `_breakProp` 生成 **木箱 16 根木板条 / 油桶 12 片金属片**（带冲击方向速度）并触发 `onPropBreak` 回调（`main.js` 接 `break_wood / break_metal` 空间音 + 烟尘）。
+- **爆炸也能拆道具**：`applyExplosion` 对 7m 内道具造成 `240 × 冲击权重` 的结构伤害 —— 1.1m 处木箱一次掉 86 血，多炸几下直接碎。
+
+### 26.5 测试与验证
+
+- `node --check`：`server.js` / `start.js` / `map.js` / `underground.js` / `physics.js` / `player.js` / `destruct.js` / `audio.js` / `effects.js` / `interiors.js` / `elevated.js` / `main.js` 全部通过。
+- **客户端无渲染全功能测试**（Playwright + 本机 Chromium headless SwiftShader，`/tmp/v38_func.py` / `/tmp/v38_stairs.py`，0 页面错误；因软件渲染帧耗时过长，测试时临时把 `G.engine.render` 置空只跑逻辑 / 物理 / 音频）：
+  - 场景统计：**2,848 扇窗 / 2,848 块玻璃件 / 19,936 根窗框条**，19 块斜坡碰撞体，9 个楼梯区，39 个动态道具（crate / tall / barrel）。
+  - 玻璃碎裂：便利店窗 `w213` 被一枪打碎 → `destroyed`、hp 0、碰撞体移除（colliders 19,015 → 19,014）、实例隐藏、18 片玻璃碎屑、`bldCollapsed === false`；90 帧物理后碎片全部落地休眠。
+  - 翻窗：朝已碎窗洞跑 → `vy = 4.95`、最高到 y≈0.77、穿出窗面 3.89~4.10m；完整窗同位置穿出 -0.51m（被挡住）。
+  - 楼梯：6 个地铁 / 商场入口下行到 y = -3.98、上行回 y = 0.02，卡住帧数 0~2；公寓外挂梯上楼到 y = 7.02、下楼回 0.02，全程平滑。
+  - 道具破碎：crate 16 片、tall 16 片、barrel 12 片、`onPropBreak` 触发；爆炸 1.1m 处 crate 掉 86 血并最终 `broken`。
+  - 音频：11 个新音效 `play` 均返回 true，`input / lp / wet / echo` 节点存在；`spaceAt` 抽样与 `setSpace` 切换正确（无头环境 AudioContext 为 suspended，只校验切换与不抛错）。
+- **服务端联机转发测试**（`/tmp/v38net/test.js`，2 个不同来源 IP 的 WebSocket 客户端）：A、B 进入同一房间 → A 发 `{t:'destr', id:'w123', kind:'glass'}` → B 收到且 kind 为 glass、A 自己不回显；非法 id 被丢弃；后加入的 C 在 `welcome.destroyed` 中收到 `w123`；同 IP 新连接按 v3.2 席位续接规则接管原席位。`/api/info` 返回 `version:"3.8"`，启动横幅显示 `(v3.8)`。
+- **截图说明**：与 v3.7 相同，本机 8GB 无 swap 的软件渲染（SwiftShader）对完整城市场景渲染一帧超过 4 分钟并触发渲染进程崩溃，属环境限制，v3.8 未产出实机截图（逻辑、物理、音频、联机均已用脚本实测通过）。
+
+### 26.6 改了哪些文件
+
+- 修改：
+  - `public/js/map.js`：可开窗墙体生成、`_winBars / _winPanes` 合批与 `_finalizeWindows()`、`hideGlassInstance`、玻璃破坏件登记（`_regDestruct`）、`spaceAt()`、`stairZones`、公寓外挂梯重写（28 级 + 隐形斜坡）。
+  - `public/js/underground.js`：`solid()` 返回碰撞盒；新增 `addRamp` 与 `stepsAlongZ / stepsAlongX` 隐形斜坡；`buildKiosk` 16 级入口台阶改斜坡。
+  - `public/js/elevated.js`：楼梯斜坡登记 `stairZones`。
+  - `public/js/audio.js`：声学总线（低通 + 卷积混响 + 回声）、`setSpace`、11 种新音效。
+  - `public/js/effects.js`：`impact` 玻璃分支、`glassBurst`。
+  - `public/js/destruct.js`：`DMAT.glass`、`bulletHit` 玻璃直碎、`destroy` 玻璃分支（不塌楼、联机广播带 `kind:'glass'`）。
+  - `public/js/physics.js`：`_spawnDebrisPiece`、`spawnDebris` 重写、`spawnGlassShatter`、道具耐久与 `damageProp / _breakProp`、`applyExplosion` 拆道具。
+  - `public/js/player.js`：子弹 / 近战对玻璃与道具、`_stepSound` 材质脚步、`_tryWindowVault` 翻窗。
+  - `public/js/interiors.js`：`winSpansOf / subtractSpans / hitsWindow` 装修避窗。
+  - `public/js/main.js`：`onPropBreak` 接线、按帧 `sfx.setSpace` 节流切换。
+  - `server.js`（版本 3.8 + 注释 + 启动横幅用 VERSION）、`package.json`（3.8.0）、`start.js`、`public/index.html`（tagline / footer / 提示文案）、本 README。
+- 打包：`CS3D-LAN-v3.8.zip`。
+
+## 二十七、v3.9 全场景粒子 · 人物疼痛 · 断肢系统（血雾血泊 · 硝烟余烬尘浪 · 受击后仰与濒死心跳 · 四肢细分与肢体耐久 · 断肢刚体飞出 · 联机 limb 权威广播）
+
+> 主题：**「打得出血、痛得出来、手脚真会断」**——粒子系统从单一烟尘扩展到普通混合粒子池（血滴 / 血雾 / 火星 / 余烬 / 尘粒 / 碎屑）+ 贴地血泊贴花 + 随镜头漂浮的空气浮尘；人物受击后有后仰硬直、闷哼惨叫、弹孔血渍、屏幕血溅与濒死心跳；射线命中细分到左右臂 / 左右腿，每条肢体有独立耐久，打够伤害就**整条肢体断掉飞出去**，断面血肉白骨可见、持续滴血、布娃娃缺肢、联机由服务器权威结算并广播。
+
+### 27.1 全场景粒子特效（`public/js/effects.js`）
+
+- **新纹理**：`soft`（柔边圆点，普通混合粒子用）、`bloodSplat`（放射状血溅贴花）。
+- **三套粒子池**：
+  - `puff` 烟雾池 26 → **44**（`_puff()` 自动判断红系颜色 r>0x60 && g<0x40 && b<0x40 → 换血雾贴图）；
+  - **普通混合 Points 粒子池 `bitMax = 460`**（`bitList / bitPos / bitCol / bitPoints`）：`_bit(x,y,z,vx,vy,vz,r,g,b,life,kind,grav)` 逐粒物理——重力下落、落地 `y ≤ 0.025` 时 `blood / flesh` 类 **70% 概率生成血泊贴花**并删除，其余类型（火星 / 尘粒 / 碎屑）落地反弹；`kind` 取 `blood | flesh | ember | dust | debris`；
+  - **36 片血泊 / 血溅贴花池**（`bloodDecals`，`bloodPoolDecal(x,y,z,size,normalY)` 贴在 y=0.012 地面上，24 秒淡出，循环复用）。
+- **空气浮尘**：`moteCount = 140` 粒（`motePoints`）围绕镜头 18m 盒子循环漂浮，随镜头连续移动环绕包裹；镜头瞬移（重生 / 观战切人）时整批重新铺到镜头周围。
+- **新特效入口**：
+  - `bloodSpray(point, dir, { part, hs, heavy, ground })`：轻击 12 粒、击杀 / 爆头 / `heavy` 38 粒血滴（顺冲击方向锥形喷射 + 血雾 puff + 落地血泊）；
+  - `goreBurst(point, dir, ground)`：断肢爆发 —— 血 76 粒 + 血肉块 6 粒 + 6 片贴地血泊 + 大团血雾；
+  - `bloodDrip(x, y, z, power)`：断肢断面持续滴血（每 0.032 秒 1~2 粒，落地成小血泊）；
+  - `muzzleSmoke(pos, dir)`：枪口硝烟（玩家开火 + 联机远程开火）；
+  - `footDust(x, y, z, outdoor)`：奔跑脚步扬尘；
+  - `embers(point, count, color, power)`：火焰 / 爆炸余烬火星；
+  - `impact` 新增 `mat === 'flesh'` 分支 → `bloodSpray`。
+- **爆炸升级**（`explosion()`）：原火花 + 火焰 + 烟尘之外，追加 **余烬 34 粒、冲击波贴地尘环、外圈 14 个尘浪 puff、10 根黑烟柱、26 粒碎石 `bit`**；`fireArea` 火区在 `update` 中每 0.07s 持续喷余烬与烟。
+- **`update(dt, time, camPos)`**：新增 bit 粒子物理 / 血泊生成；`main.js` 传入 `G.engine.camera.position` 驱动浮尘。
+
+### 27.2 人物疼痛效果（`remote.js` · `player.js` · `hud.js` · `audio.js`）
+
+- **受击硬直后仰**：远程角色 / NPC / 警员 / 单机假人受击后 `painT = 0.42` 秒（`_applyPain`），`applyPainPose(r)` 让躯干后仰 `-0.36k`、侧歪 `±0.24k`、头部后甩 `-0.34k`、双臂前抬 `+0.36k`、屈膝、整体侧倾 `±0.05k`（`k = min(1, painT/0.42)` 受击瞬间最大，线性回落），同时被击退（`knock`）。
+- **弹孔血迹**：`_addWound(r, point)` 在受击点挂 `bloodSplat` 贴片（贴在角色 group 上，最多 7 处，重生清除）。
+- **声音**（`audio.js` 程序合成 9 种新音效）：`pain` 闷哼 / 惨叫（空间声，带随机 rate）、`pain_self` 自己受伤、`flesh_hit` 血肉中弹、`armor_hit` 护甲 / 头盔跳弹、`bone_snap` 骨折、`limb_tear` 撕裂、`gore_splat` 断肢落地、`heartbeat` 心跳、`pain_breath` 濒死喘息。
+- **命中反馈**：玩家 `tryShoot` / `melee` 命中时区分护甲（金属火花 + `armor_hit`）与血肉（`bloodSpray` + `flesh_hit`），并在伤害结算中传递精确 `part`。
+- **第一人称受击体验**（`player.js`）：`onHurt` 加 `painFx / painRoll`、`pain_self`、`hud.bloodHit(0.3 + dmg/65)`；镜头随 `painFx` 衰减歪斜（最多 ±0.13 rad + 震屏），HP ≤ 30 时按心率节律播 `heartbeat` + `hud.bloodPulse()`（血屏呼吸式泵血）+ 35% 概率喘息，屏幕血溅 `#blood-screen` 径向渐变（CSS 8 处边缘红晕）随 `bloodT / bloodHold` 淡出；重生 `spawnAt` 自动 `clearBlood()`。
+- **肢体伤残影响本地玩家**：
+  - 手臂受伤 `wounds.armL/R`：扩散 ×1.22，断臂 ×1.55（`_currentSpreadDeg` 与 `tryShoot` 同步计入）；后坐力倍率受伤 ×1.3、断臂 ×1.65；
+  - 腿部受伤 `wounds.legL/R`：最大移速 ×0.8，断腿 ×0.58；步行镜头瘸腿左右晃（`sin(bobPhase)·0.035`）+ 每一步下沉，且在 `severedLocal` 记录断肢（`onLimbSevered` 触发断肢音效、大血屏、强震屏、警告提示）。
+
+### 27.3 断肢系统（`remote.js` · `physics.js` · `npc.js` · `police.js` · `player.js` · `server.js`）
+
+- **命中部位细分**（`remote.raycast` 身体圆柱包围盒内再按本地坐标细分）：`hitY < 0.82m` → 左腿 / 右腿；`|lx| > 0.205` 且 `0.84 < hitY < 1.52` → 左臂 / 右臂；其余躯干；头部沿用头部球。已断的肢体不再命中（判为躯干）。
+- **肢体耐久**：
+  - 单机假人 / NPC / 警员：`r.limbHp = { armL:60, armR:60, legL:80, legR:80 }`，每次命中对应肢体扣 `dmg × (opts.limbMul || 1)`，≤ 0 即 `severLimb`；若同一击也致死则先断肢再出布娃娃（布娃娃缺肢）。
+  - 联机真人：**服务器权威** —— `server.js` `case 'hit'` 校验部位（`head/body/armL/armR/legL/legR`，旧版 `legs` 兼容成 `legL`），倍率 头 ×4 / 手臂 ×0.9 / 腿 ×0.75，扣血后累计 `target.limbDmg[part]`（手臂阈值 **65**、腿 **90**，按最终结算伤害），达标后 `target.severed[part] = true` 并向全房间广播 `{ t:'limb', id, part, by }`（受害者和开枪者都收到，同一肢体只广播一次）；`startRound` / `respawn` 清空 `limbDmg / severed`。
+  - 客户端 `main.js` 收到 `limb`：自己 → `player.onLimbSevered(part)`；别人 → `remote.severRemote(id, part)`（本地不再自行断肢，避免两套结算不一致；多人命中时 `remote._applyPain` 仅做后仰 / 血雾 / 血迹 / 声音表现）。
+- **断肢表现**（`severLimb`）：
+  - 隐藏被断肢体（`r[part].visible = false`），断臂时枪一并隐藏（`r.gun.visible &&= !severed.armL && !severed.armR`）；
+  - 断口挂 **血肉断面**（`_stumpGeo` 血肉色球体 / `_woundGeo` 深红血迹 / `_boneGeo` 白骨柱），记录在 `r.stumpMeshes`，存 `r.severed[part] = true`；
+  - `effects.goreBurst` 大量喷血 + 贴地血泊；`sfx.spatial` 播 `limb_tear / bone_snap / pain`；`bleedT = 3` 秒内持续滴血（`remote.update` 每 0.032s 调 `effects.bloodDrip(_limbWorldPos(r, bleedPart))`）；
+  - `physics.spawnSeveredLimb({ x, y, z, part, team, cop, npc, variant, dir, yaw })` 生成 **断肢刚体**：胶囊（手臂 2.2kg / 腿 4.2kg）+ 手 / 靴 + 断面血肉球 + 白骨柱，Rapier3D 动态刚体沿冲击方向初速 4.2 m/s + 上抛 2.6~4.2 m/s + 随机角速度，落地由 `onSeveredLand` 播 `gore_splat`（`main.js` 接线），24 秒后最后 2 秒缩放淡出，同时存在上限 16 根；爆炸冲击波会再次掀飞断肢；玩家射线不再命中断肢（`owner.kind === 'limb'` 跳过）；
+  - 死亡布娃娃缺肢：`_spawnRagdoll` 传 `missing: r.severed`，`spawnRagdoll` 跳过断掉的肢体（单臂缺失 11 → 9 刚体，单腿缺失同理）；
+  - 重生 / 复活 / 新一局：`remote.resetBody(r)` 恢复四肢可见、移除断面与弹孔血迹（并释放资源）、重置 `severed / limbHp / painT / bleedT / 旋转`；`npc.js` 两处重生与 `police.js` `_respawnCop` 均已接入；本地玩家 `spawnAt` 清空 `wounds / severedLocal / painFx / heartRate / 血屏`；单机阵亡 2.2s / 联机 30s 重生后全部恢复。
+
+### 27.4 改动文件
+
+- `public/js/effects.js`：新纹理、44 puff 池、460 bit 粒子池、36 血泊贴花、140 浮尘、`bloodSpray / goreBurst / bloodDrip / muzzleSmoke / footDust / embers / bloodPoolDecal`、爆炸升级、`fireArea` 余烬、`update(dt,time,camPos)`、`clear()`。
+- `public/js/audio.js`：9 种合成音效 `pain / pain_self / flesh_hit / armor_hit / bone_snap / limb_tear / gore_splat / heartbeat / pain_breath`。
+- `public/js/physics.js`：`severed` 列表、`onSeveredLand`、`spawnSeveredLimb / _removeSevered`、`spawnRagdoll({ missing })`、断肢落地事件。
+- `public/js/remote.js`：部位细分 `raycast`、`soloDamage` 返回 `severed`、`_applyPain / _addWound / applyPainPose / severLimb / severRemote / resetBody / _limbWorldPos`、流血滴血、断臂隐藏枪。
+- `public/js/npc.js` / `public/js/police.js`：重生接入 `resetBody`、疼痛姿态。
+- `public/js/player.js`：本地 `onHurt / onLimbSevered`、伤残扩散 / 后坐 / 移速 / 瘸腿、濒死心跳与血屏、枪口硝烟、脚步扬尘、命中血肉 / 护甲分流。
+- `public/js/hud.js` / `public/index.html` / `public/css/style.css`：`#blood-screen` 屏幕血溅、`bloodHit / bloodPulse / clearBlood`。
+- `public/js/main.js`：`physics.onSeveredLand`、`net.on('limb')`、远程枪口硝烟、`effects.update(dt, t, camera.position)`。
+- `server.js`：`VERSION = '3.9'`、命中部位细分与倍率、肢体耐久累计与 `limb` 广播、开局 / 重生清空 `limbDmg / severed`。
+- `package.json`（3.9.0）、`start.js`、`public/index.html`（tagline / footer）版本号与文案。
+- 打包：`CS3D-LAN-v3.9.zip`。
+
+## 二十八、v4.0 状态系统（运动状态 · 画面状态 · 持续伤害 DoT · 联机权威同步）
+
+> 「影响人物运动状态、改画面状态的所有功能都做，伤害可以持续。」
+
+### 28.1 状态总表（`public/js/status.js` 新文件，数值集中定义）
+
+| id | 名称 | 类型 | 持续伤害 | 运动 / 操作影响 | 画面 |
+|---|---|---|---|---|---|
+| `bleed` | 🩸 流血 | 负面 | **2.0/s × 力度**（断肢 1.2~1.6×，重伤撕裂 0.55×） | — | 边缘暗红遮罩 + 滴血 |
+| `burn` | 🔥 燃烧 | 负面 | **7/s** | 移速 ×0.90、**禁冲刺** | 橙红边缘闪烁遮罩 + canvas 增艳 + 镜头火抖 |
+| `poison` | ☠ 中毒 | 负面 | **3/s** | 移速 ×0.85、扩散 ×1.12 | 绿色遮罩 + 模糊 + 色相偏绿 + 视野慢摆 |
+| `frost` | ❄ 冻伤 | 负面 | **1.2/s** | 移速 ×0.65、**禁冲刺**、跳跃 ×0.65、扩散 ×1.15 | 四角白霜遮罩 + 提亮对比 + 镜头发抖 |
+| `stun` | 💫 眩晕 | 负面 | — | 移速 ×0.50、**禁跳 / 禁冲刺**、扩散 ×1.55、走路发飘 | 黄色闪屏 + 镜头剧烈晃动 |
+| `concuss` | 🌀 脑震荡 | 负面 | — | 移速 ×0.85、**禁冲刺**、扩散 ×1.35 | 暗角 + **模糊 2.2px + 去饱和** + 慢摆 |
+| `knockdown` | ⤓ 倒地 | 负面 | — | 移速 ×0.28、**禁跳 / 禁冲刺 / 禁开枪投掷近战**、视角贴地 0.58m | 压顶黑幕 + **模糊 2.4px + 棕褐** + 侧倾 0.56rad |
+| `choked` | 💨 呛烟 | 负面 | — | 移速 ×0.88、扩散 ×1.15、**不停咳嗽**（音效） | 灰蒙遮罩 + 模糊 |
+| `flash` | ✦ 致盲 | 负面 | — | 移速 ×0.80、禁冲刺 | 白屏（本地视觉判定） |
+| `adrenaline` | ⚡ 兴奋 | 正面 | — | 移速 ×1.25 | 边缘红色速度感 + **增艳 + FOV +6** |
+| `painkiller` / `coffee` / `aegis` / `cloak` / `fury` / `ward` | 镇痛 / 咖啡因 / 应急护盾 / 光学迷彩 / 血怒 / 圣盾 | 正面 | — | 咖啡 移速 ×1.12、血怒 ×1.22 等 | 状态栏 chip |
+| `regen` | ✚ 再生 | 正面 | — | 每秒回 **+2 生命**（急救包 6s / 强心针 8s） | 绿色边缘呼吸遮罩 |
+
+### 28.2 玩家端（`public/js/player.js`）
+
+- 统一状态表 `this.st = { id: { t, max, pow, acc } }` + 方法 `addStatus / hasStatus / statusT / cureStatus / cureDebuffs / addRegen / getActiveStatuses`。
+- 运动查询：`_stMoveMul()`（乘进 `maxSpeed`，替换旧 `stunT` 硬编码）、`_stSpreadMul()`（乘进 `_currentSpreadDeg`）、`_stBlocksDash()`（突击兵冲刺 / 徽章蓄力技能 `startCharm` / `_castBlitz` 全受限）、`_stBlocksJump()` + `_stJumpMul()`、`_stBlocksShoot()`（`tryShoot` 顶部直接 return）、`_stSwayAmp()`（行走方向随眩晕 / 脑震荡 / 中毒发飘）。
+- 镜头：`stRoll / stPitch / stYaw`（眩晕 9.3Hz、脑震荡 1.6Hz、中毒 1.35Hz、冻伤与燃烧随机抖）+ 倒地 `knockSide*0.56*kdK` 侧倾 + `0.10*kdK` 俯角 + 视点 0.58m；兴奋 FOV `75 → 81`。
+- `_tickStatuses(dt,time)`：计时、到期提示、再生回血（单机本地 / 联机发 `heal`）、**区域检测**（`effects.fires` → 燃烧、`effects.gases` → 中毒、`effects.smokes` → 呛烟 + 咳嗽音效）、DoT 结算（单机本地 `applyDotDamage`；联机跳过，等服务器 `dot`）、`flash` 由 `applyFlash` 写入、`stun` 由 `applyStun` 写入。
+- `die()` / `spawnAt()` 清空 `st / regenT / kdK`；`addStatus('knockdown')` 自动收镜（退出狙击镜）。
+- 来源：HE / 破片 `_explosionStatuses()` —— 距爆心 <62% 半径脑震荡、<36% 倒地、<45% 燃烧（自己 + 附近 NPC 同步 `remote.applyStatus`）；毒气弹 `gas`（绿色毒雾 12s）、冰霜弹 `cryo`（冰爆 + 范围冻伤）；燃烧瓶 / 燃烧弹火区点燃；震撼弹眩晕；断肢 `onLimbSevered` 大出血；单机重伤（≥24）概率流血。
+- 解药：`cureStatus(id)` / `cureDebuffs()`（联机同时发 `{t:'cure'}` 通知服务器同步解除）。
+
+### 28.3 画面状态（`public/js/hud.js` + `public/index.html` + `public/css/style.css`）
+
+- `#hud` 内新增 11 层 `.fx-layer`：`#fx-bleed / burn / frost / poison / choke / concuss / stun / knockdown / adrenaline / regen / aegis`（径向渐变遮罩，独立 opacity，`#fx-burn` 叠加 `mix-blend-mode: screen`）。
+- 顶部 `#status-bar`：每个生效状态一个 chip（图标 + 名称 + 剩余秒数 + 底部进度条，负面红色 / 正面绿色），仅签名变化才重建 DOM。
+- `canvas#game` 动态 `style.filter`：模糊（脑震荡 2.2 / 倒地 2.4 / 中毒 0.9 / 眩晕 0.7 / 呛烟 1.0 px 取最大）、脑震荡去饱和 42%、冻伤提亮 +12% / 对比 +10%、兴奋增艳 +45%、燃烧增艳 +35%、倒地棕褐 22%、中毒色相 -12°、大出血去饱和。
+- `hud._updateStatusFx(dt, time)` 每 55ms 刷新一次（约 18Hz），保证低配机器不掉帧。
+
+### 28.4 远程人物状态（`public/js/remote.js`）
+
+- `r.status` 表 + `r.stunK / r.kdK` 姿态系数；`setStatus(id, list)` 接服务器广播、`applyStatus(id, sid, dur, pow)` 给单机 NPC / 警员；`resetBody` / 重生清空。
+- `_statusFx(r, dt, time)` 粒子：燃烧火舌余烬 + 橙烟、中毒绿雾、冻伤蓝白霜雾 + 冰晶、眩晕头顶转圈金星、流血腿间滴血、呛烟灰烟。
+- `applyPainPose` 叠加：**倒地**整个人后仰 -1.35rad 贴地（0.12m 抬升 + 手脚姿态）；**眩晕**左右摇 0.16rad + 头晃 + 抱臂。
+- 单机 NPC / 警员 DoT：`update` 中按 `r.status` 累计，每秒扣血调用 `soloDamage(..., { quietPain, noKnock, dot })`（0.6× 强度，避免秒杀）。
+
+### 28.5 新来源与道具（`weapons.js` + `items.js` + `effects.js` + `audio.js`）
+
+- 新投掷物：**毒气弹 `gas`**（$350 · 半径 4.6m · 毒雾 12s，自研第一人称/飞行模型：黄绿毒气罐 + 3 道荧光环 + 释放阀 + 警示灯）、**冰霜弹 `cryo`**（$350 · 半径 6.5m · 冰爆，银白冷冻罐 + 3 道发光冰蓝环 + 六角冰晶浮雕 + 冷凝阀）。
+- `effects.gasCloud()`（20 片黄绿毒雾 sprite + 初始爆散烟环 + 上升毒泡，`this.gases` 与 `smokes / fires` 同构并在 `update` / `clear` 中老化清理）、`effects.frostBurst()`（扩散冰环 + 中心冰球 + 30 团冷雾 + 冰晶星屑 + 蓝色闪光）。
+- `audio.js` 新音效：`status_bad`（中负面状态）、`cough`（咳嗽）、`burn`（灼烧）、`frost`（冰霜）、`gas`（泄气）。
+- 道具（`items.js`）：新增 **解毒剂 `antidote`**（$110，+10 生命，解中毒 / 呛烟 / 流血，医疗柜 / 军需箱 / 商店可出）；`bandage` 止血；`medkit` 清流血 / 灼烧 / 中毒 / 冻伤 + 6s 再生；`adrenaline` 解眩晕 / 脑震荡 / 倒地 / 冻伤；`coffee` 解冻伤；`stim` 强心针清全部负面状态 + 8s 再生。`useAt` 满血但有状态需要解除时依然允许使用；`quickHeal`（H）会按当前状态优先吃对症药（肾上腺素 / 解毒剂 / 急救包 / 咖啡）。
+- `hud.NADE_LABEL` 新增 `gas: 毒气`、`cryo: 冰霜`；`server.js` 角色白名单 `ROLE_WEAPONS`、`PRICES`、`KILL_REWARD`、`BOOM_KINDS` 均加入 `gas / cryo`。
+
+### 28.6 联机权威（`server.js` + `main.js`）
+
+- 新消息：`status {id, list:[[sid,t,pow],…]}`（新增 / 过期 / 每秒心跳 / 阵亡与重明清空）、`dot {hp, dmg, kind}`（对本人）、`cure {id|all}`（解药同步清除，客户端 `cureStatus / cureDebuffs` 自动上报）。
+- `ST_DEF / ST_DOT / statusApply / statusClear / statusDotDamage / tickStatuses`：20Hz tick 状态计时、DoT 累计（每帧结算累计最多的一种，**忽略护甲**）、区域危害 `room.hzones`（火区 `burn` / 毒气 `poison` / 烟雾 `choked`，每 250ms 给区域内玩家刷新状态；队友除投放者外不受影响；同层判断 ±3.2m）、DoT 致死按最近 15s 内攻击者记击杀 + 赏金（无攻击者记环境伤害「流血 / 燃烧 / 中毒 / 冻伤」）。
+- `hit`：记录 `lastAttacker / lastHurtAt`；断肢广播后追加 `bleed 20s`（腿 1.6× / 臂 1.2×）；武器 `molotov / incendiary → burn`、`gas → poison`、`cryo → frost`、`stun → stun`；重击（raw ≥ 24）30% 概率撕裂流血。
+- `boom`：`gas` → 4.6m 毒区 12s；`cryo` → 6.5m 范围冻伤 8s；`stun` → 9m 眩晕；`he / frag` → 按距离脑震荡 / 倒地 / 燃烧；`molotov / incendiary` → 火区；`smoke` → 呛烟区；`flash` 仍由客户端本地视觉判定不进权威表。
+- 开局 / 重生 / 阵亡清空 `status` 并广播 `[]`；`main.js` 接 `status / dot` 消息与 `boom` 的 `gas / cryo` 视觉；`onHurt` 单机重伤流血只在单机掷骰（联机由服务器权威）。
+
+### 28.7 测试结果
+
+- **服务端 ws 测试**（`/tmp/v40net/test2.js`，PORT 8298，分 4 个房间 **23/23 PASS**）：毒气状态 + 持续掉血 + 远距不受影响 + 单项 `cure` 解毒 + DoT 停止 + 离开后再次进入重新中毒；冰霜弹 `frost` + 冻伤 DoT + `flash` 不进入服务器表；断肢广播 + `bleed 1.2×` + 流血扣血 + 流血致死归因击杀者（`weapon:'流血'`、+$300）+ `hp=0` dot + 阵亡清空状态；震撼弹 `stun`（无 DoT）；HE `concuss + knockdown + burn`；燃烧瓶火区 `burn` + 持续掉血 + 离开火区后熄灭。
+- **客户端无头 Chromium 功能测试**（`/tmp/v40_func.py`、`/tmp/v40_func2.py`，零 pageerror / 零 console error）：各状态移速倍率（burn 0.9、stun×knockdown 0.14）、禁冲刺 / 禁跳 / 禁射（`tryShoot` 弹药不减）、倒地镜头 `camY 0.58m` + `rotZ 0.62` + 模糊滤镜、屏幕遮罩 `#fx-knockdown 0.88` / `#fx-burn` 呼吸、状态栏 chip「燃烧」、canvas 滤镜 `blur + grayscale / saturate`、`cureStatus / cureDebuffs`、再生 2s +3~4 血、绷带只解流血、急救包解 4 种 + `regenT 6`、解毒剂 / 肾上腺素 / 咖啡 / 强心针清状态并给对应 buff、满血仍可用解毒剂、远程假人 `burn/stun/knockdown` 粒子 46 火星 + 倒地 `rotX -1.35` + 单机 1.5s 掉 6 血、`setStatus` 覆盖为 `frost`、毒气云 20 sprite + 站入自动中毒 `1.38s`、`_explodeGrenade` 的 `gas/cryo/he` 分支无异常、毒气弹 / 冰霜弹购买与模型创建、突击兵眩晕时 `useSkill` 被拒。
+- 无头环境使用 SwiftShader 软件渲染，一帧需数分钟，因此本版不提供游戏内截图，以上为脚本化功能 + 联机协议实测数据。
+
+## 二十九、v4.1 店铺差异化（每家店独立招牌 · 专属室内陈设与装修 · 店员顾客按店铺分类）
+
+> 目标：让城内**所有店铺**不再共用一套模板——每家店有自己的招牌（店名 + 图标 + 配色 + 造型 + 竖招 + 橱窗贴）、自己的室内陈设（按店类型定制的货架 / 柜台 / 灶台 / 冷藏柜 / 机器 / 桌椅 / 装饰与灯光），以及按店铺类型和具体店名分开的店员与顾客（制服色 + 专属身份）。新增 `public/js/shop_props.js`、`public/js/shop_theme.js`，并改造 `services.js / map.js / interiors.js / remote.js / npc.js / expansion.js / districts.js / skyline.js / underground.js`。
+
+### 29.1 覆盖范围（全部店铺）
+
+- **32 栋 services 功能店铺**（`shop_theme.js` 的 `SHOP_SPEC`）：派出所、商业银行、社区诊所、康宁药房、彩票站、惠民超市、极速快递、老兵五金、阿婆面馆、星辰网咖、航天科普书店、航天城邮局、军区军供服务社、军属食堂、联合基地邮局、电力抢修站、基地军人服务社、矿区急救站、荒野修车铺、废土补给站、荒原五金铺、南湾海鲜大排档、南湾渔具五金、滨海便利店、南湾冲浪装备店、南湾社区诊所、西郊农机维修站、湿地生态驿站、港务食堂、城南加油站、奥体新市民驿站、山脊五金建材店。
+- **11 家既有老店**（`LEGACY_SHOP`）：环街 4 店（24H 便利店 / 一乐拉面 / 阿强汽修 / 铁馆健身）、南湾 4 店（冲浪用品店 / 海鲜餐厅 / 滨海便利店 / 南湾海洋馆）、港区加油站、山脊购物中心、星耀广场 · 环球购物中心。
+- **星耀广场商场**：1F 美妆 / 数码 / 服装专柜、精品超市、生鲜冷柜、收银台、分区海报与霓虹字。
+- **地下 B1 商业街 15 个摊位**：北侧 6 摊 + 南侧 6 摊 + 东侧小吃档口 3 摊，招牌加图标，按摊位主题配台面陈设与摊主。
+
+### 29.2 独立招牌（`shop_theme.js` → `addShopSignage`）
+
+- 画布 1024×256：圆形图标徽章（emoji 图标）+ 中文店名（自适应字号）+ 英文副标（`tag`）+ 右侧「营业中 · OPEN」/ 店名落款徽标；5 种造型：`neon` 霓虹描边 / `lightbox` 灯箱白底 / `plaque` 木匾铜钉 / `led` 点阵屏 / `red` 红底金字。
+- 外框 + 灯带（霓虹 / 灯箱 / LED 双灯带，木匾换两盏射灯）+ 门楣霓虹条 + **侧墙双面竖招**（160×640 画布，店名逐字竖排，可选 `bladeSide`）+ **门侧橱窗贴**（384×512 画布：图标 + 店名 + 4 行菜单 / 服务项目）。
+- 贴图按店名 / 造型缓存，同一家店只生成一次画布。
+
+### 29.3 专属室内陈设（`shop_props.js` → `buildShopProp`）
+
+- 约 42 种店铺专用家具 / 陈设，全部程序化建模并自带旋转感知 AABB 碰撞（`m.addBox`），基准地面 `p.y ?? 0.15`（适配地下层 `y = -3.85`）：
+  - 餐饮：`stove` 灶台（双灶眼 + 蒸汽 + 抽油烟罩）/ `steamer` 蒸笼 / `diningTable` 餐桌（四凳）/ `booth` 卡座 / `menuBoard` 菜单灯箱 / `coffeeBar` 咖啡吧 / `displayCase` 展示柜 / `showcaseLamp` 照射灯。
+  - 零售：`fridge` 冷藏柜 / `freezer` 冷冻柜 / `pharmShelf` 药架 / `bookShelf` 书架（随机书脊）/ `hardwareShelf` 五金架 / `toolWall` 工具墙 / `cashReg` 收银机 / `mannequin` 服装模特 / `banner` 横幅 / `poster` 海报。
+  - 服务：`atm` ATM 机（屏幕贴图）/ `tellerGlass` 柜台防弹玻璃 / `pcStation` 电脑机位 / `serverRack` 服务器机柜（9 层指示灯）/ `lotteryBoard` 彩票走势板 / `lotteryCounter` 彩票柜台 / `parcelRack` 包裹架 / `parcelPile` 包裹堆 / `mailPost` 邮筒 / `monitorWall` 监控墙 / `equipLocker` 装备柜 / `benchRow` 候诊排椅 / `waterCooler` 饮水机。
+  - 汽修 / 加油 / 运动 / 生鲜：`workBench` 工作台 / `tireStack` 轮胎堆 / `carLift` 车用举升机 / `oilBarrel` 油桶 / `gasPump` 加油机 / `surfRack` 冲浪板架 / `wetsuitRack` 潜水服架 / `fishTub` 活鱼池 / `crabCrate` 蟹筐 / `gymRack` 哑铃架 / `neonSign` 霓虹字 / `crossSign` 绿十字灯箱。
+- `map.js` 的 `_furniture(p)` 开头统一分派：`isShopProp(p.type)` → `buildShopProp(this, p)`，旧家具类型不受影响。
+
+### 29.4 每店独立装修（`interiors.js`）
+
+- `dressInterior` 新增 `shopStyle` 覆盖：`floor`（地板花纹）/ `ceil`（天花板）/ `lamp`（灯具造型）/ `light`（灯光色，按 `LIGHT_COLOR_IDS` 白名单校验，非法值回退哈希池）。
+- 32 家 services 店铺与 11 家老店都在 `SHOP_SPEC / LEGACY_SHOP` 中指定了各自的 `interior` 方案（例如：银行 = 大理石 + 铝扣板 + 筒灯 + 暖白；网咖 = 防静电地板 + 裸露顶 + 灯管 + 冰蓝；面馆 = 木地板 + 铁皮顶 + 吊灯 + 暖黄；医院 / 药房 = 瓷砖 + 矿棉板 + 面板灯 + 冷白；健身房 = 水泥地 + 裸露顶 + 灯管）。
+
+### 29.5 店员与顾客按店铺分开（`remote.js` + `npc.js`）
+
+- `NPC_PALETTES` 8 → **16 套**（新增绿色围裙 / 橙色工装 / 蓝制服 / 枣红围裙 / 军绿 / 青绿 / 卡其 / 米白）；`_NPC_STYLES` 8 → **16 套**（新增 8 种发型 / 帽子 / 眼镜 / 胡须 / 体型组合，发型仅用已支持的 `short/long/bun/ponytail/buzz/messy`）。
+- 新造型串格式 `civilian{idx}-u{RRGGBB}`：`shop_theme.js` 的 `npcStyleFor(idx, uniformHex)` 生成，`remote.js` 的 `_npcInfo(style)` 解析；`_resolveV` 的 key 含 uniform，`_charMats` 用制服色覆盖 `shirtHex`（`uniM` 布料材质）。
+- **性能修正**：NPC 布料 / 纯色材质缓存键改为「颜色 + 材质类型」共享（`npcm:` 前缀），不再按每个 NPC 的造型串重复生成 256² 布纹 / 凹凸贴图——否则 700+ NPC 会把 JS 堆推到 4GB+ 导致加载崩溃。修复后 700+ NPC 正常加载，内存与 v4.0 持平。
+- `npc.js`：`init()` 优先使用点位自带的 `sp.style`，否则按 `roleUniform(role)`（正则匹配身份 → 制服色）自动生成造型串；`_add(id, name, x, y, z, yaw, styleIdx, styleStr)` 支持造型串。
+- services 32 店每家 **4–5 名** NPC（收银员 / 导购 / 理货员 / 厨师 / 医生 / 药师 / 柜员 / 网管 / 快递员 / 司机 / 修车师傅 / 加油员 / 保安等 + 顾客），由 `SHOP_SPEC[id].roster` 与 `SPOT` 位置表生成；环街 4 店新增 16 名、南湾 4 店各 3 名、港区加油站 / 山脊购物中心 / 星耀广场新增分区导购与收银、地下 15 摊各 1 名摊主。
+
+### 29.6 测试与验证
+
+- `node --check` 全部改动文件通过。
+- 无头 Chromium（SwiftShader 软件渲染）实测：加载到主菜单 → 进入单机 `G.active === true`，0 pageerror / 0 console error（仅剩 v3.x 以来既有的 4 条 `ei` 材质属性警告，与本次无关）；统计到 `npcSpots` 720 个、其中带专属造型 / 制服色点位数百个、独立招牌贴图（1024×256）与竖招（160×640）全部生成、32 家 services 店铺地 / 顶 / 灯 / 光色多套并存、`remote` 中制服 NPC 正常生成。
+- 修复：`districts.js` 港区加油站内联招牌补 `name`；`shop_theme.js` 招牌店名缺省回退建筑名、`spec` 改为不可重赋值局部变量。
+- 版本号：`server.js` `VERSION = '4.1'`、`package.json` `4.1.0`、`start.js` 注释与版本字符串、`index.html` tagline / footer 已更新为 v4.1。
+
+## 三十、v4.2 模型全量优化 —— 屋顶系统 2.0 · 人物建模 4.0 · 立面 3D 精修
+
+> 用户诉求：「这个模型暂时还不是很好，全量优化模型，这些模型做的不是很逼真，有些屋顶还是一个非常简陋的贴图，全部做好。」
+> 本版把「屋顶是纯色块 / 立面是贴图盒子 / NPC 是拿枪站桩」三块最出戏的模型全部重做。所有模型仍是纯程序化生成（不依赖任何外部模型文件），并做了材质 / 几何共享与合批，不给性能添负担。
+
+### 30.1 屋顶系统 2.0（新建 `public/js/roofs.js`）
+
+- **7 套程序化屋面材质**（Canvas 生成漫反射 + 凹凸贴图，按世界米数平铺 UV，全局共享材质）：
+  `asphalt` 沥青油毡（带补丁 / 裂缝）· `paver` 水泥地砖（网格 + 排水缝）· `metal` 彩钢瓦（直立锁边波纹）· `rust` 锈蚀瓦楞铁（锈斑 + 铆钉）· `tile` 屋面瓦（叠瓦）· `green` 屋顶绿化（草皮 + 植被颗粒）· `tech` 科技防滑甲板（防滑纹 + 警示条）。
+- **`buildQualityRoofs(m)` 遍历全城 `m.buildings`（114 栋）**，按楼名 / 位置 / 高度 / 风格分类（`classify` → tech / ind / old / modern / std），用 `name@x,z` 做确定性随机（每次进图屋顶布置一致）：
+  - **四坡瓦顶**（`wantHipRoof`：老式店 / 外城矮楼，无水塔等既有设备、平面 4.6~14m、高 3.2~11.6m、长宽比 ≤2.25）→ `addHipRoof`：出檐 + 封檐板 + 檐沟 + 落水管 + 屋脊 / 斜脊 + 烟囱 + 通风帽 + 天线 + 老虎窗，**本版实测生成 7 座坡瓦顶**（其余多为平顶）。
+  - **平屋顶**：`deckGeo` 贴图屋面（替换原先纯色 slab）→ 依占位避让 `_roofOcc` 后按楼型组合：新建女儿墙 + 压顶 + 滴水位、霓虹灯带、天沟、落水管、空调机组（`addHVAC`）、楼梯间（`addStairBulkhead`）、冷却塔、立式 / 卧式水箱、风管、排风帽、涡轮通风器、天窗、太阳能板阵、屋顶绿化池、带楼名广告牌、直升机停机坪、卫星天线、天线桅杆。
+  - **全部屋顶部件经 `Batch` 单材质一次 `BufferGeometryUtils.mergeGeometries` 合批**（索引 / 非索引混批自动回退为非索引合并）——114 栋楼共 **993 件屋顶设备 → 仅 49 个网格**（旧版逐件 ~1700 mesh）。
+  - `classify` 依据楼名关键词（航天 / 机场 / 机库 / 仓库 / 物流 / 老 / 旧 / 面馆 / 大厦 / 酒店 / 银行 / 公寓 / 中心…）与距市中心距离（>165m 视为外城）选屋类型与材质池。
+- **体块楼屋顶**：`districts.js` `block()`（机库 / 装饰体块楼，原本顶面只是立面贴图）调用 `roofs.js` 导出的 `dressBlockRoof(m, o)` 把屋面登记到 `m._blockRoofs`，由 `buildQualityRoofs` 末尾统一生成彩钢瓦屋面 + 咬合缝 + 采光带 + 通风器。
+- **接线**：`skyline.js` 的 `upgradeRoofs(m, H)` 整体委托给 `buildQualityRoofs(m)`（旧纯色 slab 逻辑删除）；`map.js` `_enterableBuilding` 的 `bld` 记录新增 `hasRoofDress / rough / accent`，`_roofDressing` 把楼梯入口缺口与既有屋顶设备位置登记进 `this._roofOcc`；`services.js` 32 家店主循环删除固定 `roof:{props,antenna}` 配置（改由 roofs.js 统一按店型生成，老式店铺自动走坡瓦顶）。
+- **体育场屋顶升级**（`expansion.js`）：36 榀径向箱梁 + V 字腹杆 + 倾斜雨棚板 + 上下两道内环张弦梁 + 外檐压顶环 + 24 根边柱 + 12 条场灯带，各自合并为 3 个网格。
+
+### 30.2 现代高层立面 3D 精修（新建 `public/js/facade3d.js`）
+
+- 现代 / 高层建筑（城市中心 6 座街区高楼 + 酒店 / 医院 / 银行 / 商场等非粗粝风 `!ROUGH` 建筑，**15 栋**）在原有立面窗格贴图之外，由 `dressFacade3D(m, o)` 生成真实投影的 3D 立面构件（每栋按材质合批，共 **151 个网格**）：
+  - 基座勒脚（0.55m 深色石材）+ 四角转角壁柱 + 逐层腰线（与贴图行数严格对齐）+ 顶部檐口线脚 + 檐口下细霓虹灯带；
+  - **每一扇窗**的 3D 窗台（凸出 0.16m）+ 窗楣 + 竖向中梃，四面对齐 `_facadeTexture` 的 `cols × rows` 窗格算法（`mx=0.2cw / my=0.16ch / ww=0.6cw / hh=0.54ch`）；
+  - 空调外机（带深色风扇格栅 + 托架，每栋 ≤7 台）+ 酒店 / 公寓 / 大厦 / 中心的阳台（楼板 + 前置 / 侧置栏杆与立柱，确定性随机）；
+  - 对角两根落水管 + 雨水斗 + 管卡。
+- 粗粝风格（内外城 `ROUGH`）建筑继续使用 v2.2 的 `_roughDress`（壁柱 / 雨棚 / 空调 / 管线 / 涂鸦）。
+
+### 30.3 人物建模 4.0（`public/js/remote.js` + `shop_theme.js` + `npc.js`）
+
+- **几何共享池**：新增模块级 `_geoPool` + `_geoShare(geo)`（按 `type + parameters` 作 key 全局共享 BufferGeometry，实测共享池 277 份），`RoundedBoxGeometry` 按尺寸缓存复用；818 名 NPC 的人物部件不再各自持有几何体，降低内存与加载时间。
+- **NPC 自然垂臂骨架**：`mkNpcArm(sx)` 改为肩 → 上臂 → 肘（`fore` 组）→ 前臂 → 手（`hand` 组，四指 + 拇指），不再做持枪姿势；`poseNpcArms` 按职业设置基础站姿与道具（手机 / 写字板 / 托盘餐具 / 环保袋 / 工具箱 / 扫帚 / 头盔等）。
+- **职业分类 `roleCat(role)`**（`shop_theme.js` 导出，9 类）：`chef` 厨师（高帽 + 围裙）· `waiter` 服务员（半围裙）· `clerk` 收银 / 导购 / 柜员 / 文员（工牌挂绳）· `guard` 保安 / 军警（制服马甲 + 胸徽 + 对讲机）· `medic` 医生 / 护士 / 药师 / 工程师（白大褂 + 听诊器）· `worker` 工人 / 司机 / 快递 / 维修（反光背心 + 工具腰带）· `fitness` 运动员 / 教练（短袖）· `student` 学生（书包 + 背带）· `shopper` 顾客 / 游客；`npcStyleFor(idx, uniformHex, role)` 生成 `civilian{i}-u{RRGGBB}-r{cat}`，`npc.js` `_add` 兜底补齐 `-r{cat}`；实测 818 名 NPC 命中 9 类职业分类（clerk 82 / shopper 233 / worker 165 / fitness 44 / medic 48 / guard 55 / chef 4 / waiter 1 / student 6，其余 180 为无职业名通用市民），**242 种独立造型串**。
+- **身高差**：NPC 按 `idx` 有 0.97 ~ 1.022 倍身高缩放（`heightScale`），玩家 1.0。
+- **玩家模型细节**：CT 肩垫 / 护肘 / 护膝绑带、T 上臂绑带、手套指节护片。
+- **自然动画**（`npc.js` `_pose`）：站姿垂臂 + 呼吸微摆（持有手机 / 写字板等道具的手保持抬起、只小幅摆动）；坐姿双臂前伸搭桌敲键盘；步行双臂自然前后摆（持道具手摆幅 ×0.15）；叠加头部微倾 `headG.userData.tilt` 与随机张望。
+
+### 30.4 测试与验证（v4.2）
+
+- `node --check` 全部改动文件通过（`roofs.js` / `facade3d.js` / `remote.js` / `shop_theme.js` / `npc.js` / `map.js` / `skyline.js` / `services.js` / `districts.js` / `expansion.js`）。
+- 无头 Chromium（SwiftShader 软件渲染，480×270）实测进入单机：`G.active === true`。
+  - 屋顶统计：`buildings 114 / props 993 / hipRoofs 7 / meshes 49`；7 种屋面类型全部出现（paver 28 · tech 20 · asphalt 17 · rust 17 · metal 16 · tile 14 · green 2）。
+  - 立面 3D：`facade3d` 建筑 15 栋 / 151 个网格。
+  - 人物：NPC 818（点位 720），造型串 242 种，几何共享池 277 份，职业分类 9 类全部命中。
+  - 场景：网格 36,250（比 v4.1 的 43,371 更少——屋顶与 NPC 合批 / 共享后网格数反而下降），三角面 1.58M，JS 堆 ≈1201MB。
+  - **0 pageerror / 0 console error**；修复了屋顶合批中「自定义坡屋面（非索引）与 Box（索引）混批」的 `mergeGeometries` 兼容问题（合批前检测索引状态并统一转非索引）。
+  - 实拍截图验证：环球金融中心立面 3D 窗台 / 窗楣 / 中梃 / 腰线 / 壁柱 / 落水管 / 檐口灯带清晰可见；其屋顶（贴图屋面 + 空调机组 / 通风器 / 太阳能板 / 停机坪等）与相邻楼屋顶（含 H 停机坪）不再是纯色块；外城矮楼四坡瓦顶 + 烟囱；便利店 / 食堂内 NPC 职业服饰（保安制服、橙色工装、厨师高帽红卦围裙）与自然站姿正常。
+- 版本号：`server.js` `VERSION = '4.2'`、`package.json` `4.2.0`、`start.js` 注释与回退版本、`index.html` tagline / footer 已更新为 v4.2。
+
+---
+
+## 三十一、v4.3 人物建模 5.0 —— Lathe 雕塑化人体 · 彻底告别「小球拼接」
+
+v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 CapsuleGeometry（胶囊）+ 一堆球体拼接：肩球、胸球、腰筒、上臂/前臂/大腿/小腿胶囊、肘膝球、球形脚趾——远看就是一串圆球，轮廓不连续。v4.3 把整套人体改为 **LatheGeometry 旋转曲面连续雕塑**（纯程序化、零外部模型文件、共享几何池），从根源上消除「小球感」。
+
+### 1. `_latheGeo(key, pts, seg)` 共享雕塑工具（remote.js）
+- 输入 `[半径, 高度]` 控制点 → Catmull-Rom 6 段平滑重采样 → `THREE.LatheGeometry` 旋转成形（22~30 段）。
+- 结果按 key 存入全局 `_geoPool`（`LAT|...`），全部玩家 / NPC / 尸体共享同一份 BufferGeometry，不增加显存与合批开销。
+
+### 2. 连续人体轮廓
+| 部位 | v4.2 | v4.3 |
+|---|---|---|
+| 腿 | 大腿胶囊 + 小腿胶囊 + 膝球 + 球形脚趾 | 整条裤腿一张 Lathe：裤脚→脚踝→小腿肚→膝→大腿→髋→封口（拉链式连续曲面），z 缩放 1.06；卷边裤脚 Torus |
+| 躯干 | 腰筒 + 胸球 + 肩锥 | 一张整身 Lathe：胯→收腰→肋→胸→肩斜方肌→颈根→封口，`scale.x=0.86` 保持，z 缩放 0.60（胸宽 0.368m / 厚 0.257m）；新增胸肌起伏、背脊沟、领口罗纹 |
+| 手臂 | 上臂胶囊 + 前臂胶囊 + 肘球 | 上臂 Lathe（肘→肱二头肌→三角肌→圆顶封口）+ 前臂 Lathe（腕→前臂肌腹→肘→封口），前臂微屈 0.055；肩根收窄并加宽三角肌，消除肩缝 |
+| 手 | 一块圆角方块 | 缩小的手掌 + 指节 + 4 根 Lathe 手指 + Lathe 拇指，NPC 手部换皮肤材质（只有工人/保安戴手套），左手腕表/手环 |
+| 脖子 | 圆柱 | Lathe（颈根→喉→下颌托），胸锁乳突肌与喉结 Lathe |
+| 头颅 | 球体 | Lathe 颅骨（底→下颌→颧/颞→颅顶→封口，z 缩放 1.05），保留全部五官，顶高 0.170 严丝合缝藏在发型/帽壳内 |
+
+### 3. 人物更逼真
+- **职业袖子分级**：`short`（运动员 / 顾客 / 学生 / 服务员：短袖盖肩露前臂，袖口 Torus）、`rolled`（厨师 / 工人：上臂布料 + 肘部卷袖 + 露前臂）、`long`（店员 / 保安 / 医护 / 文员：整臂衣袖 + 腕口），剪影一眼可辨。
+- **市民鞋**：NPC 不再人人穿战术长靴——新增休闲鞋 / 运动鞋（鞋帮 + 鞋身 + 圆角鞋头 + 鞋舌 + 鞋底 + 前包胶 + 后跟 + 3 条鞋带 + 侧面拼色条）；玩家与军警保留战术靴，钢头从球体改为圆角护甲片。
+- **躯干装饰件 Z 向补偿**：新胸腔比旧球体薄 2cm，自动把胸前 z<-0.137 与背部 z>0.135 的围裙、胸挂、工牌、背包等装饰件向内收 2cm，杜绝浮空。
+- **姿势恢复**：`poseNpcArms` 记录前臂基础角 `baseFRX`，`npc.js` 站姿/走姿时恢复它，坐姿敲键盘后切回站立不再僵臂。
+
+### 4. 实测
+- 无头 Chromium（SwiftShader 单帧渲染）6 人列队 + 3 组近景（警察 / 不戴头盔的 T / 店员 / 厨师 / 学生 / 工人）：0 pageerror · 0 console error。
+- 截图归档 `v43-screenshots/`：`v43_lineup.png`、`v43_close_center.png`、`v43_close_left.png`、`v43_close_right.png`。

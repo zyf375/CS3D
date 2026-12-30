@@ -1,9 +1,10 @@
 // 本地玩家：第一人称控制、物理、全部武器 / 弹药逻辑（弹匣-备弹-换弹-后坐力-扩散-穿墙-开镜-霰弹-近战-投掷物-购买）
 import * as THREE from 'three';
 import { WEAPONS, DEFAULT_PISTOL, NADE_ORDER, createViewModel } from './weapons.js';
+import { STATUS, DOT_IDS, DEBUFF_IDS, statusName, statusIcon } from './status.js';   // v4.0：状态系统（运动 / 画面 / 持续伤害）
 
 // v3.7：投掷物背包（8 种手雷）+ C4
-const NEW_NADES = () => ({ he: 0, frag: 0, flash: 0, stun: 0, smoke: 0, molotov: 0, incendiary: 0, decoy: 0 });
+const NEW_NADES = () => ({ he: 0, frag: 0, flash: 0, stun: 0, smoke: 0, molotov: 0, incendiary: 0, decoy: 0, gas: 0, cryo: 0 });
 import { ROLES, DEFAULT_ROLE } from './roles.js';
 import { CHARM_MAP, CHARM_KEYS, computePassives, MAX_CHARMS } from './charms.js';   // v3.5：徽章系统（技能即徽章）
 
@@ -36,6 +37,8 @@ export class Player {
     this.jumpHeld = false;
 
     this.hp = 100; this.armor = 0; this.helmet = false; this.money = 800;
+    this.wounds = {}; this.severedLocal = {}; this.painFx = 0; this.painRoll = 0; this.heartT = 0;   // v3.9：疼痛 / 断肢状态
+    this.st = {}; this.regenT = 0; this.knockSide = 1; this.kdK = 0; this._stCoughT = 0; this._stNpcZoneT = 0;   // v4.0：状态系统（负面状态表 st: id → {t,max,pow,acc}）+ 再生 + 倒地镜头插值
     this.alive = false;
     this.inVehicle = null; this.vehicles = null;   // 载具（由 main 注入 VehicleManager）
     this.destruct = null; this.build = null; this.buildActive = false;   // v2.0：可破坏场景 / 搭建掩体（由 main 注入）
@@ -255,8 +258,9 @@ export class Player {
       return ok('⚿ 电子开锁器接入：60 秒内搜刮读条时间减半', 'unlock');
     }
     if (id === 'stim') {
-      this.applyHeal(35, 0); this.adrenT = Math.max(this.adrenT || 0, 8);
-      return ok('↯ 强心针：+35 生命，8 秒内移速 +25%', 'pickup');
+      this.applyHeal(35, 0); this.adrenT = Math.max(this.adrenT || 0, 8); this.addRegen(8);   // v4.0：同时持续再生
+      const n = this.cureDebuffs();   // v4.0：强心针解除全部负面状态
+      return ok(`↯ 强心针：+35 生命，8 秒移速 +25% · 持续再生${n ? ` · 清除 ${n} 项负面状态` : ''}`, 'pickup');
     }
     if (id === 'spring_boots') {
       this.bootsT = 15;
@@ -320,6 +324,7 @@ export class Player {
   /* ---------- 主动技能：按住蓄力 → 松开释放 ---------- */
   startCharm(id) {
     if (!this.alive || this.frozen || this.inVehicle || this.dash) return false;
+    if (this.hasStatus('stun') || this.hasStatus('knockdown') || this.hasStatus('concuss')) { this.hud.notify('当前状态无法蓄力（眩晕 / 倒地 / 脑震荡）', 'warn'); return false; }
     const c = CHARM_MAP[id];
     if (!c || c.kind !== 'active' || !this.charms.includes(id)) return false;
     if (this.charmUse) return false;
@@ -475,6 +480,7 @@ export class Player {
   }
 
   _castBlitz(frac) {
+    if (this._stBlocksDash()) return;
     const dist = 4.5 + 11 * frac;
     const dur = 0.16 + 0.1 * frac;
     const dx = -Math.sin(this.yaw), dz = -Math.cos(this.yaw);
@@ -557,6 +563,7 @@ export class Player {
       return { ok: true };
     }
     this.skillT = sk.dur; this.skillCd = sk.cd * (this.chPass.skillCdMul || 1); this.skillMax = this.skillCd;
+    if (rd.id === 'assault' && this._stBlocksDash()) { this.skillT = 0; this.skillCd = 0; this.hud.notify('当前状态无法冲刺（眩晕 / 倒地 / 脑震荡 / 冻伤 / 燃烧中）', 'warn'); return { ok: false, why: '状态限制' }; }
     if (rd.id === 'assault') this.hud.notify(`${sk.name}：移速 +35% · 换弹 +35%（${sk.dur} 秒）`, 'kill');
     else if (rd.id === 'sniper') this.hud.notify(`${sk.name}：扩散 / 后坐力 -70%（${sk.dur} 秒）`, 'kill');
     else if (rd.id === 'scout') this.hud.notify(`${sk.name}：35m 内敌人 / 警员已显形（${sk.dur} 秒）`, 'kill');
@@ -734,6 +741,9 @@ export class Player {
     this._px = x; this._pz = z;
     this.yaw = yaw || 0; this.pitch = 0; this.onGround = true; this.crouch = false; this.crouchT = 0; this.eyeH = 1.66;
     this.recoverPitch = 0; this.recoverYaw = 0; this.alive = true; this.hp = 100;
+    this.wounds = {}; this.severedLocal = {}; this.painFx = 0; this.painRoll = 0; this.heartT = 0;   // v3.9：重生清除疼痛 / 断肢
+    this.st = {}; this.regenT = 0; this.kdK = 0; this._stCoughT = 0;                                   // v4.0：重生清除全部状态 / 持续伤害
+    if (this.hud && this.hud.clearBlood) this.hud.clearBlood();
     this.scopeLevel = 0; this.scopeZoom = 1; this.fov = 75;
     this.grenades = []; this.fireZones = []; this.decoys = [];
     this.c4Plant = 0; this.stunT = 0; this._c4Tick = -1;
@@ -824,8 +834,180 @@ export class Player {
       this.hud.hurt(m.dmg, m.x, m.z, m.part === 'head');
       this.sfx.play('hurt', { vol: 0.85 });
       this.effects.shake = Math.max(this.effects.shake, Math.min(0.55, 0.15 + m.dmg / 90));
+      // v3.9：人物疼痛效果 —— 闷哼 + 镜头歪斜刺痛 + 屏幕血迹 + 肢体受伤记录（手臂 → 后坐/扩散变大；腿 → 移速下降）
+      this.painFx = Math.max(this.painFx || 0, 0.45 + Math.min(0.35, m.dmg / 110));
+      this.painRoll = (Math.random() < 0.5 ? -1 : 1) * (0.03 + Math.min(0.055, m.dmg * 0.0011));
+      this.sfx.play('pain_self', { vol: Math.min(0.95, 0.55 + m.dmg / 90) });
+      if (this.hud.bloodHit) this.hud.bloodHit(Math.min(1, 0.3 + m.dmg / 65));
+      // v4.0：重伤（单次 ≥ 24 或被爆头）有概率撕裂伤口 → 持续流血
+      if ((this.solo || !this.netSend) && this.hp > 0 && m.dmg >= 24 && !this.hasStatus('bleed') && Math.random() < (m.part === 'head' ? 0.45 : 0.28)) this.addStatus('bleed', 7 + Math.random() * 4, { pow: 0.55 });   // 联机流血由服务器权威判定
+      if (m.part && /^(arm|leg)[LR]$/.test(m.part) && !this.wounds[m.part]) {
+        this.wounds[m.part] = true;
+        const nm = m.part === 'armL' ? '左臂' : m.part === 'armR' ? '右臂' : m.part === 'legL' ? '左腿' : '右腿';
+        this.hud.notify(`🩸 ${nm}中弹受伤` + (/^arm/.test(m.part) ? '（后坐力 / 扩散增大）' : '（移动变慢）'), '');
+      }
     }
     if (this.hp <= 0 && this.alive) this.die(m.fromName || '敌人', m.weapon || '', m.hs);
+  }
+
+  // v3.9：联机自己被别人打断了手脚（服务器广播 limb）—— 屏幕大出血 + 镜头剧痛歪斜 + 肢体残障
+  onLimbSevered(part) {
+    if (!this.alive || this.severedLocal[part]) return;
+    this.severedLocal[part] = true; this.wounds[part] = true;
+    this.addStatus('bleed', 20, { pow: /^leg/.test(part) ? 1.6 : 1.2, silent: true });   // v4.0：断肢大出血 —— 持续掉血，直到用绷带 / 急救包止血或重生
+    const nm = part === 'armL' ? '左臂' : part === 'armR' ? '右臂' : part === 'legL' ? '左腿' : '右腿';
+    this.hud.notify(`💀 你的${nm}被打断了！` + (/^arm/.test(part) ? ' 后坐力 / 扩散大幅增加' : ' 移动速度大幅下降'), 'warn');
+    this.sfx.play('limb_tear', { vol: 0.5 }); this.sfx.play('pain_self', { vol: 0.95, rate: 0.85 });
+    this.painFx = 1.0; this.painRoll = (Math.random() < 0.5 ? -1 : 1) * 0.13;
+    this.effects.shake = Math.max(this.effects.shake, 0.75);
+    if (this.hud.bloodHit) this.hud.bloodHit(1);
+  }
+
+  /* ══════════════ v4.0：状态系统（运动状态 / 画面状态 / 持续伤害） ══════════════ */
+  addStatus(id, dur, opts = {}) {
+    const d = STATUS[id]; if (!d || !isFinite(dur) || dur <= 0 || !this.alive) return;
+    if (id === 'flash' && !opts.silent && !this.hasStatus('flash')) { /* 白屏由 hud.flash 驱动，状态栏同步显示 */ }
+    const prev = this.st[id];
+    const isNew = !prev || prev.t <= 0;
+    const t = Math.max(prev ? prev.t : 0, dur);
+    const pow = Math.max(prev ? (prev.pow || 1) : 0, opts.pow || 1);
+    this.st[id] = { t, max: Math.max(t, prev && prev.max || 0, d.max || t), pow, acc: prev ? (prev.acc || 0) : 0 };
+    if (id === 'knockdown') { this.knockSide = opts.side || (Math.random() < 0.5 ? -1 : 1); if (this.scopeLevel) { this.scopeLevel = 0; this.scopeZoom = 1; this.hud.setScope(0, WEAPONS[this.wstate.id]); } }
+    if (id === 'stun') this.stunT = Math.max(this.stunT, t);
+    if (isNew && !opts.silent) {
+      this.hud.notify(`${d.ico} ${d.name}：${d.desc}`, d.debuff ? 'warn' : 'kill');
+      if (d.debuff) { this.sfx.play('status_bad', { vol: 0.55 }); if (this.hud.statusPulse) this.hud.statusPulse(id); }
+      else this.sfx.play('pickup', { vol: 0.5 });
+    }
+  }
+  hasStatus(id) { const s = this.st[id]; return !!(s && s.t > 0); }
+  statusT(id) { const s = this.st[id]; return s && s.t > 0 ? s.t : 0; }
+  cureStatus(id, silent = false) {
+    const s = this.st[id]; if (!s) return false;
+    delete this.st[id];
+    if (this.netSend) this.netSend({ t: 'cure', id });   // v4.0 联机：通知服务器同步解除
+    if (!silent) { const d = STATUS[id]; this.hud.notify(`✔ ${d ? d.name : id} 已解除`, 'kill'); if (this.hud.statusPulse) this.hud.statusPulse('cure'); }
+    return true;
+  }
+  cureDebuffs(list) {
+    let n = 0; const ids = list || DEBUFF_IDS;
+    for (const id of ids) { if (this.st[id]) { delete this.st[id]; n++; } }
+    if (n && this.netSend) this.netSend({ t: 'cure', all: 1 });   // v4.0 联机：通知服务器清空全部负面状态
+    if (n) { this.hud.notify(`✔ 清除了 ${n} 项负面状态`, 'kill'); this.sfx.play('pickup', { vol: 0.6 }); if (this.hud.statusPulse) this.hud.statusPulse('cure'); }
+    return n;
+  }
+  addRegen(dur) { this.regenT = Math.max(this.regenT || 0, dur); const d = STATUS.regen; this.hud.notify(`${d.ico} 再生：${dur} 秒内每秒回复 2 点生命`, 'kill'); }
+  _stMoveMul() { let m = 1; for (const id in this.st) { const s = this.st[id], d = STATUS[id]; if (s && s.t > 0 && d && d.move) m *= d.move; } return m; }
+  _stSpreadMul() { let m = 1; for (const id in this.st) { const s = this.st[id], d = STATUS[id]; if (s && s.t > 0 && d && d.spread) m *= d.spread; } return m; }
+  _stBlocksDash() { for (const id in this.st) { const s = this.st[id], d = STATUS[id]; if (s && s.t > 0 && d && d.blocksDash) return true; } return false; }
+  _stBlocksShoot() { for (const id in this.st) { const s = this.st[id], d = STATUS[id]; if (s && s.t > 0 && d && d.blocksShoot) return true; } return false; }
+  _stBlocksJump() { for (const id in this.st) { const s = this.st[id], d = STATUS[id]; if (s && s.t > 0 && d && d.blocksJump) return true; } return false; }
+  _stJumpMul() { let m = 1; for (const id in this.st) { const s = this.st[id], d = STATUS[id]; if (s && s.t > 0 && d && d.jump) m *= d.jump; } return m; }
+  _stSwayAmp(time) {
+    let a = 0, k;
+    if (this.st.stun) { k = clamp(this.st.stun.t / Math.max(0.2, this.st.stun.max || 1), 0, 1); a += Math.sin(time * 3.7) * 0.55 * k; }
+    if (this.st.concuss) { k = clamp(this.st.concuss.t / Math.max(0.2, this.st.concuss.max || 1), 0, 1); a += Math.sin(time * 1.9) * 0.16 * k; }
+    if (this.st.poison) { k = clamp(this.st.poison.t / Math.max(0.2, this.st.poison.max || 1), 0, 1); a += Math.sin(time * 2.3) * 0.14 * k; }
+    return a;
+  }
+  // HUD 状态栏数据：新负面状态 st + 旧 buff 计时字段统一成列表
+  getActiveStatuses() {
+    const out = [];
+    const add = (id, t, extra) => { const d = STATUS[id]; if (!d || !(t > 0)) return; out.push({ id, t, max: (extra && extra.max) || Math.max(t, d.max || t), pow: (extra && extra.pow) || 1, def: d }); };
+    add('adrenaline', this.adrenT); add('painkiller', this.painT); add('coffee', this.coffeeT);
+    add('aegis', this.guardT); add('cloak', this.cloakT); add('regen', this.regenT); add('fury', this.furyT); add('ward', this.wardT);
+    for (const id in this.st) { const s = this.st[id]; if (s && s.t > 0 && STATUS[id]) add(id, s.t, { max: s.max, pow: s.pow }); }
+    // 服务端把 choke 等写成 % 计时
+    return out;
+  }
+  // 联机：服务器权威状态列表 [[id, t, pow], ...]
+  setServerStatuses(list) {
+    const seen = {}; let changed = false;
+    for (const it of (list || [])) {
+      if (!Array.isArray(it)) continue;
+      const id = it[0], t = +it[1], pow = +it[2] || 1, d = STATUS[id];
+      if (!d || !(t > 0)) continue;
+      seen[id] = 1; const prev = this.st[id]; const isNew = !prev || prev.t <= 0;
+      this.st[id] = { t, max: Math.max((prev && prev.max) || 0, t, d.max || t), pow, acc: prev ? (prev.acc || 0) : 0 };
+      if (id === 'knockdown' && isNew) this.knockSide = Math.random() < 0.5 ? -1 : 1;
+      if (id === 'stun' && isNew) this.stunT = Math.max(this.stunT, t);
+      if (isNew) { changed = true; this.hud.notify(`${d.ico} ${d.name}：${d.desc}`, d.debuff ? 'warn' : 'kill'); if (d.debuff) { this.sfx.play('status_bad', { vol: 0.5 }); if (this.hud.statusPulse) this.hud.statusPulse(id); } }
+    }
+    if (!list) return;   // 空数组也算有效清空
+    for (const id in this.st) {
+      if (seen[id]) continue;
+      const d = STATUS[id]; if (!d) continue;
+      if (id === 'flash') continue;                                   // 致盲只由本地视觉判定
+      if (DOT_IDS.includes(id) || !d.buff) { delete this.st[id]; changed = true; }
+    }
+    if (changed && this.hud.statusPulse) this.hud.statusPulse('sync');
+  }
+  _tickStatuses(dt, time) {
+    if (!this.alive) return;
+    // 再生（急救包 / 强心针）
+    if (this.regenT > 0) {
+      this.regenT = Math.max(0, this.regenT - dt);
+      this._regenAcc = (this._regenAcc || 0) + dt * (STATUS.regen.hps || 2);
+      if (this._regenAcc >= 1) {
+        const h = Math.floor(this._regenAcc); this._regenAcc -= h;
+        if (this.hp > 0 && this.hp < 100) {
+          if (this.solo || !this.netSend) { this.hp = Math.min(100, this.hp + h); this.hud.setVital(this.hp, this.armor, this.helmet); }
+          else this.netSend({ t: 'heal', hp: h, armor: 0 });   // 联机：持续再生由服务器权威回血（400ms 节流足够 1 秒 1 跳）
+        }
+      }
+    }
+    // 区域状态：火区 → 燃烧；毒气 → 中毒；烟雾 → 呛烟（用场景里真实的火 / 毒气 / 烟雾云判断，自己或别人扔的都生效）
+    const px = this.pos.x, pz = this.pos.z, fx = this.effects;
+    if (fx) {
+      if (fx.fires) for (const f of fx.fires) { if (f.life > 0 && Math.hypot(px - f.pos[0], pz - f.pos[2]) <= f.radius && this.pos.y < 1.5) { this.addStatus('burn', 2.4, { silent: this.hasStatus('burn') || !this._fireNote }); this._fireNote = time; break; } }
+      if (fx.gases) for (const g of fx.gases) { if (g.life > 0 && Math.hypot(px - g.pos[0], pz - g.pos[2]) <= g.radius && this.pos.y < 2.4) { if (!this.hasStatus('poison')) this.hud.notify('☠ 毒气：屏住呼吸尽快离开！', 'warn'); this.addStatus('poison', 1.4, { silent: true }); break; } }
+      if (fx.smokes) for (const sm of fx.smokes) { if (sm.life > 0 && Math.hypot(px - sm.pos[0], pz - sm.pos[2]) <= sm.radius * 0.95 && this.pos.y < 2.6) { this.addStatus('choked', 0.85, { silent: true }); break; } }
+    }
+    if (this.hasStatus('choked')) { this._stCoughT -= dt; if (this._stCoughT <= 0) { this._stCoughT = 1.1 + Math.random() * 0.7; this.sfx.play('cough', { vol: 0.42 }); } }
+    else this._stCoughT = 0.35;
+    const authority = this.solo || !this.netSend;   // 单机本地结算持续伤害；联机由服务器 dot 消息权威扣血
+    for (const id of Object.keys(this.st)) {
+      const s = this.st[id], d = STATUS[id]; if (!d || !s) { delete this.st[id]; continue; }
+      s.t -= dt;
+      if (s.t <= 0) { delete this.st[id]; if (id !== 'choked' && id !== 'flash') { this.hud.notify(`✔ ${d.name} 已结束`, ''); if (this.hud.statusPulse) this.hud.statusPulse('cure'); } continue; }
+      if (authority && d.dps > 0) {
+        const dps = d.dps * (id === 'bleed' ? (s.pow || 1) : 1);
+        s.acc = (s.acc || 0) + dps * dt;
+        if (s.acc >= 0.5) { const amt = Math.max(1, Math.round(s.acc)); s.acc = 0; this.applyDotDamage(id, amt); if (!this.alive) return; }
+      }
+    }
+  }
+  applyDotDamage(kind, amt) {
+    if (!this.alive || amt <= 0) return;
+    if (!(this.solo || !this.netSend)) return;   // 联机由服务器结算
+    this.hp = Math.max(0, this.hp - amt);
+    this.hud.setVital(this.hp, this.armor, this.helmet);
+    const nm = { bleed: '流血', burn: '燃烧', poison: '中毒', frost: '冻伤' }[kind] || '持续伤害';
+    const nowT = performance.now() / 1000;
+    if (!this._dotSndT || nowT - this._dotSndT > 0.35) {
+      this._dotSndT = nowT;
+      if (kind === 'bleed') { this.sfx.play('flesh_hit', { vol: 0.32, rate: 1.3 }); if (this.hud.bloodHit) this.hud.bloodHit(0.22); if (this.effects.bloodPoolDecal) this.effects.bloodPoolDecal(this.pos.x + (Math.random() - 0.5) * 0.5, 0.012, this.pos.z + (Math.random() - 0.5) * 0.5, 0.16 + Math.random() * 0.1); }
+      else if (kind === 'burn') { this.sfx.play('burn', { vol: 0.38 }); this.sfx.play('pain_self', { vol: 0.3, rate: 1.1 }); }
+      else if (kind === 'poison') this.sfx.play('pain_breath', { vol: 0.28, rate: 0.8 });
+      else if (kind === 'frost') this.sfx.play('frost', { vol: 0.32 });
+    }
+    if (this.hp <= 0) this.die(nm, kind, false);
+  }
+  // 联机：服务器权威持续伤害 { hp, dmg, kind }
+  onDot(m) {
+    if (!m || !this.alive) return;
+    const hp = Math.max(0, +m.hp || 0);
+    this.hp = hp; this.hud.setVital(this.hp, this.armor, this.helmet);
+    const kind = m.kind || 'bleed', nm = { bleed: '流血', burn: '燃烧', poison: '中毒', frost: '冻伤' }[kind] || '持续伤害';
+    const nowT = performance.now() / 1000;
+    if (!this._dotSndT || nowT - this._dotSndT > 0.35) {
+      this._dotSndT = nowT;
+      if (kind === 'bleed') { this.sfx.play('flesh_hit', { vol: 0.3, rate: 1.3 }); if (this.hud.bloodHit) this.hud.bloodHit(0.22); }
+      else if (kind === 'burn') { this.sfx.play('burn', { vol: 0.38 }); this.sfx.play('pain_self', { vol: 0.3, rate: 1.1 }); }
+      else if (kind === 'poison') this.sfx.play('pain_breath', { vol: 0.26, rate: 0.8 });
+      else if (kind === 'frost') this.sfx.play('frost', { vol: 0.32 });
+    }
+    if (hp <= 0) this.die(nm, kind, false);
   }
 
   die(killerName, weaponId, hs, respawnIn) {
@@ -836,7 +1018,7 @@ export class Player {
     this.compassT = 0; this.compassTarget = null; this.hoverT = 0; this.gliderT = 0; this.cloakT = 0; this.scanT = 0;
     this.lootBoostT = 0; this.bootsT = 0; this.guardT = 0; this.grappleT = 0; this.grapple = null;
     this.cancelCharm(); this.dash = null; this.wardT = 0; this.furyT = 0; this.invulnT = 0;          // v3.5：阵亡终止徽章技能
-    this.c4Plant = 0; this.stunT = 0; this.decoys = [];                                              // v3.7：阵亡取消埋设 / 减速
+    this.c4Plant = 0; this.stunT = 0; this.decoys = []; this.st = {}; this.regenT = 0; this.kdK = 0;   // v3.7：阵亡取消埋设 / 减速；v4.0 清空状态
     this.skillT = 0;                                                     // v1.9：阵亡时职业技能结束
     if (this.char) this.physics.teleportCharacter(this.char, this.pos.x, -60, this.pos.z);
     this.scopeLevel = 0; this.scopeZoom = 1; this.scopeZoom = 1;
@@ -860,6 +1042,7 @@ export class Player {
   tryShoot(time) {
     const st = this.wstate, def = WEAPONS[st.id];
     if (!this.alive || this.frozen) return;
+    if (this._stBlocksShoot()) return;   // v4.0：倒地状态无法开枪 / 投掷 / 近战
     if (this.buildActive) return;        // v2.0：建造模式中不开枪
     if (st.drawing > 0 || st.reloading > 0 || time < st.nextShot || time < st.cycleUntil) return;
 
@@ -897,6 +1080,7 @@ export class Player {
     if (this.crouch) spread *= 0.8;
     if (this.role === 'sniper' && this.skillT > 0) spread *= 0.3;    // v1.9 屏息凝神：扩散 -70%
     spread *= (this.chPass.spread || 1);                              // v3.5 鹰眼徽章：扩散 -25%
+    if (this.wounds.armL || this.wounds.armR) spread *= this.severedLocal.armL || this.severedLocal.armR ? 1.55 : 1.22;   // v3.9：手臂受伤 / 断臂 → 扩散变大
     st.spreadGrow = Math.min(4.2, st.spreadGrow + (def.shotSpread || 0));
 
     const pellets = def.pellets || 1;
@@ -907,15 +1091,22 @@ export class Player {
     for (let p = 0; p < pellets; p++) {
       const dir = this._applySpread(fwd, right, up, spread * R);
       const res = this._raycastBullet(origin, dir, def);
-      // 穿墙入口贴花
-      for (const w of res.walls) this.effects.impact(w.point, w.normal, w.mat);
+      // 穿墙入口贴花（v3.8：穿透的玻璃同样整扇碎 → 打穿玻璃后窗洞可翻越）
+      for (const w of res.walls) {
+        this.effects.impact(w.point, w.normal, w.mat);
+        if (this.destruct && w.box && w.box.destr && w.box.destr.mat === 'glass' && !w.box.destr.destroyed) this.destruct.bulletHit(w.box.destr, def);
+      }
       if (res.kind === 'world') {
         this.effects.impact(res.hit.point, res.hit.normal, res.hit.mat);
-        // 子弹动量推动动态刚体（木箱/油桶会被打得抖动/缓慢滑动）
+        // 子弹动量推动动态刚体（木箱/油桶会被打得抖动/缓慢滑动）+ v3.8 受弹伤害（打够直接劈裂 / 压扁）
         if (res.dyn && res.dyn.kind === 'prop') {
           const s = (def.damage || 10) * (pellets > 1 ? 0.5 : 0.5);
           res.dyn.ref.rb.applyImpulse({ x: dir.x * s, y: dir.y * s * 0.4 + s * 0.04, z: dir.z * s }, true);
           res.dyn.ref.rb.wakeUp();
+          if (this.physics && this.physics.damageProp) {
+            const pm = res.dyn.ref.mat === 'metal' ? 0.5 : 1.0;
+            this.physics.damageProp(res.dyn.ref, Math.max(4, (def.damage || 10) * (pellets > 1 ? 0.55 : 0.9) * pm), { x: dir.x, z: dir.z });
+          }
         }
         // v2.0：子弹打在可破坏墙体 / 路障 / 掩体上 → 按穿透力扣血，打光后炸成碎块
         if (res.hit && res.hit.box && res.hit.box.destr && this.destruct) this.destruct.bulletHit(res.hit.box.destr, def);
@@ -925,14 +1116,18 @@ export class Player {
         let agg = hitsAgg.get(res.id);
         if (!agg) { agg = { dmg: 0, part: res.part, id: res.id, point: res.point, remote: res.remote, hs: false }; hitsAgg.set(res.id, agg); }
         if (pellets > 1) {
-          const mult = res.part === 'head' ? (def.headMult || 4) : res.part === 'legs' ? 0.75 : 1;
+          const mult = res.part === 'head' ? (def.headMult || 4) : /^leg/.test(res.part) ? 0.75 : /^arm/.test(res.part) ? 0.9 : 1;
           agg.dmg += base * mult;
           agg.point = res.point;
+          if (agg.part === 'body' && res.part !== 'body') agg.part = res.part;    // v3.9：霰弹也能打中四肢
         } else {
           agg.dmg = base; agg.part = res.part;
         }
         if (res.part === 'head') agg.hs = true;
-        this.effects.blood(res.point, dir, res.part !== 'head');
+        // v3.9：命中人体 —— 防弹衣挡住出金属火花，否则喷血（血滴物理粒子 + 血雾 + 落地血泊）
+        const hitArmor = res.part === 'body' && res.remote && res.remote.armor > 0;
+        if (hitArmor) { this.effects.impact(res.point, [-dir.x, -dir.y, -dir.z], 'metal'); this.sfx.spatial && this.sfx.play('armor_hit', { vol: 0.35 }); }
+        else this.effects.bloodSpray(res.point, dir, { part: res.part, hs: res.part === 'head', heavy: def.damage >= 80, ground: res.remote ? [res.remote.x, res.remote.y + 0.012, res.remote.z] : null });
       }
       // 曳光弹（霰弹只画两条）
       if (res.kind !== 'none' && (pellets === 1 || p === 0 || p === pellets - 1)) {
@@ -944,7 +1139,7 @@ export class Player {
     // 命中结算
     for (const agg of hitsAgg.values()) {
       if (pellets > 1) {
-        this._reportHit(agg.id, agg.dmg, 'body', def, agg.point, agg.remote, def.damage, false);
+        this._reportHit(agg.id, agg.dmg, agg.part, def, agg.point, agg.remote, def.damage, agg.part === 'head');
       } else {
         this._reportHit(agg.id, agg.dmg, agg.part, def, agg.point, agg.remote, 1, agg.part === 'head');
       }
@@ -952,6 +1147,8 @@ export class Player {
 
     // 枪口焰 + 后坐力
     this.effects.muzzleFlash([muzzleWorld.x, muzzleWorld.y, muzzleWorld.z], fwd, { size: def.type === 'pistol' ? 0.24 : def.type === 'sniper' ? 0.55 : 0.42, light: scoped ? 6 : 16 });
+    // v3.9：枪口硝烟（消音武器烟小）
+    if (this.effects.muzzleSmoke) { this.effects.muzzleSmoke([muzzleWorld.x, muzzleWorld.y, muzzleWorld.z], fwd); if (def.type === 'sniper' || def.type === 'shotgun') this.effects.muzzleSmoke([muzzleWorld.x, muzzleWorld.y, muzzleWorld.z], fwd); }
     this.sfx.play(def.sound || 'rifle', { vol: def.type === 'pistol' ? 0.8 : 0.95 });
     if (pellets === 1 || Math.random() < 0.5) this.sfx.play('shell', { vol: 0.6 });
     if (this.physics && def.type !== 'shotgun') {
@@ -959,7 +1156,8 @@ export class Player {
       this.physics.ejectCasing(ep, right, fwd, false, { x: this.vel.x, z: this.vel.z });
     }
 
-    const kickMul = (this.crouch ? 0.82 : 1) * (this.role === 'sniper' && this.skillT > 0 ? 0.3 : 1);   // v1.9 屏息凝神：后坐力 -70%
+    let kickMul = (this.crouch ? 0.82 : 1) * (this.role === 'sniper' && this.skillT > 0 ? 0.3 : 1);   // v1.9 屏息凝神：后坐力 -70%
+    if (this.wounds.armL || this.wounds.armR) kickMul *= this.severedLocal.armL || this.severedLocal.armR ? 1.65 : 1.3;   // v3.9：手臂受伤 / 断臂 → 后坐力更大
     const kickV = def.recoilV * (0.82 + Math.random() * 0.36) * kickMul;
     const hp = H_PATTERN[Math.min(st.spray, H_PATTERN.length - 1)] * this.recoilDir;
     const kickH = def.recoilH * (hp + (Math.random() - 0.5) * 0.6) * kickMul;
@@ -980,6 +1178,47 @@ export class Player {
     if (this.netSend) this.netSend({ t: 'shoot', w: def.id });
     if (this.police) this.police.reportCrime('gunshot', this.pos);   // v1.4：枪声 → 警方通缉
     this.hud.setWeapon(def, st.ammo.mag, st.ammo.reserve);
+  }
+
+  /* v3.8：按所处位置 / 地板材质选脚步声 */
+  _stepSound() {
+    const m = this.map; if (!m) return 'step';
+    const x = this.pos.x, y = this.pos.y, z = this.pos.z;
+    if (y < -1.2) return 'step_tile';          // 地下：地铁瓷砖 / 水泥地
+    for (const s of (m.stairZones || [])) if (x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1 && y > -0.2 && y < s.y1) return 'step_stair';
+    if (y > 6.0) return 'step_metal';           // 高架桥面 / 天桥 / 屋顶钢板
+    for (const b of (m.buildings || [])) {
+      if (b.collapsed) continue;
+      if (x > b.x0 + 0.2 && x < b.x1 - 0.2 && z > b.z0 + 0.2 && z < b.z1 - 0.2 && y < b.H1 - 0.2) {
+        const f = (b.interior && b.interior.floor) || '';
+        if (/carpet/.test(f)) return 'step_carpet';
+        if (/plank|herring/.test(f)) return 'step_wood';
+        if (/tile|marble/.test(f)) return 'step_tile';
+        return 'step_concrete';
+      }
+    }
+    return 'step';                              // 室外沥青 / 人行道
+  }
+
+  /* v3.8：撑窗翻越 —— 玻璃已碎的窗洞，朝它跑过去自动小跳穿窗 */
+  _tryWindowVault(time) {
+    const p = this.pos, v = this.vel;
+    if (Math.hypot(v.x, v.z) < 1.5) return;
+    for (const o of this.map.windowOpenings) {
+      if (!o.piece || !o.piece.destroyed) continue;          // 只有碎了玻璃的窗洞能翻
+      if (p.y < -0.3 || p.y > o.y0 + 0.3) continue;          // 站在地面 / 窗台高度才触发
+      const cx = o.alongX ? o.c : o.p, cz = o.alongX ? o.p : o.c;
+      let dPlane, alongDist, vTo;
+      if (o.alongX) { dPlane = o.p - p.z; alongDist = Math.abs(p.x - cx); vTo = v.z * Math.sign(dPlane); }
+      else { dPlane = o.p - p.x; alongDist = Math.abs(p.z - cz); vTo = v.x * Math.sign(dPlane); }
+      const halfW = (o.b - o.a) * 0.5 + 0.3;
+      if (alongDist > halfW || Math.abs(dPlane) > 1.0 || Math.abs(dPlane) < 0.15) continue;
+      if (vTo < 0.8) continue;                               // 必须朝窗户方向移动
+      this.vel.y = Math.max(this.vel.y, 4.95); this.onGround = false; this.airTime = 0;
+      this._vaultCd = time + 0.8;
+      this.sfx.play('vault', { vol: 0.55 });
+      return;
+    }
   }
 
   _applySpread(fwd, right, up, ang) {
@@ -1024,13 +1263,15 @@ export class Player {
   }
 
   _reportHit(targetId, dmg, part, def, point, remote, rawForSolo, hs) {
+    const limbName = (p) => p === 'armL' ? '左臂' : p === 'armR' ? '右臂' : p === 'legL' ? '左腿' : p === 'legR' ? '右腿' : '';
     if (this.solo) {
       const reported = Math.max(1, Math.round(dmg));
       const dirV = this.getForward(new THREE.Vector3());
-      const res = this.remote.soloDamage(targetId, reported, { dir: dirV, part, hs, dmg: reported, weapon: def });
+      const res = this.remote.soloDamage(targetId, reported, { dir: dirV, part, hs, dmg: reported, weapon: def, point });
       if (res) {
         this.sfx.play(hs ? 'headshot' : 'hit', { vol: 0.9 });
-        this.hud.hitMarker(hs, res.killed);
+        this.hud.hitMarker(hs, res.killed || !!res.severed);
+        if (res.severed) this.hud.notify(`💀 打断${limbName(res.severed)}！`, 'kill');
         if (res.killed) { this.sfx.play('kill', { vol: 0.9 }); this.hud.notify(`击杀 +$${def.killReward || 300}`, 'kill'); }
         this.hud.damageNumber && this.hud.damageNumber(point, reported, hs);
       }
@@ -1040,10 +1281,11 @@ export class Player {
     if (remote && remote.cop) {
       const reported = Math.max(1, Math.round(dmg));
       const dirV = this.getForward(new THREE.Vector3());
-      const res = this.remote.soloDamage(targetId, reported, { dir: dirV, part, hs, dmg: reported, weapon: def });
+      const res = this.remote.soloDamage(targetId, reported, { dir: dirV, part, hs, dmg: reported, weapon: def, point });
       if (res) {
         this.sfx.play(hs ? 'headshot' : 'hit', { vol: 0.9 });
-        this.hud.hitMarker(hs, res.killed);
+        this.hud.hitMarker(hs, res.killed || !!res.severed);
+        if (res.severed) this.hud.notify(`💀 打断${limbName(res.severed)}！`, 'kill');
         if (res.killed) this.sfx.play('kill', { vol: 0.9 });     // 联机击杀警员不给赏金（金钱由服务器权威）
         this.hud.damageNumber && this.hud.damageNumber(point, reported, hs);
       }
@@ -1051,7 +1293,15 @@ export class Player {
     }
     this.sfx.play(hs ? 'headshot' : 'hit', { vol: 0.85 });
     this.hud.hitMarker(hs, false);
-    this.netSend && this.netSend({ t: 'hit', target: targetId, dmg: Math.round(dmg * 10) / 10, part, ap: def.armorPen, weapon: def.id });
+    const roundDmg = Math.round(dmg * 10) / 10;
+    const dirV = this.getForward(new THREE.Vector3());
+    // v3.9：联机开枪者本地先表现疼痛硬直 + 弹孔血迹 + 肢体耐久（断肢后服务器权威广播给所有人）
+    const rr = this.remote.players && this.remote.players.get(targetId);
+    if (rr && !rr.fixed) {
+      // 疼痛硬直 / 闷哼 / 弹孔血迹立刻本地表现；断肢由服务器权威判定并广播 limb（含断肢刚体 + 屏幕血迹）
+      this.remote._applyPain(rr, roundDmg, part, { dir: dirV, point, quietPain: false });
+    }
+    this.netSend && this.netSend({ t: 'hit', target: targetId, dmg: roundDmg, part, ap: def.armorPen, weapon: def.id });
   }
 
   melee(def, time) {
@@ -1068,11 +1318,13 @@ export class Player {
     const ph = this.remote.raycast(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, maxT);
     if (ph) {
       const dmg = heavy ? def.heavyDamage : def.damage;
-      this.effects.blood(ph.point, dir, false);
+      this.effects.bloodSpray(ph.point, dir, { part: ph.part, hs: ph.part === 'head', heavy, ground: ph.remote ? [ph.remote.x, ph.remote.y + 0.012, ph.remote.z] : null });
       this.sfx.play('knife_hit', { vol: 0.9 });
-      this._reportHit(ph.id, dmg, ph.part === 'head' ? 'head' : 'body', def, ph.point, ph.remote, dmg, ph.part === 'head');
+      this._reportHit(ph.id, dmg, ph.part, def, ph.point, ph.remote, dmg, ph.part === 'head');
     } else if (mh) {
       this.effects.impact(mh.point, mh.normal, mh.mat);
+      // v3.8：军刀可以一刀劈碎窗玻璃 / 砍坏掩体
+      if (this.destruct && mh.box && mh.box.destr) this.destruct.bulletHit(mh.box.destr, { damage: heavy ? 34 : 18, pen: heavy ? 1.1 : 0.7 });
     }
     if (this.netSend) this.netSend({ t: 'shoot', w: 'knife' });
   }
@@ -1161,6 +1413,7 @@ export class Player {
       }
       if (this.destruct) this.destruct.damageArea(px, py, pz, rEff * 1.15, 340 * bm);   // v2.0：爆炸拆墙 / 炸掩体（1 颗 HE 直接命中可拆掉 1 块砖墙 / 混凝土路障）
       this._explodeDamage(px, py, pz, rEff, dmgEff, def, false);
+      this._explosionStatuses(px, py, pz, rEff);   // v4.0：爆炸状态 —— 脑震荡 / 倒地 / 燃烧
       if (this.police) this.police.reportCrime('explosion', { x: px, z: pz });   // v1.4：爆炸 → 警方通缉
     } else if (kind === 'flash') {
       this.effects.flashBurst([px, py, pz]);
@@ -1183,6 +1436,7 @@ export class Player {
       }
       if (this.destruct) this.destruct.damageArea(px, py, pz, rEff * 1.2, 460);
       this._explodeDamage(px, py, pz, rEff, dmgEff, def, false);
+      this._explosionStatuses(px, py, pz, rEff);   // v4.0：爆炸状态 —— 脑震荡 / 倒地 / 燃烧
       if (this.police) this.police.reportCrime('explosion', { x: px, z: pz });
     } else if (kind === 'stun') {
       // v3.7 震撼弹：强闪光 + 2.8 秒减速 50% / 转向发飘
@@ -1197,12 +1451,48 @@ export class Player {
       this.sfx.spatial('fire', px, py, pz, { vol: 0.9 });
       this.effects.shake = Math.max(this.effects.shake, 0.1);
       this.fireZones.push({ x: px, z: pz, r: def.radius, until: time + def.duration, nextTick: time + 0.15, dps: def.dps, def });
+    } else if (kind === 'gas') {
+      // v4.0 毒气弹：绿色毒雾云（毒气区持续 12 秒）—— 进入者持续中毒（画面变绿 + 持续掉血），毒雾里的 NPC 也会中毒
+      this.effects.gasCloud([px, py, pz], def.radius, def.duration);
+      this.sfx.spatial('gas', px, py, pz, { vol: 0.95, maxDist: 55 });
+      this.sfx.spatial('smoke', px, py, pz, { vol: 0.5, maxDist: 40 });
+      this.remote.forEach((rp) => { if (!rp.alive || rp.cop) return; const d = Math.hypot(rp.x - px, rp.z - pz); if (d <= def.radius + 0.5) this.remote.applyStatus(rp.id, 'poison', 6); });
+    } else if (kind === 'cryo') {
+      // v4.0 冰霜弹：范围冰冻冲击 —— 蓝白冰爆 + 冰晶粒子，范围内敌人冻伤（移速 -35% / 持续掉血 / 画面结霜 / 镜头发抖）
+      const rC = def.radius;
+      this.effects.frostBurst([px, py, pz], rC);
+      this.sfx.spatial('frost', px, py, pz, { vol: 1.0, maxDist: 60 });
+      this.applyBlast(px, py, pz, rC * 0.7, 2.2);
+      const dSelf = Math.hypot(this.pos.x - px, this.pos.y + 1 - py, this.pos.z - pz);
+      if (dSelf <= rC) this.addStatus('frost', 5 + 2 * (1 - dSelf / rC));
+      this.remote.forEach((rp) => { if (!rp.alive || rp.cop) return; const d = Math.hypot(rp.x - px, rp.z - pz); if (d <= rC) this.remote.applyStatus(rp.id, 'frost', 8); });
+      if (this.police) this.police.reportCrime('explosion', { x: px, z: pz });
     } else if (kind === 'decoy') {
       // v3.7 诱饵手雷：9 秒内间歇模拟步枪 / 冲锋枪连发，把敌人与警察吸引过来
       this.decoys.push({ x: px, y: py, z: pz, until: time + (def.duration || 9), next: time + 0.2, def });
       this.sfx.spatial('beep', px, py, pz, { vol: 0.5, maxDist: 30 });
     }
     if (this.netSend) this.netSend({ t: 'boom', kind, x: px, y: py, z: pz });
+  }
+
+  // v4.0：爆炸状态 —— 自己 / 附近敌人按距离获得 脑震荡 / 倒地 / 燃烧（单机；联机由服务器权威下发 status）
+  _explosionStatuses(px, py, pz, radius) {
+    const dSelf = Math.hypot(this.pos.x - px, (this.pos.y + 1.0) - py, this.pos.z - pz);
+    if (this.alive && dSelf < radius * 0.62) {
+      const f = 1 - dSelf / (radius * 0.62);
+      this.addStatus('concuss', 2.6 + 4.2 * f);
+      if (dSelf < radius * 0.36) { this.addStatus('knockdown', 1.4 + 1.3 * (1 - dSelf / (radius * 0.36))); if (this.hud.flash && this.hud.flashPulse) this.hud.flashPulse(0.35); }
+      if (dSelf < radius * 0.45) this.addStatus('burn', 3.2);
+    }
+    this.remote.forEach((rp) => {
+      if (!rp.alive) return;
+      const d = Math.hypot(rp.x - px, (rp.y + 1.0) - py, rp.z - pz);
+      if (d >= radius * 0.62) return;
+      const f = 1 - d / (radius * 0.62);
+      this.remote.applyStatus(rp.id, 'concuss', 2.4 + 3.6 * f);
+      if (d < radius * 0.36) this.remote.applyStatus(rp.id, 'knockdown', 1.4 + 1.2 * (1 - d / (radius * 0.36)));
+      if (d < radius * 0.45) this.remote.applyStatus(rp.id, 'burn', 4.5);
+    });
   }
 
   // v3.7 震撼弹：范围内玩家被震得减速（0.5 倍速）并视角晃动
@@ -1215,9 +1505,10 @@ export class Player {
     const open = dy > 6 ? true : this.map.hasLOS(cx, cy, cz, x, y + 0.2, z);
     if (!open) return;
     const f = 1 - d / radius;
-    this.stunT = Math.max(this.stunT, dur * (0.45 + 0.55 * f));
+    const sd = dur * (0.45 + 0.55 * f);
+    this.stunT = Math.max(this.stunT, sd);
     this.hud.flash(Math.min(1.5, 0.9 + f * 0.6));
-    this.hud.notify(`⚡ 被震撼弹震晕：${this.stunT.toFixed(1)} 秒内移速 -50%`, 'warn');
+    this.addStatus('stun', sd);              // v4.0：眩晕统一走状态系统（移速 -50% / 禁跳 / 禁冲 / 扩散 +55% / 视野剧烈晃动）
     this.sfx.play('flash', { vol: 0.5 });
   }
 
@@ -1311,7 +1602,7 @@ export class Player {
     const facing = clamp((dot + 0.45) / 1.45, 0, 1);
     const dfac = Math.max(0, 1 - dist / radius);
     const t = maxBlind * Math.pow(facing, 1.5) * (0.3 + 0.7 * dfac);
-    if (t > 0.3) { this.hud.flash(Math.min(5, t)); this.sfx.play('flash', { vol: 0.5 }); }
+    if (t > 0.3) { const d = Math.min(5, t); this.hud.flash(d); this.addStatus('flash', d, { silent: true }); this.sfx.play('flash', { vol: 0.5 }); }
   }
 
   /* ------------------------------- 物理 / 更新 ------------------------------- */
@@ -1353,6 +1644,7 @@ export class Player {
       if (this.bootsT > 0) this.bootsT = Math.max(0, this.bootsT - dt);
       if (this.lootBoostT > 0) this.lootBoostT = Math.max(0, this.lootBoostT - dt);
       if (this.cloakT > 0) { this.cloakT = Math.max(0, this.cloakT - dt); if (!this.cloakT && this.netSend) this.netSend({ t: 'fx', kind: 'cloak', dur: 0 }); }
+      this._tickStatuses(dt, time);   // v4.0：载具中同样结算状态 / 持续伤害
       const stV = this.wstate;
       if (stV.drawing > 0) stV.drawing = Math.max(0, stV.drawing - dt);
       if (stV.reloading > 0) {
@@ -1391,6 +1683,7 @@ export class Player {
     if (this.scanT > 0) this.scanT = Math.max(0, this.scanT - dt);
     if (this.cloakT > 0) { this.cloakT = Math.max(0, this.cloakT - dt); if (!this.cloakT && this.netSend) this.netSend({ t: 'fx', kind: 'cloak', dur: 0 }); }
     if (this.stunT > 0) this.stunT = Math.max(0, this.stunT - dt);       // v3.7：震撼弹减速倒计时
+    this._tickStatuses(dt, time);        // v4.0：状态计时 / 持续伤害 / 区域状态（火 / 毒 / 烟）
     this._updateCharms(dt, time);        // v3.5：徽章技能（蓄力 / 冷却 / 冲刺 / 护盾 / 血怒）
     if (this.charmUse && (this.blocked() || !this.enabled)) this.cancelCharm();
     const canMove = inputActive && !this.frozen;
@@ -1398,7 +1691,7 @@ export class Player {
     const wantCrouch = canMove && (K.has('ControlLeft') || K.has('KeyC'));
     this.crouch = wantCrouch;
     this.crouchT += ((this.crouch ? 1 : 0) - this.crouchT) * Math.min(1, dt * 12);
-    const eyeTarget = 1.66 - 0.54 * this.crouchT;
+    const eyeTarget = (this.hasStatus('knockdown') ? 0.58 : 1.66) - 0.54 * this.crouchT;   // v4.0：倒地时镜头贴地
     this.eyeH += (eyeTarget - this.eyeH) * Math.min(1, dt * 14);
 
     let maxSpeed = 5.1 * (def.speed || 1);
@@ -1411,7 +1704,8 @@ export class Player {
     if (this.scopeLevel) maxSpeed *= 0.45;
     maxSpeed *= (this.chPass.move || 1);                                                // v3.5 疾风徽章：移速 +8%
     if (this.furyT > 0) maxSpeed *= 1.22;                                               // v3.5 血怒：移速 +22%
-    if (this.stunT > 0) maxSpeed *= 0.5;                                                // v3.7 震撼弹：移速 -50%
+    maxSpeed *= this._stMoveMul();                                                      // v4.0：状态移速倍率（眩晕 0.5 / 倒地 0.28 / 冻伤 0.65 / 燃烧 0.9 / 中毒 0.85 / 呛烟 0.88 / 致盲 0.8）
+    if (this.wounds.legL || this.wounds.legR) maxSpeed *= (this.severedLocal.legL || this.severedLocal.legR) ? 0.58 : 0.8;   // v3.9：腿部受伤 / 断腿 → 瘸腿减速
     if (this.charmUse && CHARM_MAP[this.charmUse.id]) maxSpeed *= (CHARM_MAP[this.charmUse.id].chargeSlow || 0.75);   // 蓄力时减速
     if (this.dash) maxSpeed = 0;                                                        // 冲刺期间由冲刺速度接管
 
@@ -1426,13 +1720,15 @@ export class Player {
     const rightH = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     const wish = new THREE.Vector3().addScaledVector(fwdH, f).addScaledVector(rightH, r);
     if (wish.lengthSq() > 0) wish.normalize().multiplyScalar(maxSpeed);
+    const swayA = this._stSwayAmp(time);   // v4.0：眩晕 / 中毒 / 脑震荡 → 走路方向发飘
+    if (swayA > 0 && wish.lengthSq() > 0) { const cs = Math.cos(swayA), sn = Math.sin(swayA); const wx = wish.x * cs - wish.z * sn; wish.z = wish.x * sn + wish.z * cs; wish.x = wx; }
 
     if (this.onGround) {
       const k = Math.min(1, dt * 11);
       this.vel.x += (wish.x - this.vel.x) * k;
       this.vel.z += (wish.z - this.vel.z) * k;
-      if (canMove && K.has('Space') && !this.jumpHeld) {
-        this.vel.y = 5.75 * (this.bootsT > 0 ? 1.45 : 1); this.onGround = false; this.jumpHeld = true;   // v3.1 弹簧战靴：跳跃 +45%
+      if (canMove && K.has('Space') && !this.jumpHeld && !this._stBlocksJump()) {   // v4.0：眩晕 / 倒地禁止起跳
+        this.vel.y = 5.75 * (this.bootsT > 0 ? 1.45 : 1) * this._stJumpMul(); this.onGround = false; this.jumpHeld = true;   // v3.1 弹簧战靴 +45%；v4.0 冻伤跳跃变矮
         this.sfx.play('jump', { vol: 0.6 });
       }
     }
@@ -1508,14 +1804,19 @@ export class Player {
     }
     this.speedH = this.char && dt > 1e-4 ? Math.hypot(movedX, movedZ) / dt : Math.hypot(this.vel.x, this.vel.z);
 
-    // 脚步声 + 视角起伏
+    // v3.8：玻璃已碎的窗洞 → 朝窗户跑过去时自动撑窗翻越（向上小跳 ≈0.75m，轻松跨过 0.42m 窗台）
+    if (this.onGround && this.alive && this.destruct && this.map.windowOpenings && time > (this._vaultCd || 0)) this._tryWindowVault(time);
+
+    // 脚步声 + 视角起伏（v3.8：按地面材质区分脚步 —— 室外沥青 / 室内木地板 / 瓷砖 / 地毯 / 混凝土 / 楼梯 / 高架钢板）
     if (this.onGround && this.speedH > 1.2) {
       this.bobPhase += dt * (this.speedH * 1.7 + 2.0);
       this.bobAmp += (Math.min(1, this.speedH / 5) * (this.crouch ? 0.4 : 1) - this.bobAmp) * Math.min(1, dt * 8);
       this.stepDist += this.speedH * dt * (walking ? 0.7 : 1);
       if (this.stepDist > 2.3) {
         this.stepDist = 0;
-        this.sfx.play('step', { vol: this.crouch ? 0.25 : walking ? 0.4 : 0.75 });
+        const snd = this._stepSound();
+        this.sfx.play(snd, { vol: this.crouch ? 0.25 : walking ? 0.4 : 0.75 });
+        if (this.effects.footDust && !this.crouch) this.effects.footDust(this.pos.x, this.pos.y, this.pos.z, snd === 'step' || snd === 'step_metal');   // v3.9：脚步扬尘
       }
     } else {
       this.bobAmp += (0 - this.bobAmp) * Math.min(1, dt * 8);
@@ -1558,17 +1859,41 @@ export class Player {
     this.meleeAnim = Math.max(0, this.meleeAnim - dt * 4.5);
 
     /* ---------- 相机 ---------- */
+    // v3.9：疼痛镜头歪斜衰减 + 濒死心跳 / 屏幕泵血
+    if (this.painFx > 0) { this.painFx = Math.max(0, this.painFx - dt * 2.1); if (this.painFx <= 0) this.painRoll = 0; }
+    const legHurt = (this.wounds.legL || this.wounds.legR) && this.onGround && this.speedH > 1.2;
+    const limpRoll = legHurt ? Math.sin(this.bobPhase) * 0.035 : 0;   // 瘸腿走路身体左右晃
+    // v4.0：状态镜头（眩晕剧烈晃动 / 脑震荡慢摆 / 中毒摇晃 / 冻伤发抖 / 燃烧抖动 / 倒地贴地倾斜）
+    const stK = (id) => { const s = this.st[id]; return s ? clamp(s.t / Math.max(0.2, s.max || 1), 0, 1) : 0; };
+    this.kdK = (this.kdK || 0) + (((this.st.knockdown && this.st.knockdown.t > 0) ? 1 : 0) - (this.kdK || 0)) * Math.min(1, dt * 9);
+    let stRoll = 0, stPitch = 0, stYaw = 0;
+    { const k = stK('stun'); if (k > 0) { stRoll += (Math.sin(time * 9.3) * 0.16 + Math.sin(time * 4.1) * 0.07) * k; stPitch += Math.sin(time * 7.1) * 0.045 * k; stYaw += Math.sin(time * 2.6) * 0.07 * k; } }
+    { const k = stK('concuss'); if (k > 0) { stRoll += Math.sin(time * 1.6) * 0.055 * k; stPitch += Math.sin(time * 1.1) * 0.028 * k; stYaw += Math.sin(time * 0.85) * 0.032 * k; } }
+    { const k = stK('poison'); if (k > 0) { stRoll += Math.sin(time * 1.35) * 0.05 * k; stPitch += Math.sin(time * 1.9) * 0.02 * k; stYaw += Math.sin(time * 0.7) * 0.03 * k; } }
+    { const k = stK('frost'); if (k > 0) { stRoll += (Math.random() - 0.5) * 0.03 * k; stPitch += (Math.random() - 0.5) * 0.016 * k; } }
+    { const k = stK('burn'); if (k > 0) { stRoll += (Math.random() - 0.5) * 0.05 * k; stPitch += (Math.random() - 0.5) * 0.03 * k; } }
+    const kdRoll = this.knockSide * 0.56 * (this.kdK || 0);
+    const kdPitch = 0.10 * (this.kdK || 0);
+    if (this.alive && this.hp > 0 && this.hp <= 30) {
+      this.heartT -= dt;
+      if (this.heartT <= 0) {
+        this.heartT = 0.58 + this.hp * 0.015;
+        this.sfx.play('heartbeat', { vol: 0.4 + (30 - this.hp) / 80 });
+        if (this.hud.bloodPulse) this.hud.bloodPulse();
+        if (this.sfx && Math.random() < 0.35) this.sfx.play('pain_breath', { vol: 0.3 });
+      }
+    } else this.heartT = 0.2;
     const shake = this.effects.shake;
-    const bobY = Math.sin(this.bobPhase * 2) * 0.028 * this.bobAmp;
+    const bobY = Math.sin(this.bobPhase * 2) * 0.028 * this.bobAmp - (legHurt ? Math.abs(Math.sin(this.bobPhase)) * 0.03 : 0);
     this.camera.position.set(
       this.pos.x + (Math.random() - 0.5) * shake * 0.05,
       this.pos.y + this.eyeH + bobY + (Math.random() - 0.5) * shake * 0.05,
       this.pos.z + (Math.random() - 0.5) * shake * 0.05
     );
-    this.camera.rotation.set(this.pitch + (Math.random() - 0.5) * shake * 0.02, this.yaw + (Math.random() - 0.5) * shake * 0.02, Math.sin(this.bobPhase) * 0.004 * this.bobAmp + (Math.random() - 0.5) * shake * 0.03);
+    this.camera.rotation.set(this.pitch + (Math.random() - 0.5) * shake * 0.02 + stPitch + kdPitch, this.yaw + (Math.random() - 0.5) * shake * 0.02 + stYaw, Math.sin(this.bobPhase) * 0.004 * this.bobAmp + (Math.random() - 0.5) * shake * 0.03 + (this.painRoll || 0) * this.painFx + limpRoll + stRoll + kdRoll);
 
     // FOV（开镜）
-    const targetFov = 75 / (this.scopeLevel ? this.scopeZoom : 1);
+    const targetFov = (75 + (this.adrenT > 0 ? 6 : 0)) / (this.scopeLevel ? this.scopeZoom : 1);   // v4.0：兴奋状态 FOV +6（视野变宽）
     if (Math.abs(this.fov - targetFov) > 0.02) {
       this.fov += (targetFov - this.fov) * Math.min(1, dt * 16);
       this.camera.fov = this.fov; this.camera.updateProjectionMatrix();
@@ -1612,7 +1937,8 @@ export class Player {
           if (!rp.alive) return;
           const d = Math.hypot(rp.x - z.x, rp.z - z.z);
           if (d <= z.r && rp.y < 1.2) {
-            if (this.solo) { const res = this.remote.soloDamage(rp.id, dmg); if (res && res.killed) { this.sfx.play('kill', { vol: 0.9 }); this.hud.notify(`击杀 +$${z.def.killReward || 300}`, 'kill'); this.hud.killfeed('你', rp.info.name, z.def.cn, false, true); } }
+            this.remote.applyStatus(rp.id, 'burn', 2.4);   // v4.0：火区里的 NPC 也会着火
+            if (this.solo) { const res = this.remote.soloDamage(rp.id, dmg, { dot: true }); if (res && res.killed) { this.sfx.play('kill', { vol: 0.9 }); this.hud.notify(`击杀 +$${z.def.killReward || 300}`, 'kill'); this.hud.killfeed('你', rp.info.name, z.def.cn, false, true); } }
             else if (rp.cop) { this.remote.soloDamage(rp.id, dmg); }
             else if (this.netSend) this.netSend({ t: 'hit', target: rp.id, dmg, part: 'body', ap: 1.0, weapon: z.def.id });
           }
@@ -1637,6 +1963,8 @@ export class Player {
     if (this.crouch) spread *= 0.8;
     if (this.role === 'sniper' && this.skillT > 0) spread *= 0.3;    // v1.9 屏息凝神
     spread *= (this.chPass.spread || 1);                              // v3.5 鹰眼徽章
+    if (this.wounds.armL || this.wounds.armR) spread *= this.severedLocal.armL || this.severedLocal.armR ? 1.55 : 1.22;   // v3.9：手臂伤 / 断臂 → 扩散变大
+    spread *= this._stSpreadMul();   // v4.0：眩晕 / 脑震荡 / 冻伤 / 中毒 / 呛烟 → 扩散变大
     return spread;
   }
 

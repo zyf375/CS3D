@@ -73,6 +73,16 @@ kbd { font-family: var(--mono); font-size: 11.5px; padding: 3px 7px; border-radi
 #hud { position: fixed; inset: 0; z-index: 20; pointer-events: none; user-select: none; font-family: var(--sans); }
 #hud .clickable { pointer-events: auto; }
 
+/* v3.9：受击 / 濒死屏幕血迹（喷溅 + 低血量心跳泵血脉冲） */
+#blood-screen { position: absolute; inset: 0; opacity: 0; transition: opacity .12s; will-change: opacity, transform; background:
+  radial-gradient(circle at 5% 26%, rgba(150,0,0,.88) 0, rgba(120,0,0,.55) 5%, transparent 14%),
+  radial-gradient(circle at 11% 40%, rgba(130,0,0,.72) 0, rgba(100,0,0,.45) 4%, transparent 9%),
+  radial-gradient(circle at 3% 60%, rgba(120,0,0,.6) 0, transparent 10%),
+  radial-gradient(circle at 95% 58%, rgba(150,0,0,.85) 0, rgba(110,0,0,.5) 6%, transparent 15%),
+  radial-gradient(circle at 88% 74%, rgba(130,0,0,.65) 0, transparent 8%),
+  radial-gradient(circle at 97% 30%, rgba(120,0,0,.55) 0, transparent 9%),
+  radial-gradient(ellipse at 50% 110%, rgba(140,0,0,.78) 0, transparent 36%),
+  radial-gradient(ellipse at 50% -10%, rgba(125,0,0,.6) 0, transparent 28%); }
 #vignette-hurt { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 42%, rgba(255, 20, 20, .62) 100%); opacity: 0; transition: opacity .18s; }
 #vignette-dead { position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(40, 0, 0, .25) 0%, rgba(0, 0, 0, .82) 100%); opacity: 0; transition: opacity .5s; }
 #flash-overlay { position: absolute; inset: 0; background: #fff; opacity: 0; }
@@ -650,3 +660,40 @@ body.spec-mode #notify-list { top: 96px; }
 #action-bar #action-label { font-size: 13px; color: #f2f7ff; letter-spacing: 1px; margin-bottom: 6px; text-shadow: 0 1px 3px rgba(0,0,0,.8); }
 #action-bar .ab-track { height: 10px; border-radius: 6px; background: rgba(255, 255, 255, .12); overflow: hidden; }
 #action-bar .ab-track i { display: block; height: 100%; width: 0%; background: #3ee6ff; transition: width .06s linear; }
+
+/* ═══════════════ v4.0：状态画面层（屏幕遮罩） + 状态栏 ═══════════════ */
+.fx-layer { position: absolute; inset: 0; opacity: 0; pointer-events: none; will-change: opacity; }
+#fx-bleed { background: radial-gradient(ellipse at center, transparent 48%, rgba(150, 0, 0, .55) 100%); }
+#fx-burn { background:
+  radial-gradient(ellipse at 50% 115%, rgba(255, 90, 10, .80) 0%, rgba(255, 120, 0, .35) 22%, transparent 52%),
+  radial-gradient(ellipse at 50% -15%, rgba(255, 110, 10, .55) 0%, transparent 46%),
+  radial-gradient(ellipse at 0% 50%, rgba(255, 80, 0, .40) 0%, transparent 32%),
+  radial-gradient(ellipse at 100% 50%, rgba(255, 80, 0, .40) 0%, transparent 32%); mix-blend-mode: screen; }
+#fx-frost { background:
+  radial-gradient(circle at 0% 0%, rgba(215, 240, 255, .70) 0%, transparent 26%),
+  radial-gradient(circle at 100% 0%, rgba(215, 240, 255, .70) 0%, transparent 26%),
+  radial-gradient(circle at 0% 100%, rgba(200, 235, 255, .75) 0%, transparent 32%),
+  radial-gradient(circle at 100% 100%, rgba(200, 235, 255, .75) 0%, transparent 32%),
+  radial-gradient(ellipse at center, transparent 38%, rgba(150, 215, 255, .65) 100%); }
+#fx-poison { background:
+  radial-gradient(ellipse at center, rgba(130, 205, 35, .18) 0%, rgba(70, 140, 15, .58) 100%),
+  radial-gradient(circle at 50% 50%, transparent 35%, rgba(160, 230, 50, .30) 100%); }
+#fx-choke { background: radial-gradient(ellipse at center, rgba(140, 140, 130, .28) 0%, rgba(55, 55, 50, .78) 100%); }
+#fx-concuss { background:
+  radial-gradient(circle at center, transparent 22%, rgba(25, 25, 40, .62) 100%),
+  radial-gradient(circle at 50% 50%, rgba(255, 255, 255, .10) 0%, transparent 42%); }
+#fx-stun { background:
+  radial-gradient(circle at center, transparent 18%, rgba(255, 225, 70, .34) 62%, rgba(255, 150, 0, .56) 100%); }
+#fx-knockdown { background: linear-gradient(to bottom, rgba(110, 15, 15, .30) 0%, rgba(40, 5, 5, .55) 45%, rgba(10, 0, 0, .86) 100%); }
+#fx-adrenaline { background: radial-gradient(ellipse at center, transparent 42%, rgba(255, 60, 100, .50) 100%); }
+#fx-regen { background: radial-gradient(ellipse at center, transparent 40%, rgba(80, 255, 150, .46) 100%); }
+#fx-aegis { background: radial-gradient(ellipse at center, transparent 44%, rgba(80, 180, 255, .55) 100%); }
+
+#status-bar { position: absolute; left: 50%; top: 92px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 76vw; }
+.st-chip { position: relative; display: flex; align-items: center; gap: 5px; padding: 3px 9px 6px; background: rgba(8, 10, 16, .82); border: 1px solid rgba(255, 255, 255, .16); border-radius: 8px; font-family: var(--mono); font-size: 12px; color: #e8f0ff; overflow: hidden; backdrop-filter: blur(3px); }
+.st-chip.debuff { border-color: rgba(255, 90, 70, .65); box-shadow: 0 0 10px rgba(255, 60, 40, .25) inset; color: #ffd8d0; }
+.st-chip.buff { border-color: rgba(90, 255, 160, .55); box-shadow: 0 0 10px rgba(60, 255, 140, .18) inset; color: #d6ffe8; }
+.st-chip .st-ico { font-size: 14px; }
+.st-chip .st-t { opacity: .8; font-size: 11px; }
+.st-chip .st-prog { position: absolute; left: 0; bottom: 0; height: 3px; background: linear-gradient(90deg, #ff5a46, #ffb14a); opacity: .9; }
+.st-chip.buff .st-prog { background: linear-gradient(90deg, #36e08a, #8fffc4); }

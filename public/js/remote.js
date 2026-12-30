@@ -1,6 +1,7 @@
 // 远程玩家：人物模型（T/CT 配色）、快照插值与缓冲、命中盒射线检测、训练场假人
 import * as THREE from 'three';
 import { WEAPON_IDS, WEAPONS } from './weapons.js';
+import { STATUS } from './status.js';   // v4.0：状态系统（远程人物状态粒子 / 姿态 / 单机 DoT）
 import { ROLES } from './roles.js';
 
 // v1.9：玩家名牌 = 昵称 + 职业（如「小明 · 狙击手」）
@@ -139,7 +140,24 @@ export const NPC_PALETTES = [
   { shirt: 0x6b5b8a, pants: 0x2a2c30, hair: 0x1a1a1e, skin: 0xd8ab8c, accent: 0xb86bff },   // 紫色卫衣（路人）
   { shirt: 0xf0f0ea, pants: 0x4f5b66, hair: 0x5a4632, skin: 0xc4906a, accent: 0x2767a8 },   // 白大褂 / 教师
   { shirt: 0x3b5776, pants: 0x23262b, hair: 0x101010, skin: 0xbf8b66, accent: 0x5fb0ff },   // 深蓝 POLO（安保）
+  // v4.1：扩展到 16 套（不同店铺 / 职业更易区分）
+  { shirt: 0x2f8f5a, pants: 0x2a2f36, hair: 0x161210, skin: 0xd4a07c, accent: 0x7dffb0 },   // 绿色围裙（生鲜 / 超市）
+  { shirt: 0xd97a2a, pants: 0x2e3138, hair: 0x1f1a16, skin: 0xe0b08a, accent: 0xffb648 },   // 橙色工装（五金 / 快递）
+  { shirt: 0x1f6fa8, pants: 0x1e242c, hair: 0x11161c, skin: 0xcfa07a, accent: 0x3ee6ff },   // 蓝制服（网咖 / 电工）
+  { shirt: 0x8a2f3a, pants: 0x2a2628, hair: 0x191310, skin: 0xd0a07c, accent: 0xff5a6a },   // 枣红围裙（餐饮）
+  { shirt: 0x6a7a3a, pants: 0x2e3226, hair: 0x201810, skin: 0xc9946c, accent: 0xc8e070 },   // 军绿（军供 / 士兵）
+  { shirt: 0x0f766e, pants: 0x2a3238, hair: 0x1a1512, skin: 0xd8ae88, accent: 0x5fffd0 },   // 青绿（药房 / 医护）
+  { shirt: 0x7a5a3a, pants: 0x3a3630, hair: 0x241a12, skin: 0xc08a62, accent: 0xe8c080 },   // 卡其（书店 / 渔民）
+  { shirt: 0xe8e2d8, pants: 0x404a55, hair: 0x3a2a1a, skin: 0xe4b894, accent: 0xffd27a },   // 米白（厨师 / 医生）
 ];
+
+/* v4.1：解析 NPC 造型串 'civilian{idx}' 或 'civilian{idx}-u{HEX}'（制服色） */
+function _npcInfo(style) {
+  const idx = (parseInt(style.slice(8), 10) || 0) % 16;
+  const m = /-u([0-9a-fA-F]{6})/.exec(style);
+  const c = /-r([a-z]+)/.exec(style);
+  return { idx, uni: m ? parseInt(m[1], 16) : null, cat: c ? c[1] : null };
+}
 
 // ══════════════════ v3.4：人物变体表（多套造型）══════════════════
 // T（恐怖分子）5 套：t_hair / t_cap / t_beanie 三套「不戴头盔」（只露头发 / 棒球帽 / 冷帽），t_band 红头巾+面罩，t_shemagh 格纹头巾+墨镜
@@ -171,6 +189,15 @@ const _NPC_STYLES = [
   { hair: 'ponytail', glasses: true, build: 0.93 },
   { hair: 'long', beard: 'full', build: 1.0 },
   { hair: 'buzz', beard: 'short', build: 1.04 },
+  // v4.1：补充 8 套（帽子 / 围裙系 / 眼镜 / 发型 / 体型差异）
+  { hair: 'bun', glasses: true, build: 0.95 },
+  { hair: 'short', capCol: 0x7a3a2a, beard: 'stubble', build: 1.03 },
+  { hair: 'messy', build: 0.92 },
+  { hair: 'short', mustache: true, build: 0.99 },
+  { hair: 'long', glasses: true, build: 0.97 },
+  { hair: 'buzz', build: 1.05 },
+  { hair: 'messy', capCol: 0x2a4a6a, build: 0.94 },
+  { hair: 'short', beard: 'full', glasses: true, build: 1.01 },
 ];
 function _hashStr(s) { let h = 2166136261 >>> 0; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h; }
 // 按「名字」哈希选造型：同一名字在所有客户端看到的造型一致；换名字就换一套
@@ -183,7 +210,7 @@ export function pickVariant(team, info = {}) {
 function _resolveV(team, style, vkey) {
   const isCop = style === 'police';
   const isNpc = typeof style === 'string' && style.indexOf('civilian') === 0;
-  if (isNpc) { const idx = (parseInt(style.slice(8), 10) || 0) % 8; return { key: 'npc' + idx, head: 'none', isNpc: true, ..._NPC_STYLES[idx] }; }
+  if (isNpc) { const { idx, uni, cat } = _npcInfo(style); return { key: 'npc' + idx + (uni ? 'u' + uni.toString(16) : '') + (cat ? 'r' + cat : ''), head: 'none', isNpc: true, idx, cat, shortSleeve: cat === 'fitness', ..._NPC_STYLES[idx] }; }
   if (isCop) { const k = vkey === 'cop_bare' ? 'cop_bare' : 'cop_hat'; return { key: k, ...VARIANT_DEFS[k], isCop: true }; }
   const k = (vkey && VARIANT_DEFS[vkey]) ? vkey : (team === 'T' ? 't_hair' : 'ct_helmet');
   return { key: k, ...VARIANT_DEFS[k] };
@@ -219,15 +246,21 @@ function _charMats(team, style, V) {
   if (_charMat.has('SET:' + key)) return _charMat.get('SET:' + key);
   const isCop = style === 'police', isT = team === 'T';
   const isNpc = typeof style === 'string' && style.indexOf('civilian') === 0;
-  const PAL = isNpc ? NPC_PALETTES[(parseInt(style.slice(8), 10) || 0) % NPC_PALETTES.length] : null;
+  const _NI = isNpc ? _npcInfo(style) : null;
+  const PAL = isNpc ? NPC_PALETTES[_NI.idx % NPC_PALETTES.length] : null;
   const C = isCop ? POLICE_COLORS : (isT ? T_COLORS : CT_COLORS);
-  const F = (k, col, o) => clothMat(key + ':' + k, col, o);
+  // v4.1：NPC 布料/纯色材质按「颜色 + 类型」共享缓存（不再按每个 NPC 的 style/uniform 串重复生成 256² 贴图，避免内存暴涨）
+  const F = (k, col, o) => isNpc
+    ? clothMat('npcm:' + k + ':' + col + ':' + (o ? [o.kind || '', o.weave || '', o.repeat || '', o.contrast || '', o.rough || '', o.bumpScale || ''].join('_') : ''), col, o)
+    : clothMat(key + ':' + k, col, o);
+  const PK = (k, col) => isNpc ? ('npcm:' + k + ':' + col) : (key + ':' + k);
   const D = V || {};
   const skinHex = isNpc ? PAL.skin : (D.skin !== undefined ? D.skin : (isT ? 0xc4906a : C.head));
-  const shirtHex = isNpc ? PAL.shirt : (D.shirt !== undefined ? D.shirt : (isT ? 0xb3854f : C.body));
+  const shirtHex = isNpc ? (PAL && _NI.uni !== null ? _NI.uni : PAL.shirt) : (D.shirt !== undefined ? D.shirt : (isT ? 0xb3854f : C.body));
   const pantsHex = isNpc ? PAL.pants : (D.pants !== undefined ? D.pants : (isT ? 0x5d4c38 : C.pants));
   const plainTee = isT && D.shirt !== undefined;     // T 的非迷彩上衣（纯色衬衫 / 夹克）
   const hairHex = isNpc ? PAL.hair : (D.hairCol !== undefined ? D.hairCol : 0x1c1613);
+  const lipHex = (Math.min(255, ((skinHex >> 16) & 255) * 0.86 + 14) << 16) | (Math.min(255, ((skinHex >> 8) & 255) * 0.66) << 8) | Math.min(255, ((skinHex & 255) * 0.68 + 4) | 0);
   const M = {
     uniM:   isNpc ? F('uni', shirtHex, { kind: 'weave', weave: 5, contrast: 0.06, repeat: 3, rough: 0.84 })
                 : isT ? (plainTee ? F('uni', shirtHex, { kind: 'weave', weave: 4, contrast: 0.1, repeat: 4, rough: 0.9 })
@@ -246,16 +279,16 @@ function _charMats(team, style, V) {
     gloveM: isT ? F('glove', 0x8a6f4a, { kind: 'leather', weave: 5, repeat: 2, rough: 0.78 })
                 : F('glove', isCop ? 0x12161d : 0x22262c, { kind: 'leather', weave: 5, repeat: 2, rough: 0.74 }),
     bootM:  F('boot', 0x1a191b, { kind: 'leather', weave: 4, repeat: 2, rough: 0.52, bumpScale: 0.02 }),
-    soleM:  plainMat(key + ':sole', 0x0c0d0f, 0.96, 0.0),
+    soleM:  plainMat(PK('sole', 0x0c0d0f), 0x0c0d0f, 0.96, 0.0),
     strapM: F('strap', isT ? 0x3f3222 : 0x15181d, { kind: 'weave', weave: 4, contrast: 0.12, repeat: 3, rough: 0.86 }),
-    rubberM: plainMat(key + ':rubber', 0x121418, 0.7, 0.1),
+    rubberM: plainMat(PK('rubber', 0x121418), 0x121418, 0.7, 0.1),
     skinM:  F('skin', skinHex, { kind: 'skin', weave: 6, repeat: 2, rough: 0.56, bumpScale: 0.004 }),
     skinShadeM: F('skinS', _shade(skinHex, 0.72), { kind: 'skin', weave: 6, repeat: 2, rough: 0.66, bumpScale: 0.003 }),
     helmM:  isCop ? F('cap', 0x1b3457, { kind: 'weave', weave: 4, repeat: 2, rough: 0.7 })
                   : (isT ? F('wrap', 0xa83a2c, { kind: 'weave', weave: 6, contrast: 0.09, repeat: 3, rough: 0.92 })
                          : F('helm', 0x2a3644, { kind: 'grid', weave: 4, repeat: 2, rough: 0.66 })),
     maskM:  F('mask', (D.balaclava ? 0x15161a : 0x232120), { kind: 'weave', weave: 6, contrast: 0.07, repeat: 3, rough: 0.93 }),
-    hairM:  plainMat(key + ':hair', hairHex, 0.88, 0.0),
+    hairM:  plainMat(PK('hair', hairHex), hairHex, 0.88, 0.0),
     beardM: F('beard', isNpc ? PAL.hair : (D.hairCol !== undefined ? D.hairCol : 0x1d1612), { kind: 'weave', weave: 2, contrast: 0.24, repeat: 6, rough: 0.96 }),
     capM:   F('capcloth', D.capCol !== undefined ? D.capCol : 0x24262b, { kind: 'weave', weave: 5, contrast: 0.08, repeat: 3, rough: 0.8 }),
     beanieM: F('beanie', D.beanieCol !== undefined ? D.beanieCol : 0x2c3036, { kind: 'weave', weave: 2, contrast: 0.26, repeat: 8, rough: 0.96 }),
@@ -268,7 +301,7 @@ function _charMats(team, style, V) {
     brassM: plainMat('gun:brass', 0xd7a43a, 0.3, 1.0),
     lensM:  plainMat('lens', 0x0b1a2a, 0.06, 0.55, { emissive: 0x1d4a75, emissiveIntensity: 0.55 }),
     darkLensM: plainMat('lens:dark', 0x05070a, 0.05, 0.7, { emissive: 0x0a1622, emissiveIntensity: 0.3 }),
-    accentM: plainMat(key + ':accent', isNpc ? PAL.accent : C.accent, 0.5, 0.2, { emissive: isNpc ? PAL.accent : C.accent, emissiveIntensity: isNpc ? 0.12 : 0.55 }),
+    accentM: plainMat(PK('accent', isNpc ? PAL.accent : C.accent), isNpc ? PAL.accent : C.accent, 0.5, 0.2, { emissive: isNpc ? PAL.accent : C.accent, emissiveIntensity: isNpc ? 0.12 : 0.55 }),
     goldM:  plainMat('gold', 0xe7c23a, 0.28, 0.95, { emissive: 0x6b4f0a, emissiveIntensity: 0.35 }),
     eyeM:   plainMat('eyeWhite', 0xe9e5df, 0.25, 0.0),
     irisM:  plainMat(isT || isNpc ? 'iris:brown' : 'iris:blue', isT || isNpc ? 0x3a2415 : 0x2c4a63, 0.22, 0.1),
@@ -276,8 +309,8 @@ function _charMats(team, style, V) {
     glintM: plainMat('glint', 0xffffff, 0.1, 0.0, { emissive: 0xffffff, emissiveIntensity: 0.55 }),
     nostrilM: plainMat('nostril', 0x3a2018, 0.92, 0.0),
     mouthM: plainMat('mouthline', 0x3a1a16, 0.86, 0.0),
-    browM:  plainMat(key + ':brow', hairHex, 0.9, 0.0),
-    lipM:   plainMat(key + ':lip', (Math.min(255, ((skinHex >> 16) & 255) * 0.86 + 14) << 16) | (Math.min(255, ((skinHex >> 8) & 255) * 0.66) << 8) | Math.min(255, ((skinHex & 255) * 0.68 + 4) | 0), 0.6, 0.0),
+    browM:  plainMat(PK('brow', hairHex), hairHex, 0.9, 0.0),
+    lipM:   plainMat(PK('lip', lipHex), lipHex, 0.6, 0.0),
     patchM: _patchMat(isNpc ? '访客' : (isCop ? '警察' : (isT ? 'T' : 'CT')), isNpc ? '#d8dde2' : (isCop ? '#7ab8ff' : (isT ? '#ffa040' : '#6fd3ff'))),
   };
   _charMat.set('SET:' + key, M); return M;
@@ -342,20 +375,149 @@ function _buildHeadset(headG, add, RB, rubberM, accentM) {
   add(headG, new THREE.SphereGeometry(0.016, 8, 6), rubberM, -0.075, -0.082, -0.126);
 }
 
+/* ══════════════ v4.2：NPC 自然姿态 + 职业道具 + 职业帽饰 ══════════════ */
+function poseNpcArms(armL, armR, o) {
+  const { cat, idx, M, add, RB, headG } = o;
+  if (!armL || !armR || !armL.userData || !armR.userData) return;
+  const { skinM, uniM, rubberM, steelM, accentM, goldM, gloveM } = M;
+  const darkPl = plainMat('npcm:phone', 0x15181d, 0.35, 0.4);
+  const screenPl = plainMat('npcm:screen', 0x7fd8ff, 0.2, 0.1, { emissive: 0x3aa8d8, emissiveIntensity: 0.6 });
+  const paperPl = plainMat('npcm:paper', 0xf1eee4, 0.85, 0);
+  const clipPl = plainMat('npcm:clip', 0x8a6a44, 0.75, 0.1);
+  const bagHex = [0xc94a3a, 0x2f6f9e, 0x3f8a5a, 0xb08a2a, 0x7a4a9a][idx % 5];
+  const bagPl = clothMat('npcm:bag:' + bagHex, bagHex, { kind: 'weave', weave: 5, contrast: 0.06, repeat: 3, rough: 0.85 });
+  const trayPl = plainMat('npcm:tray', 0x9aa3ad, 0.35, 0.75);
+  const porcelain = plainMat('npcm:porcelain', 0xf2f2ee, 0.25, 0.05);
+  const broomWood = plainMat('npcm:bwood', 0x8a6a3e, 0.85, 0.05);
+  const broomBristle = clothMat('npcm:bristle', 0xcaa85a, { kind: 'weave', weave: 2, contrast: 0.22, repeat: 6, rough: 0.95 });
+  const toolPl = plainMat('npcm:toolred', 0xb83a2e, 0.6, 0.25);
+
+  let pose = 'down';
+  if (cat === 'waiter') pose = (idx % 3 === 0) ? 'tray' : 'down';
+  else if (cat === 'clerk' || cat === 'medic') pose = (idx % 2 === 0) ? 'clip' : 'down';
+  else if (cat === 'guard') pose = (idx % 2 === 0) ? 'guard' : 'down';
+  else if (cat === 'worker') pose = idx % 3 === 0 ? 'toolbox' : (idx % 3 === 1 ? 'broom' : 'down');
+  else if (cat === 'student') pose = (idx % 2 === 0) ? 'phone' : 'down';
+  else if (cat === 'shopper') pose = idx % 3 === 0 ? 'phone' : (idx % 3 === 1 ? 'bag' : 'down');
+  else if (cat === 'chef') pose = 'down';
+  else if (cat === 'fitness') pose = 'down';
+  else pose = ['down', 'pockets', 'phone', 'bag', 'down'][idx % 5];
+
+  const set = (arm, rx, rz, frx, frz = 0) => {
+    arm.rotation.set(rx, 0, rz);
+    const f = arm.userData.fore; if (f) f.rotation.set(frx, 0, frz);
+  };
+  // 默认双臂自然下垂
+  set(armL, 0.06, -0.075, 0.14); set(armR, 0.06, 0.075, 0.16);
+
+  if (pose === 'pockets') {
+    set(armL, 0.12, 0.22, 0.28); set(armR, 0.12, -0.22, 0.28);
+    if (armL.userData.hand) armL.userData.hand.visible = false;
+    if (armR.userData.hand) armR.userData.hand.visible = false;
+  } else if (pose === 'phone') {
+    const h = armR.userData.hand; if (h) {
+      add(h, RB(0.036, 0.075, 0.012, 0.006), darkPl, 0, -0.035, -0.044, -0.5, 0.25, 0);
+      add(h, RB(0.03, 0.062, 0.004, 0.003), screenPl, 0, -0.035, -0.051, -0.5, 0.25, 0);
+    }
+    set(armR, 0.52, -0.16, 1.12);
+    set(armL, 0.08, -0.07, 0.16);
+    if (headG) headG.userData.tilt = 0.24;
+  } else if (pose === 'clip') {
+    const h = armL.userData.hand; if (h) {
+      add(h, RB(0.21, 0.29, 0.018, 0.008), clipPl, 0.02, -0.13, -0.055, 1.25, 0.18, 0.26);
+      add(h, RB(0.185, 0.245, 0.006, 0.003), paperPl, 0.022, -0.13, -0.066, 1.25, 0.18, 0.26);
+      add(h, RB(0.07, 0.03, 0.018, 0.006), steelM, 0.02, 0.004, -0.045, 1.25, 0.18, 0.26);
+    }
+    set(armL, 0.46, 0.2, 1.22);
+    if (idx % 4 === 0) {
+      const hr = armR.userData.hand;
+      if (hr) add(hr, new THREE.CylinderGeometry(0.006, 0.006, 0.14, 6), accentM, 0, -0.05, -0.03, 0.4, 0, 0);
+      set(armR, 0.42, -0.14, 1.0);
+      if (headG) headG.userData.tilt = 0.2;
+    }
+  } else if (pose === 'tray') {
+    const h = armR.userData.hand; if (h) {
+      add(h, new THREE.CylinderGeometry(0.17, 0.15, 0.016, 20), trayPl, 0, -0.06, -0.02, -1.5, 0, 0);
+      add(h, new THREE.CylinderGeometry(0.085, 0.07, 0.02, 16), porcelain, -0.02, -0.03, -0.04, -1.5, 0, 0);
+      add(h, new THREE.CylinderGeometry(0.032, 0.028, 0.075, 12), porcelain, -0.07, -0.015, -0.01, -1.4, 0, 0);
+    }
+    set(armR, 0.34, -0.1, 1.34);
+  } else if (pose === 'bag') {
+    const h = armR.userData.hand; if (h) {
+      add(h, RB(0.2, 0.24, 0.085, 0.02, 3), bagPl, 0.02, -0.2, 0);
+      add(h, new THREE.TorusGeometry(0.045, 0.008, 5, 10, Math.PI), bagPl, 0.02, 0.042, 0, 0, 0, 0).scale.set(0.5, 1.6, 1);
+    }
+    set(armR, 0.03, 0.09, 0.08);
+  } else if (pose === 'toolbox') {
+    const h = armR.userData.hand; if (h) {
+      add(h, RB(0.28, 0.17, 0.12, 0.014, 3), toolPl, 0.02, -0.19, 0);
+      add(h, RB(0.28, 0.025, 0.125, 0.008), steelM, 0.02, -0.108, 0);
+      add(h, new THREE.TorusGeometry(0.05, 0.012, 5, 12, Math.PI), rubberM, 0.02, -0.1, 0);
+      add(h, RB(0.04, 0.045, 0.02, 0.006), steelM, 0.02, -0.115, -0.065);
+    }
+    set(armR, 0.02, 0.08, 0.06);
+  } else if (pose === 'broom') {
+    const a = armR;
+    add(a, new THREE.CylinderGeometry(0.016, 0.018, 1.42, 8), broomWood, 0.03, -0.62, -0.15);
+    add(a, new THREE.CylinderGeometry(0.13, 0.17, 0.12, 10), broomBristle, 0.03, -1.32, -0.15).scale.set(1.5, 1, 0.65);
+    add(a, new THREE.CylinderGeometry(0.022, 0.022, 0.08, 8), rubberM, 0.03, -1.24, -0.15);
+    add(a, RB(0.24, 0.05, 0.05, 0.014), broomWood, 0.03, -1.315, -0.15, 0, 0, Math.PI / 2);
+    set(armR, 0.26, -0.08, 0.5);
+    set(armL, 0.2, 0.12, 0.7);
+  } else if (pose === 'guard') {
+    set(armL, 0.24, 0.1, 0.86); set(armR, 0.24, -0.1, 0.86);
+  }
+  // 记录基础姿态，供 npc.js 做呼吸 / 摆臂叠加（不覆盖道具手）
+  for (const arm of [armL, armR]) {
+    arm.userData.baseRX = arm.rotation.x;
+    arm.userData.baseRZ = arm.rotation.z;
+    arm.userData.baseFRX = arm.userData.fore ? arm.userData.fore.rotation.x : 0;
+    arm.userData.holding = Math.abs(arm.rotation.x) > 0.28;
+  }
+
+  /* 职业帽饰（头雕已生成后叠加） */
+  if (headG) {
+    const hatCloth = clothMat('npcm:hatwhite', 0xf0f0ec, { kind: 'weave', weave: 4, contrast: 0.04, repeat: 3, rough: 0.85 });
+    if (cat === 'chef' && idx % 2 === 0) {
+      add(headG, new THREE.CylinderGeometry(0.105, 0.095, 0.16, 22), hatCloth, 0, 0.195, 0.008);
+      add(headG, new THREE.SphereGeometry(0.132, 20, 12), hatCloth, 0, 0.3, 0.008).scale.set(1.0, 0.62, 1.0);
+      add(headG, new THREE.TorusGeometry(0.1, 0.013, 6, 20), hatCloth, 0, 0.12, 0.008, Math.PI / 2, 0, 0);
+    } else if (cat === 'worker' && idx % 3 === 0) {
+      const hhM = clothMat('npcm:hardhat:' + (idx % 2 ? 'y' : 'w'), idx % 2 ? 0xe8c53a : 0xe8ecf0, { kind: 'weave', weave: 4, contrast: 0.03, repeat: 2, rough: 0.5 });
+      add(headG, new THREE.SphereGeometry(0.135, 26, 14, 0, Math.PI * 2, 0, Math.PI * 0.5), hhM, 0, 0.056, 0.008).scale.set(0.98, 0.92, 1.04);
+      add(headG, RB(0.16, 0.018, 0.12, 0.02, 3), hhM, 0, 0.088, -0.118, 0.14, 0, 0);
+      add(headG, RB(0.028, 0.03, 0.2, 0.012), hhM, 0, 0.118, 0.008);
+      add(headG, new THREE.TorusGeometry(0.125, 0.012, 6, 22), hhM, 0, 0.076, 0.008, Math.PI / 2, 0, 0).scale.set(0.98, 1.0, 1.04);
+    } else if (cat === 'fitness') {
+      add(headG, new THREE.TorusGeometry(0.126, 0.014, 6, 24), accentM, 0, 0.094, 0.01, Math.PI / 2 + 0.06, 0, 0).scale.set(0.99, 1.0, 1.02);
+    } else if (cat === 'medic' && idx % 3 === 0) {
+      const scr = clothMat('npcm:scrub:' + (idx % 2 ? 'b' : 'g'), idx % 2 ? 0x3a7aa8 : 0x3f8f78, { kind: 'weave', weave: 5, contrast: 0.04, repeat: 3, rough: 0.86 });
+      add(headG, new THREE.SphereGeometry(0.128, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.42), scr, 0, 0.058, 0.01).scale.set(0.98, 1.02, 1.03);
+    }
+  }
+}
+
 /* ───────────── v3.4 写实头雕 + 多种头饰 ───────────── */
 function _buildHeadG(headG, ctx) {
   const { isT, isCT, isCop, isNpc, V, M, add, RB } = ctx;
   const { skinM, skinShadeM, hairM, beardM, browM, lipM, eyeM, irisM, pupilM, glintM, nostrilM, mouthM, helmM, maskM, rubberM, strapM, pouchM, gunM, gunM2, goldM, lensM, darkLensM, accentM, capM, beanieM, scarfM, headbandM, shemaghM, steelM } = M;
   const head = V.head || 'none';
 
-  // ── 脖子：胸锁乳突肌 + 喉结 + 颈根
-  add(headG, new THREE.CylinderGeometry(0.049, 0.062, 0.155, 18), skinM, 0, -0.15, 0.014);
-  for (const sx of [-1, 1]) add(headG, new THREE.CapsuleGeometry(0.011, 0.085, 4, 8), skinM, sx * 0.03, -0.142, -0.03, 0.16, 0, sx * 0.2);
-  add(headG, new THREE.SphereGeometry(0.016, 8, 6), skinShadeM, 0, -0.138, -0.04).scale.set(1.0, 1.3, 0.8);
-  add(headG, new THREE.SphereGeometry(0.07, 14, 10), skinM, 0, -0.195, 0.012).scale.set(1.3, 0.55, 0.9);
+  // ── 脖子：v4.3 Lathe 雕塑（颈根宽 → 喉部收 → 下颌托），代替直筒
+  add(headG, _latheGeo('neck', [
+    [0.0006, -0.238], [0.074, -0.232], [0.068, -0.210], [0.060, -0.170],
+    [0.054, -0.130], [0.051, -0.095], [0.050, -0.072], [0.030, -0.060], [0.0006, -0.056],
+  ], 22), skinM, 0, 0, 0.012).scale.set(1, 1, 1.05);
+  for (const sx of [-1, 1]) add(headG, _latheGeo('scm', [[0.0006, -0.045], [0.010, -0.040], [0.0115, 0.0], [0.010, 0.045], [0.0006, 0.050]], 10), skinM, sx * 0.031, -0.142, -0.03, 0.16, 0, sx * 0.2);
+  add(headG, _latheGeo('adam', [[0.0006, -0.02], [0.014, -0.012], [0.017, 0.0], [0.013, 0.014], [0.0006, 0.02]], 10), skinShadeM, 0, -0.138, -0.042).scale.set(1.0, 1.0, 0.8);
 
-  // ── 头骨 / 额头 / 面中部 / 颧骨 / 下颌角 / 下颌 / 下巴（体积拼接出人脸的转折）
-  add(headG, new THREE.SphereGeometry(0.118, 30, 22), skinM, 0, 0.05, 0.008).scale.set(0.925, 1.06, 1.02);
+  // ── 头骨 / 额头 / 面中部 / 颧骨 / 下颌角 / 下颌 / 下巴
+  // v4.3：整颗头颅用 Lathe 雕出颅顶—额—颞—颧—下颌—下巴的连续轮廓（不再是圆球），再叠五官细节
+  add(headG, _latheGeo('skull', [
+    [0.0006, -0.108], [0.044, -0.102], [0.069, -0.086], [0.083, -0.060],
+    [0.091, -0.030], [0.099, 0.010], [0.105, 0.050], [0.107, 0.090],
+    [0.097, 0.126], [0.072, 0.152], [0.040, 0.166], [0.0006, 0.170],
+  ], 30), skinM, 0, 0, 0.008).scale.set(1.0, 1.0, 1.05);
   add(headG, new THREE.SphereGeometry(0.084, 22, 14), skinM, 0, 0.052, -0.046).scale.set(1.02, 0.82, 0.9);
   add(headG, new THREE.SphereGeometry(0.084, 22, 14), skinM, 0, -0.014, -0.034).scale.set(0.95, 1.0, 0.92);
   for (const sx of [-1, 1]) {
@@ -519,45 +681,116 @@ function _shadeMat(mat, f) {
   const m = mat.clone(); m.color.multiplyScalar(f); _shadeCache.set(k, m); return m;
 }
 
+/* ══════════════════ v4.2：人物几何池 —— 所有角色共享同一份 BufferGeometry（800+ NPC 内存/加载大幅下降）
+   通过 THREE 几何参数自动生成 key；同一造型的 Capsule / Sphere / Torus / Box 只创建一次 ══════════════════ */
+const _geoPool = new Map();
+export function _geoPoolSize() { return _geoPool.size; }
+function _geoShare(geo) {
+  const pr = geo.parameters;
+  if (!pr) return geo;
+  const k = geo.type + '|' + Object.values(pr).join(',');
+  const hit = _geoPool.get(k);
+  if (hit) return hit;
+  _geoPool.set(k, geo);
+  return geo;
+}
+
+/* v4.3 人体雕塑化：把 [半径, 高度] 控制点用 Catmull-Rom 平滑重采样后 LatheGeometry 旋转成形 ——
+   取代「胶囊 + 小球」拼接，得到连续收放的肌肉 / 布料轮廓（大腿→膝→小腿→脚踝、三角肌→肱二头肌→肘、
+   胸腔→腰→胯、颅骨→下颌），所有角色共享同一份几何。pts 需按 y 从小到大排列，两端 r≈0 自动封口。 */
+function _latheGeo(key, pts, seg = 22) {
+  const k = 'LAT|' + key;
+  const hit = _geoPool.get(k);
+  if (hit) return hit;
+  const P = pts.map(q => new THREE.Vector2(Math.max(0, q[0]), q[1]));
+  const out = [];
+  const N = 6;
+  for (let i = 0; i < P.length - 1; i++) {
+    const p0 = P[Math.max(0, i - 1)], p1 = P[i], p2 = P[i + 1], p3 = P[Math.min(P.length - 1, i + 2)];
+    for (let j = 0; j < N; j++) {
+      const t = j / N, t2 = t * t, t3 = t2 * t;
+      const r = 0.5 * (2 * p1.x + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3);
+      const y = 0.5 * (2 * p1.y + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3);
+      out.push(new THREE.Vector2(Math.max(0.0006, r), y));
+    }
+  }
+  out.push(P[P.length - 1].clone());
+  const geo = new THREE.LatheGeometry(out, seg);
+  geo.computeVertexNormals();
+  _geoPool.set(k, geo);
+  return geo;
+}
+
 export function buildCharacter(team, style = null, variant = null) {
   const isCop = style === 'police', isCT = team === 'CT', isT = !isCT;
   const isNpc = typeof style === 'string' && style.indexOf('civilian') === 0;      // v1.7：市民 NPC（便装，无武器 / 无装具）
   const V = _resolveV(team, style, variant);                                      // v3.4：造型变体（发型 / 胡须 / 头饰 / 袖子 / 配色）
+  const cat = isNpc ? V.cat : null;                                               // v4.2：NPC 职业分类（chef / clerk / guard / worker / medic / shopper / student / fitness）
   const M = _charMats(team, style, V);
   const { uniM, pantsM, vestM, pouchM, beltM, gloveM, bootM, soleM, strapM, rubberM, skinM, skinShadeM, helmM, maskM, hairM, beardM, gunM, gunM2, steelM, brassM, lensM, darkLensM, accentM, goldM, eyeM, irisM, pupilM, glintM, nostrilM, mouthM, browM, lipM, patchM, capM, beanieM, scarfM, headbandM, shemaghM } = M;
   const g = new THREE.Group();
-  const add = (parent, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = true; parent.add(m); return m; };
+  const add = (parent, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(_geoShare(geo), mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = true; parent.add(m); return m; };
   const beltP = beltM || pouchM;
-  const RB = (w, h, d, r = 0.012, seg = 2) => new RoundedBoxGeometry(w, h, d, seg, Math.min(r, w * 0.45, h * 0.45, d * 0.45));
+  const RB = (w, h, d, r = 0.012, seg = 2) => {
+    const rr = Math.min(r, w * 0.45, h * 0.45, d * 0.45);
+    const k = 'RB|' + w + '|' + h + '|' + d + '|' + rr + '|' + seg;
+    let gg = _geoPool.get(k);
+    if (!gg) { gg = new RoundedBoxGeometry(w, h, d, seg, rr); _geoPool.set(k, gg); }
+    return gg;
+  };
 
-  /* ─────────────── 腿（髋部枢轴 y=0.84）：大腿 + 侧袋 + 护膝(绑带) + 小腿 + 战术靴 ─────────────── */
+  /* ─────────────── 腿（髋部枢轴 y=0.84）：v4.3 整条裤腿用 Lathe 平滑雕塑（髋→大腿→膝→小腿→脚踝），不再胶囊拼球 ─────────────── */
   const mkLeg = (sx) => {
     const hip = new THREE.Group(); hip.position.set(sx * 0.096, 0.84, 0);
-    add(hip, new THREE.CapsuleGeometry(0.082, 0.22, 6, 14), pantsM, 0, -0.2, 0).scale.set(1, 1, 1.06);
+    // 连续裤腿：底(-0.71 裤脚) → 脚踝 → 小腿肚 → 膝 → 大腿 → 髋（封口）
+    const legGeo = _latheGeo('leg|pants', [
+      [0.0006, -0.706], [0.058, -0.702], [0.061, -0.685],
+      [0.056, -0.64], [0.051, -0.59], [0.059, -0.53], [0.071, -0.45], [0.069, -0.39],
+      [0.066, -0.34], [0.073, -0.275], [0.086, -0.20], [0.094, -0.12], [0.092, -0.045],
+      [0.076, 0.005], [0.0006, 0.022],
+    ], 22);
+    add(hip, legGeo, pantsM, 0, 0, 0).scale.set(1, 1, 1.06);
+    // 裤脚卷边 / 裤线（让布料有层次）
+    add(hip, new THREE.TorusGeometry(0.060, 0.009, 6, 18), pantsM, 0, -0.686, 0, Math.PI / 2, 0, 0).scale.set(1, 1, 1.06);
     if (!isNpc) {
-    add(hip, RB(0.045, 0.155, 0.115, 0.014), pantsM, sx * 0.078, -0.235, 0.005);           // 大腿侧袋
-    add(hip, RB(0.05, 0.045, 0.12, 0.01), pouchM, sx * 0.082, -0.165, 0.005);               // 侧袋盖
-    add(hip, new THREE.SphereGeometry(0.084, 14, 10), pouchM, 0, -0.415, -0.04).scale.set(0.9, 1.02, 0.72);   // 护膝
-    add(hip, RB(0.1, 0.035, 0.06, 0.012), rubberM, 0, -0.415, -0.098);                      // 护膝硬壳
-    for (const yy of [-0.375, -0.455]) add(hip, new THREE.TorusGeometry(0.086, 0.011, 5, 16), strapM, 0, yy, 0, Math.PI / 2, 0, 0).scale.set(1, 1, 1.06);
+      add(hip, RB(0.045, 0.155, 0.115, 0.014), pantsM, sx * 0.086, -0.235, 0.005);           // 大腿侧袋
+      add(hip, RB(0.05, 0.045, 0.12, 0.01), pouchM, sx * 0.082, -0.165, 0.005);               // 侧袋盖
+      add(hip, RB(0.108, 0.135, 0.075, 0.03, 3), rubberM, 0, -0.405, -0.082);                 // 护膝（硬壳圆角板）
+      add(hip, RB(0.085, 0.03, 0.045, 0.012), pouchM, 0, -0.34, -0.078, -0.2, 0, 0);
+      for (const yy of [-0.365, -0.45]) add(hip, new THREE.TorusGeometry(0.074, 0.011, 6, 18), strapM, 0, yy, 0, Math.PI / 2, 0, 0).scale.set(1, 1, 1.06);
+    } else {
+      // 市民裤袋 + 裤缝
+      add(hip, RB(0.012, 0.13, 0.092, 0.004), pantsM, sx * 0.090, -0.09, 0.004);
     }
-    add(hip, new THREE.CapsuleGeometry(0.064, 0.22, 6, 14), pantsM, 0, -0.565, 0);           // 小腿
-    add(hip, new THREE.CylinderGeometry(0.074, 0.068, 0.16, 14), bootM, 0, -0.7, 0.004);     // 靴筒
-    add(hip, new THREE.TorusGeometry(0.078, 0.012, 6, 14), rubberM, 0, -0.628, 0.004, Math.PI / 2, 0, 0);   // 靴口皮圈
-    add(hip, RB(0.142, 0.11, 0.27, 0.03, 3), bootM, 0, -0.775, -0.045);                      // 靴面
-    add(hip, new THREE.SphereGeometry(0.076, 14, 10), bootM, 0, -0.782, -0.155).scale.set(1.0, 0.7, 1.12);  // 钢头
-    add(hip, RB(0.15, 0.075, 0.075, 0.02), bootM, 0, -0.788, 0.075);                         // 后跟
-    add(hip, RB(0.156, 0.035, 0.31, 0.012), soleM, 0, -0.838, -0.04);                         // 鞋底
-    for (let i = 0; i < 3; i++) add(hip, new THREE.BoxGeometry(0.115, 0.012, 0.02), rubberM, 0, -0.708 - i * 0.028, -0.105 - i * 0.02, 0.3 + i * 0.2, 0, 0); // 鞋带
+    if (isNpc) {
+      /* v4.3 市民休闲鞋 / 运动鞋（低帮，不再是战术长靴） */
+      add(hip, new THREE.CylinderGeometry(0.050, 0.052, 0.075, 16), bootM, 0, -0.715, 0.004);            // 鞋帮 / 袜口
+      add(hip, RB(0.132, 0.082, 0.255, 0.03, 3), bootM, 0, -0.776, -0.036);                              // 鞋身
+      add(hip, RB(0.126, 0.062, 0.095, 0.026, 3), bootM, 0, -0.786, -0.145);                             // 鞋头（圆角）
+      add(hip, RB(0.068, 0.052, 0.09, 0.02, 3), bootM, 0, -0.738, -0.012);                               // 鞋舌
+      add(hip, RB(0.146, 0.036, 0.292, 0.014, 3), soleM, 0, -0.83, -0.05);                               // 鞋底
+      add(hip, RB(0.138, 0.04, 0.06, 0.012), soleM, 0, -0.79, -0.175);                                   // 前包胶
+      add(hip, RB(0.148, 0.03, 0.075, 0.012), soleM, 0, -0.80, 0.075);                                   // 后跟
+      for (let i = 0; i < 3; i++) add(hip, RB(0.072, 0.010, 0.018, 0.004), soleM, 0, -0.752 - i * 0.021, -0.045 - i * 0.022, 0.35 + i * 0.15, 0, 0);
+      add(hip, RB(0.012, 0.035, 0.11, 0.004), accentM, sx * 0.066, -0.79, -0.02);                       // 鞋侧装饰条
+    } else {
+      add(hip, new THREE.CylinderGeometry(0.058, 0.064, 0.15, 18), bootM, 0, -0.69, 0.004);              // 靴筒
+      add(hip, new THREE.TorusGeometry(0.060, 0.012, 6, 16), rubberM, 0, -0.622, 0.004, Math.PI / 2, 0, 0);
+      add(hip, RB(0.14, 0.105, 0.26, 0.03, 3), bootM, 0, -0.775, -0.042);                                // 靴面
+      add(hip, RB(0.14, 0.082, 0.115, 0.032, 3), bootM, 0, -0.782, -0.15);                               // 钢头（圆角）
+      add(hip, RB(0.15, 0.075, 0.075, 0.02), bootM, 0, -0.788, 0.075);                                   // 后跟
+      add(hip, RB(0.156, 0.035, 0.31, 0.012), soleM, 0, -0.838, -0.04);                                  // 鞋底
+      for (let i = 0; i < 3; i++) add(hip, new THREE.BoxGeometry(0.112, 0.012, 0.02), rubberM, 0, -0.706 - i * 0.028, -0.105 - i * 0.02, 0.3 + i * 0.2, 0, 0);
+    }
     if (isNpc) { /* 市民：无枪套 / 匕首 */ } else if (sx > 0) {   // 右腿快拔枪套（腿挂板 + 手枪握把 + 两条绑带）
       add(hip, RB(0.03, 0.17, 0.11, 0.012), rubberM, 0.086, -0.255, -0.005);
       add(hip, RB(0.026, 0.055, 0.085, 0.008), gunM2, 0.106, -0.175, -0.02, 0, 0, 0.1);
       add(hip, RB(0.026, 0.03, 0.03, 0.006), gunM, 0.112, -0.145, 0.02, 0.3, 0, 0);
-      for (const yy of [-0.19, -0.315]) add(hip, new THREE.TorusGeometry(0.085, 0.012, 5, 16), strapM, 0, yy, 0, Math.PI / 2, 0, 0).scale.set(1, 1, 1.06);
+      for (const yy of [-0.19, -0.315]) add(hip, new THREE.TorusGeometry(0.081, 0.012, 5, 16), strapM, 0, yy, 0, Math.PI / 2, 0, 0).scale.set(1, 1, 1.06);
     } else {        // 左腿：止血带 + 战术匕首（刀鞘）
-      add(hip, new THREE.TorusGeometry(0.088, 0.012, 5, 16), accentM, 0, -0.33, 0, Math.PI / 2, 0, 0).scale.set(1, 1, 1.06);
-      add(hip, RB(0.03, 0.16, 0.06, 0.01), rubberM, -0.085, -0.14, 0.04, 0.1, 0, 0);
-      add(hip, RB(0.028, 0.07, 0.032, 0.008), gunM2, -0.09, -0.045, 0.05, 0.1, 0, 0);
+      add(hip, new THREE.TorusGeometry(0.072, 0.012, 5, 16), accentM, 0, -0.33, 0, Math.PI / 2, 0, 0).scale.set(1, 1, 1.06);
+      add(hip, RB(0.03, 0.16, 0.06, 0.01), rubberM, -0.083, -0.14, 0.04, 0.1, 0, 0);
+      add(hip, RB(0.028, 0.07, 0.032, 0.008), gunM2, -0.088, -0.045, 0.05, 0.1, 0, 0);
     }
     g.add(hip); return hip;
   };
@@ -565,10 +798,17 @@ export function buildCharacter(team, style = null, variant = null) {
 
   /* ─────────────── 躯干（枢轴 y=1.12）：胸腔 + 背心 / 胸挂 + MOLLE + 弹匣包 + 电台 + 背包 + 腰带 ─────────────── */
   const torso = new THREE.Group(); torso.position.y = 1.12; torso.scale.x = 0.86; g.add(torso);
-  add(torso, new THREE.CylinderGeometry(0.19, 0.168, 0.28, 18), uniM, 0, 0.06, 0).scale.z = 0.74;              // 腰腹
-  add(torso, new THREE.SphereGeometry(0.226, 22, 16), uniM, 0, 0.33, 0).scale.set(1.0, 0.8, 0.68);           // 胸腔
-  add(torso, new THREE.CylinderGeometry(0.1, 0.2, 0.08, 18), uniM, 0, 0.452, 0).scale.z = 0.64;                // 肩线 / 斜方肌
-  add(torso, new THREE.TorusGeometry(0.056, 0.02, 8, 20), uniM, 0, 0.492, 0.004, Math.PI / 2, 0, 0);          // 领口
+  /* v4.3：躯干整身 Lathe 雕塑 —— 胯→腰（收腰）→肋→胸（最宽）→肩斜方肌→颈根，连续曲面取代「腰筒 + 胸球 + 肩锥」 */
+  add(torso, _latheGeo('torso|shirt', [
+    [0.0006, -0.255], [0.150, -0.248], [0.180, -0.205], [0.184, -0.150], [0.172, -0.085],
+    [0.156, -0.030], [0.152, 0.020], [0.162, 0.075], [0.180, 0.145], [0.198, 0.220],
+    [0.212, 0.300], [0.214, 0.365], [0.204, 0.418], [0.176, 0.455], [0.128, 0.480],
+    [0.086, 0.498], [0.066, 0.514], [0.060, 0.528], [0.030, 0.540], [0.0006, 0.543],
+  ], 26), uniM, 0, 0, 0).scale.set(1, 1, 0.60);
+  // 胸肌 / 肩胛的浅起伏 + 脊沟（穿衬衫时看得出人体结构）
+  for (const sx of [-1, 1]) add(torso, RB(0.146, 0.115, 0.045, 0.028, 3), uniM, sx * 0.088, 0.325, -0.112, 0.08, 0, sx * -0.04);
+  add(torso, RB(0.05, 0.3, 0.03, 0.02, 3), _shadeMat(uniM, 0.86), 0, 0.22, 0.118);
+  add(torso, new THREE.TorusGeometry(0.060, 0.022, 8, 22), uniM, 0, 0.512, 0.004, Math.PI / 2, 0, 0);          // 领口罗纹
   if (isT) {
     // T：胸挂（前面板 + 弹匣袋 ×4 + 肩带）+ 背后帆布包 + 斜挎弹链
     add(torso, RB(0.32, 0.19, 0.07, 0.02, 3), vestM, 0, 0.235, -0.115);
@@ -595,6 +835,56 @@ export function buildCharacter(team, style = null, variant = null) {
     add(torso, RB(0.1, 0.09, 0.03, 0.01), pantsM, -0.12, 0.2, -0.148);                                     // 胸袋
     add(torso, RB(0.012, 0.12, 0.012, 0.004), gunM2, -0.12, 0.26, -0.16);                                  // 插在胸袋的笔
     add(torso, new THREE.CylinderGeometry(0.008, 0.008, 0.05, 8), goldM, -0.12, 0.33, -0.16);
+    /* ───── v4.2：职业化服装层（围裙 / 白大褂 / 反光背心 / 制服 / 书包 / 工牌挂绳 / 工具腰带）───── */
+    if (cat === 'chef') {
+      const apronM = clothMat('npcm:apron:chef', 0xe9e4d6, { kind: 'weave', weave: 5, contrast: 0.05, repeat: 3, rough: 0.88 });
+      add(torso, RB(0.28, 0.34, 0.03, 0.012), apronM, 0, 0.25, -0.17);
+      add(torso, RB(0.34, 0.12, 0.04, 0.012), apronM, 0, 0.012, -0.168);
+      for (const sx of [-1, 1]) add(torso, RB(0.032, 0.3, 0.035, 0.01), apronM, sx * 0.09, 0.4, -0.158, 0, 0, sx * 0.14);
+      add(torso, RB(0.34, 0.035, 0.04, 0.01), apronM, 0, 0.04, 0.155);
+      for (const sx of [-1, 1]) add(torso, RB(0.038, 0.22, 0.02, 0.008), apronM, sx * 0.055, -0.065, 0.176, 0.1, 0, sx * 0.15);
+    } else if (cat === 'waiter') {
+      const apronM = clothMat('npcm:apron:waiter', 0x262a30, { kind: 'weave', weave: 5, contrast: 0.05, repeat: 3, rough: 0.88 });
+      add(torso, RB(0.35, 0.27, 0.035, 0.012), apronM, 0, -0.055, -0.163);
+      add(torso, RB(0.37, 0.04, 0.04, 0.01), apronM, 0, 0.035, 0.145);
+    } else if (cat === 'medic') {
+      const coatM = clothMat('npcm:coat:white', 0xe8edf0, { kind: 'weave', weave: 5, contrast: 0.04, repeat: 3, rough: 0.86 });
+      const tubeM = plainMat('npcm:tube', 0x22262c, 0.5, 0.3);
+      add(torso, RB(0.355, 0.5, 0.045, 0.018), coatM, 0, -0.05, 0.14);
+      for (const sx of [-1, 1]) {
+        add(torso, RB(0.155, 0.5, 0.045, 0.016), coatM, sx * 0.096, -0.06, -0.16);
+        add(torso, RB(0.085, 0.06, 0.026, 0.01), coatM, sx * 0.085, 0.452, -0.14, 0.2, 0, sx * 0.42);
+      }
+      add(torso, new THREE.TorusGeometry(0.092, 0.011, 6, 20), tubeM, 0, 0.445, -0.12, 0.25, 0, 0).scale.set(1.05, 0.6, 1.2);
+      add(torso, RB(0.012, 0.23, 0.012, 0.004), tubeM, 0.075, 0.29, -0.178, 0, 0, 0.18);
+      add(torso, new THREE.CylinderGeometry(0.032, 0.032, 0.02, 12), steelM, 0.04, 0.2, -0.192, Math.PI / 2, 0, 0);
+      add(torso, RB(0.05, 0.4, 0.012, 0.004), plainMat('npcm:coatbtn', 0x8aa2b2, 0.4, 0.2), 0, -0.02, -0.186);
+    } else if (cat === 'worker') {
+      const hiM = clothMat('npcm:hivis:o', 0xe8752a, { kind: 'grid', weave: 4, repeat: 2, rough: 0.76 });
+      const rfM = plainMat('npcm:refl', 0xe6eef4, 0.3, 0.1, { emissive: 0x8899a6, emissiveIntensity: 0.35 });
+      add(torso, RB(0.37, 0.35, 0.03, 0.014), hiM, 0, 0.28, -0.152);
+      for (const yy of [0.19, 0.36]) add(torso, RB(0.37, 0.045, 0.034, 0.008), rfM, 0, yy, -0.157);
+      add(torso, RB(0.36, 0.35, 0.03, 0.014), hiM, 0, 0.28, 0.162);
+      add(torso, RB(0.34, 0.045, 0.034, 0.008), rfM, 0, 0.3, 0.168);
+      add(torso, RB(0.42, 0.075, 0.29, 0.02), strapM, 0, 0.0, 0);
+      add(torso, RB(0.085, 0.14, 0.06, 0.012), rubberM, 0.17, -0.055, -0.1);
+      add(torso, RB(0.05, 0.16, 0.05, 0.01), steelM, 0.17, -0.02, -0.1);
+      add(torso, RB(0.09, 0.13, 0.06, 0.012), rubberM, -0.17, -0.06, 0.04);
+    } else if (cat === 'guard') {
+      const vM = plainMat('npcm:secv', 0x1b2634, 0.82, 0.05);
+      add(torso, RB(0.36, 0.35, 0.028, 0.014), vM, 0, 0.28, -0.153);
+      add(torso, RB(0.12, 0.045, 0.02, 0.006), goldM, 0.1, 0.39, -0.17);
+      add(torso, RB(0.065, 0.12, 0.04, 0.012), rubberM, -0.15, 0.04, -0.13);
+      add(torso, new THREE.CylinderGeometry(0.007, 0.007, 0.22, 6), rubberM, -0.155, 0.2, -0.12);
+      add(torso, RB(0.14, 0.05, 0.02, 0.006), rubberM, 0, 0.16, -0.16);
+    } else if (cat === 'student') {
+      for (const sx of [-1, 1]) add(torso, RB(0.06, 0.3, 0.025, 0.01), strapM, sx * 0.1, 0.32, -0.158, 0.06, 0, sx * 0.1);
+      add(torso, RB(0.26, 0.32, 0.13, 0.035, 3), pouchM, 0, 0.3, 0.215);
+      add(torso, RB(0.18, 0.11, 0.045, 0.018), uniM, 0, 0.27, 0.288);
+    } else if (cat === 'clerk') {
+      add(torso, RB(0.032, 0.26, 0.02, 0.006), accentM, 0.028, 0.36, -0.158, 0, 0, 0.52);
+      add(torso, RB(0.032, 0.26, 0.02, 0.006), accentM, -0.028, 0.36, -0.158, 0, 0, -0.52);
+    }
   } else {
     // CT / 警员：插板背心（前后插板 + 肩带 + 腰封 + MOLLE + 弹匣袋 + 勤务包 + 电台）
     add(torso, RB(isCop ? 0.31 : 0.34, isCop ? 0.31 : 0.36, 0.075, 0.022, 3), vestM, 0, 0.3, -0.115);
@@ -616,6 +906,13 @@ export function buildCharacter(team, style = null, variant = null) {
     if (isCop) { for (const sx of [-1, 1]) { add(torso, RB(0.075, 0.022, 0.11, 0.008), plainMat('epau', 0x1b3457, 0.7, 0.05), sx * 0.125, 0.5, 0); add(torso, new THREE.CylinderGeometry(0.011, 0.011, 0.012, 8), goldM, sx * 0.15, 0.513, 0); } add(torso, RB(0.36, 0.05, 0.022, 0.008), plainMat('refl', 0xdfe8ef, 0.35, 0.1, { emissive: 0x6a7a85, emissiveIntensity: 0.35 }), 0, 0.4, -0.156); add(torso, RB(0.36, 0.05, 0.022, 0.008), plainMat('refl', 0xdfe8ef, 0.35, 0.1, { emissive: 0x6a7a85, emissiveIntensity: 0.35 }), 0, 0.2, -0.156); add(torso, RB(0.30, 0.05, 0.022, 0.008), plainMat('refl', 0xdfe8ef, 0.35, 0.1, { emissive: 0x6a7a85, emissiveIntensity: 0.35 }), 0, 0.3, 0.168); add(torso, RB(0.12, 0.09, 0.03, 0.01), rubberM, 0.12, 0.4, -0.15); }
     else { for (const sx of [-1, 1]) add(torso, new THREE.SphereGeometry(0.095, 14, 10), pouchM, sx * 0.245, 0.452, -0.01).scale.set(0.98, 0.45, 0.98); add(torso, RB(0.29, 0.31, 0.13, 0.035, 3), pouchM, 0, 0.31, 0.215); add(torso, RB(0.2, 0.14, 0.05, 0.02), vestM, 0, 0.25, 0.29); add(torso, RB(0.22, 0.018, 0.02, 0.006), accentM, 0, 0.345, 0.285); add(torso, new THREE.CylinderGeometry(0.008, 0.008, 0.18, 6), rubberM, 0.11, 0.52, 0.235); }
   }
+  /* v4.3：躯干 Lathe 胸腔比旧版球体略薄（前表面 z≈-0.128），把原先贴在旧胸前的装饰件（背心面板 / 围裙 / 胸挂 /
+     工牌 / 口袋 / 背包等）沿 Z 向躯干收拢 2cm，避免浮空；贴身层（腰包 / 肩带 / 胸肌）保持不变 */
+  for (const ch of torso.children) {
+    const z = ch.position.z;
+    if (z < -0.137) ch.position.z = z + 0.020;
+    else if (z > 0.135) ch.position.z = z - 0.020;
+  }
   add(torso, RB(0.335, 0.2, 0.255, 0.06, 3), pantsM, 0, -0.185, 0);                                                  // 骨盆 / 胯
   add(torso, RB(0.4, 0.065, 0.285, 0.025), strapM, 0, 0.0, 0);                                                  // 腰带
   add(torso, RB(0.08, 0.05, 0.022, 0.008), steelM, 0, 0.0, -0.148);                                             // 皮带扣
@@ -626,24 +923,93 @@ export function buildCharacter(team, style = null, variant = null) {
 
   /* ─────────────── 手臂（肩部枢轴 y=1.40）：三角肌 + 上臂 + 肘垫 + 前臂 + 手套(掌/四指/拇指) + 步枪 ─────────────── */
   const arms = new THREE.Group(); arms.position.set(0, 1.40, 0); g.add(arms);
+  /* v4.3：NPC 袖子模式 —— short 短袖露前臂 / rolled 卷袖到手肘 / long 长袖 */
+  const sleeveMode = isNpc
+    ? ((cat === 'fitness' || cat === 'shopper' || cat === 'student' || cat === 'waiter') ? 'short' : ((cat === 'chef' || cat === 'worker') ? 'rolled' : 'long'))
+    : (V.shortSleeve ? 'rolled' : 'long');
+  const mkNpcArm = (sx) => {
+    // v4.3：自然垂臂 —— 肩→三角肌→肱二头肌→肘→前臂→腕用 Lathe 连续雕塑，前臂再分节可弯
+    const a = new THREE.Group(); a.position.set(sx * 0.221, 0, 0);
+    const skinUpper = sleeveMode === 'short';
+    const armGeo = _latheGeo('arm|upper', [
+      [0.0006, -0.306], [0.038, -0.302], [0.043, -0.272], [0.045, -0.230],
+      [0.049, -0.175], [0.054, -0.115], [0.053, -0.075], [0.058, -0.035],
+      [0.061, 0.000], [0.053, 0.024], [0.030, 0.037], [0.0006, 0.039],
+    ], 20);
+    add(a, armGeo, skinUpper ? skinM : uniM, 0, 0, 0).scale.set(1, 1, 1.04);
+    if (sleeveMode === 'short') {
+      // 短袖袖管（盖住肩与大臂上半 + 袖口卷边）
+      add(a, _latheGeo('arm|sleeve', [
+        [0.0006, -0.118], [0.047, -0.112], [0.055, -0.095], [0.062, -0.050],
+        [0.067, -0.010], [0.067, 0.012], [0.056, 0.032], [0.032, 0.044], [0.0006, 0.046],
+      ], 20), uniM, 0, 0, 0).scale.set(1, 1, 1.06);
+      add(a, new THREE.TorusGeometry(0.050, 0.010, 6, 18), uniM, 0, -0.116, 0, Math.PI / 2, 0, 0).scale.set(1, 1, 1.04);
+    } else {
+      // 袖口（卷袖到肘上 / 长袖到腕）
+    }
+    const foreSkin = sleeveMode === 'short' || sleeveMode === 'rolled';
+    const foreM = foreSkin ? skinM : uniM;
+    const fore = new THREE.Group(); fore.position.set(0, -0.285, 0); fore.rotation.x = 0.055; a.add(fore);
+    const foreGeo = _latheGeo('arm|fore', [
+      [0.0006, -0.276], [0.026, -0.272], [0.030, -0.246], [0.034, -0.215],
+      [0.041, -0.160], [0.047, -0.105], [0.046, -0.050], [0.045, 0.000],
+      [0.036, 0.019], [0.0006, 0.021],
+    ], 20);
+    add(fore, foreGeo, foreM, 0, -0.004, -0.004).scale.set(1, 1, 1.03);
+    if (sleeveMode === 'rolled') add(fore, new THREE.TorusGeometry(0.047, 0.011, 6, 18), uniM, 0, -0.006, -0.004, Math.PI / 2, 0, 0);
+    else if (sleeveMode === 'long') add(fore, new THREE.TorusGeometry(0.031, 0.010, 6, 18), uniM, 0, -0.246, -0.004, Math.PI / 2, 0, 0);
+    // 腕表 / 手环（左手）
+    if (sx < 0 && sleeveMode !== 'long') add(fore, new THREE.TorusGeometry(0.032, 0.008, 6, 18), cat === 'fitness' ? accentM : rubberM, 0, -0.232, -0.004, Math.PI / 2, 0, 0);
+    const hand = new THREE.Group(); hand.position.set(0, -0.289, -0.010); hand.rotation.set(-0.06, 0, 0); fore.add(hand);
+    const handM = (cat === 'worker' || cat === 'guard') ? gloveM : skinM;
+    add(hand, RB(0.049, 0.066, 0.056, 0.018, 3), handM, 0, -0.004, 0);
+    add(hand, RB(0.05, 0.018, 0.04, 0.008, 2), handM, 0, -0.031, -0.006);
+    const fingerGeo = _latheGeo('finger|s', [[0.0006, -0.046], [0.0068, -0.041], [0.0084, -0.024], [0.0088, 0.0], [0.0006, 0.004]], 10);
+    for (let i = 0; i < 4; i++) add(hand, fingerGeo, handM, (i - 1.5) * 0.0122, -0.031, -0.009, 0.30 + Math.abs(i - 1.5) * 0.05, 0, 0);
+    add(hand, _latheGeo('thumb|s', [[0.0006, -0.04], [0.0072, -0.035], [0.0092, -0.018], [0.0094, 0.0], [0.0006, 0.004]], 10), handM, -sx * 0.034, -0.012, -0.008, 0.38, 0, -sx * 0.85);
+    a.userData.fore = fore; a.userData.hand = hand;
+    arms.add(a); return a;
+  };
   const mkArm = (sx) => {
+    if (isNpc) return mkNpcArm(sx);
     const a = new THREE.Group(); a.position.set(sx * 0.240, 0, 0);
-    add(a, new THREE.SphereGeometry(0.074, 16, 12), uniM, 0, -0.004, -0.02).scale.set(1.06, 0.86, 1.0);
-    add(a, new THREE.CapsuleGeometry(0.05, 0.2, 6, 12), uniM, 0, -0.08, -0.13, -0.78, 0, 0);
-    add(a, new THREE.SphereGeometry(0.052, 12, 9), V.shortSleeve ? skinM : pouchM, -sx * 0.02, -0.19, -0.245).scale.set(0.88, 1.08, 0.9);
-    const foreM = V.shortSleeve ? skinM : uniM;                       // v3.4：卷袖 / 短袖 → 前臂露出皮肤
-    const fingerM = V.shortSleeve ? skinM : gloveM;                  // 无指手套（露指）
-    add(a, new THREE.CapsuleGeometry(0.046, 0.19, 6, 12), foreM, -sx * 0.13, -0.19, -0.39, -1.25, sx * 0.45, 0);
+    // 三角肌（Lathe 圆顶，不再是球）
+    add(a, _latheGeo('arm|delt', [
+      [0.0006, -0.086], [0.040, -0.080], [0.054, -0.056], [0.062, -0.028],
+      [0.066, 0.000], [0.058, 0.028], [0.040, 0.048], [0.018, 0.058], [0.0006, 0.060],
+    ], 20), uniM, 0, -0.004, -0.02).scale.set(1.06, 1.0, 1.0);
+    // v4.2：肩章 / 肩垫 + 上臂绑带 + 袖口卷边
+    if (isCT) add(a, RB(0.09, 0.05, 0.045, 0.016), rubberM, sx * 0.045, 0.042, -0.01, 0, 0, sx * 0.2);
+    if (isT) add(a, new THREE.TorusGeometry(0.052, 0.011, 6, 14), accentM, 0, -0.13, -0.095, -0.78 + Math.PI / 2, 0, 0);
+    // 上臂：三角肌下缘→肱二头肌→肘（Lathe，沿持枪姿态倾斜放置）
+    add(a, _latheGeo('arm|upper', [
+      [0.0006, -0.306], [0.038, -0.302], [0.043, -0.272], [0.045, -0.230],
+      [0.049, -0.175], [0.054, -0.115], [0.053, -0.075], [0.058, -0.035],
+      [0.061, 0.000], [0.053, 0.024], [0.030, 0.037], [0.0006, 0.039],
+    ], 20), uniM, 0, -0.08, -0.13, -0.78, 0, 0).scale.set(1, 1, 1.04);
+    // 肘部护垫（圆角贴片，不再球体）
+    add(a, RB(0.086, 0.10, 0.07, 0.028, 3), isCT ? rubberM : pouchM, -sx * 0.02, -0.19, -0.245, -0.3, 0, 0);
+    if (isCT) add(a, RB(0.094, 0.105, 0.03, 0.02, 3), rubberM, -sx * 0.062, -0.105, -0.29, -1.25, sx * 0.45, 0);   // 护肘硬壳
+    // 前臂：肘→前臂肌腹→腕（Lathe，沿持枪姿态）
+    add(a, _latheGeo('arm|fore', [
+      [0.0006, -0.276], [0.026, -0.272], [0.030, -0.246], [0.034, -0.215],
+      [0.041, -0.160], [0.047, -0.105], [0.046, -0.050], [0.045, 0.000],
+      [0.036, 0.019], [0.0006, 0.021],
+    ], 20), V.shortSleeve ? skinM : uniM, -sx * 0.13, -0.19, -0.39, -1.25, sx * 0.45, 0).scale.set(1, 1, 1.03);
+    add(a, new THREE.TorusGeometry(0.048, 0.008, 5, 14), strapM, -sx * 0.097, -0.175, -0.34, -1.25, sx * 0.45, 0).scale.set(1.05, 1.0, 1.0);
     add(a, new THREE.TorusGeometry(0.046, 0.012, 6, 14), gloveM, -sx * 0.158, -0.215, -0.452, -1.25 - Math.PI / 2, sx * 0.45, 0).scale.set(1.0, 1.0, 1.9);
-    if (sx < 0 && !isNpc) add(a, new THREE.CylinderGeometry(0.049, 0.049, 0.022, 14), rubberM, -sx * 0.168, -0.222, -0.478, -1.25, sx * 0.45, 0);   // 左腕战术手表
+    if (sx < 0) add(a, new THREE.CylinderGeometry(0.049, 0.049, 0.022, 14), rubberM, -sx * 0.168, -0.222, -0.478, -1.25, sx * 0.45, 0);   // 左腕战术手表
     const hand = new THREE.Group(); hand.position.set(-sx * 0.19, -0.226, -0.528); hand.rotation.set(-0.9, sx * 0.3, sx * 0.2); a.add(hand);
-    add(hand, RB(0.07, 0.085, 0.085, 0.022, 3), gloveM, 0, 0, 0);
-    for (let i = 0; i < 4; i++) add(hand, new THREE.CapsuleGeometry(0.0115, 0.052, 4, 8), fingerM, (i - 1.5) * 0.0175, -0.047, -0.028, 1.2, 0, 0);
-    add(hand, new THREE.CapsuleGeometry(0.013, 0.046, 4, 8), fingerM, -sx * 0.043, -0.012, -0.02, 0.65, 0, -sx * 0.95);
+    const fingerM = V.shortSleeve ? skinM : gloveM;                  // 无指手套（露指）
+    add(hand, RB(0.07, 0.085, 0.085, 0.024, 3), gloveM, 0, 0, 0);
+    add(hand, RB(0.066, 0.024, 0.032, 0.01, 2), rubberM, 0, -0.028, -0.048);   // 手套指节护片
+    for (let i = 0; i < 4; i++) add(hand, _latheGeo('finger', [[0.0006, -0.058], [0.0085, -0.052], [0.0105, -0.030], [0.0108, 0.0], [0.0006, 0.004]], 10), fingerM, (i - 1.5) * 0.017, -0.047, -0.028, 1.2, 0, 0);
+    add(hand, _latheGeo('finger', [[0.0006, -0.05], [0.009, -0.044], [0.0115, -0.022], [0.0118, 0.0], [0.0006, 0.004]], 10), fingerM, -sx * 0.043, -0.012, -0.02, 0.65, 0, -sx * 0.95);
     add(hand, RB(0.048, 0.032, 0.06, 0.012), rubberM, 0, 0.036, 0.006);
     arms.add(a); return a;
   };
   const armL = mkArm(-1), armR = mkArm(1);
+  if (isNpc) poseNpcArms(armL, armR, { cat, idx: V.idx || 0, M, add, RB, headG, V });
 
   /* ─────────────── 步枪（arms 局部坐标）：机匣 / 导轨 / 护木 / 红点镜 / 弹匣 / 枪托 / 枪灯 / 前握把 ─────────────── */
   const gun = new THREE.Group(); gun.position.set(0.07, -0.17, -0.54); arms.add(gun);
@@ -675,7 +1041,8 @@ export function buildCharacter(team, style = null, variant = null) {
 
   if (isNpc) gun.visible = false;
   g.traverse(o => { if (o.isMesh) o.receiveShadow = false; });
-  return { group: g, legL, legR, torso, headG, arms, armL, armR, gun, muzzle, gunBarrel, isNpc, variant: V.key, variantLabel: V.label || '', bodyScale: V.build || 1 };
+  const heightScale = isNpc ? (0.97 + ((V.idx || 0) % 5) * 0.013) : 1;   // v4.2：NPC 身高差（±2.6cm 级别）
+  return { group: g, legL, legR, torso, headG, arms, armL, armR, gun, muzzle, gunBarrel, isNpc, variant: V.key, variantLabel: V.label || '', bodyScale: V.build || 1, heightScale };
 }
 
 export class RemoteManager {
@@ -686,6 +1053,9 @@ export class RemoteManager {
     this.localTeam = 'T';
     this.solo = false;
     this._tmp = new THREE.Vector3();
+    this.onLimbSever = null;    // v3.9：断肢回调（main.js 用来播放提示 / 联机同步）
+    this._stumpGeo = null; this._boneGeo = null; this._woundGeo = null;
+    this._goreM = null; this._boneM = null;
   }
 
   setLocalTeam(t) { this.localTeam = t; }
@@ -710,6 +1080,11 @@ export class RemoteManager {
       cloakUntil: 0,   // v3.1：光学迷彩（fx 消息同步；未过期前模型与雷达均不可见）
       p2pAt: 0, p2pSrc: '',   // v3.2：最近一次收到该玩家的 P2P 直连状态时间（新鲜时优先用 P2P，服务器快照兜底）
       knock: { x: 0, z: 0, t: 0 },   // v3.5：徽章震地技能的击退冲量（本地短时位移，仅表现）
+      // v3.9：疼痛 + 断肢系统
+      severed: {}, painT: 0, painSide: 0, bleedT: 0, bleedPart: null, bleedAcc: 0,
+      limbHp: { armL: 60, armR: 60, legL: 80, legR: 80 },
+      stumpMeshes: [], woundMeshes: [],
+      status: {}, stFxT: 0, stunK: 0, kdK: 0,   // v4.0：远程人物状态表 {id:{t,pow,acc}} / 眩晕 / 倒地姿态系数
     };
     this.players.set(id, r);
     return r;
@@ -851,13 +1226,32 @@ export class RemoteManager {
         let dy = b.yaw - a.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
         r.yaw = a.yaw + dy * k;
         r.pitch = a.pitch + (b.pitch - a.pitch) * k;
+        const wasAlive = r.alive;
         r.hp = b.hp; r.armor = b.armor; r.helmet = b.helmet; r.alive = b.alive; r.flags = b.flags; r.weapon = b.weapon;
+        if (r.alive && !wasAlive) this.resetBody(r);   // v3.9：重生 → 恢复被打断的手脚 / 清除疼痛与血迹
         if (b.teamFlag !== undefined) { const tm = b.teamFlag ? 'T' : 'CT'; if (tm !== r.info.team) r.info.team = tm; }
         if (r.hitFlash > 0) r.hitFlash -= dt;
       } else {
         // 训练假人：死亡后自动复活
-        if (!r.cop && !r.npc && !r.alive && now >= r.respawnAt) { r.alive = true; r.hp = 100; r.buf.length = 0; }   // 警员阵亡由 PoliceSystem 调度复活；NPC 不自动复活
+        if (!r.cop && !r.npc && !r.alive && now >= r.respawnAt) { r.alive = true; r.hp = 100; r.buf.length = 0; this.resetBody(r); }   // 警员阵亡由 PoliceSystem 调度复活；NPC 不自动复活
         if (r.hitFlash > 0) r.hitFlash -= dt;
+      }
+      if (r.painT > 0) r.painT = Math.max(0, r.painT - dt);   // v3.9：疼痛硬直衰减
+      // v4.0：状态计时（服务器 status 同步 / 单机 NPC applyStatus）+ 单机 NPC 持续伤害
+      if (r.status) {
+        let stunK = 0, kdK = 0;
+        for (const sid in r.status) {
+          const st = r.status[sid]; if (!st) continue;
+          st.t -= dt; if (st.t <= 0) { delete r.status[sid]; continue; }
+          if (this.solo && r.alive && (sid === 'burn' || sid === 'poison' || sid === 'frost' || sid === 'bleed')) {
+            const dps = (STATUS[sid] && STATUS[sid].dps) || 2;
+            st.acc = (st.acc || 0) + dps * dt * 0.6;   // NPC 持续伤害略低（0.6×），避免秒杀
+            if (st.acc >= 1 && r.hp > 1) { const amt = Math.floor(st.acc); st.acc -= amt; this.soloDamage(r.id, amt, { quietPain: true, noKnock: true, dot: sid }); }
+          }
+        }
+        if (r.status.stun) stunK = Math.min(1, r.status.stun.t / 1.5);
+        if (r.status.knockdown) kdK = Math.min(1, r.status.knockdown.t / 1.2);
+        r.stunK = stunK; r.kdK = kdK;
       }
 
       // v3.5：震地击退冲量（短时位移，叠加在插值位置之上）
@@ -874,7 +1268,8 @@ export class RemoteManager {
       if (!r.alive || r.inVehicle) continue;
       const crouch = (r.flags & 1) ? 1 : 0;
       const s = crouch ? 0.72 : 1;
-      r.group.scale.set(r.bodyScale || 1, r.bodyScale || 1, r.bodyScale || 1);
+      const bs = r.bodyScale || 1, hs = r.heightScale || 1;
+      r.group.scale.set(bs, bs * hs, bs);   // v4.2：体型 + 身高变化
       r.legL.scale.y = s; r.legR.scale.y = s;
       r.torso.position.y = 1.12 * s; r.torso.scale.y = s;
       r.headG.position.y = 1.68 * s;
@@ -894,7 +1289,22 @@ export class RemoteManager {
       if (wdef) { if (wdef.type === 'sniper') len = 0.95; else if (wdef.type === 'rifle' || wdef.type === 'mg') len = 0.72; else if (wdef.type === 'smg' || wdef.type === 'shotgun') len = 0.55; else if (wdef.type === 'pistol') len = 0.22; else if (wdef.type === 'knife') len = 0.05; else len = 0.1; }
       r.gunBarrel.scale.z = Math.max(0.05, len / 0.42);
       r.gunBarrel.position.z = -(0.15 + len * 0.5);
-      r.gun.visible = !r.npc && !(wdef && wdef.type === 'knife');
+      r.gun.visible = !r.npc && !(wdef && wdef.type === 'knife') && !r.severed.armL && !r.severed.armR;   // v3.9：断臂 → 枪掉落
+
+      // v3.9：断肢持续喷血 / 滴血
+      if (r.bleedT > 0) {
+        r.bleedT -= dt; r.bleedAcc += dt;
+        if (r.bleedAcc >= 0.032) {
+          r.bleedAcc = 0;
+          const bp = this._limbWorldPos(r, r.bleedPart || 'armR');
+          if (this.effects && this.effects.bloodDrip) this.effects.bloodDrip(bp[0], bp[1], bp[2], r.bleedT > 1.2 ? 2 : 1);
+        }
+        if (r.bleedT <= 0) r.bleedPart = null;
+      }
+      // v3.9：疼痛姿态（受击后仰 / 歪身 / 抱臂 / 屈膝），在基础姿势之后叠加
+      this.applyPainPose(r);
+      // v4.0：状态粒子（燃烧 / 中毒 / 冻伤 / 眩晕金星 / 流血滴血 / 呛烟）
+      this._statusFx(r, dt, time);
 
       // 名字标签：只给队友显示
       r.tag.visible = r.npc ? false : (r.cop ? true : ((r.info.team === this.localTeam) && !this.solo));
@@ -926,7 +1336,18 @@ export class RemoteManager {
       const tBody = rayCylinder(ox, oy, oz, dx, dy, dz, r.x, r.z, 0.34, r.y + 0.02, r.y + 1.5 * crouchS);
       let t = Infinity, part = 'body';
       if (tHead !== null && tHead < t) { t = tHead; part = 'head'; }
-      if (tBody !== null && tBody < t) { t = tBody; part = (oy + dy * tBody) < r.y + 0.74 * crouchS ? 'legs' : 'body'; }
+      if (tBody !== null && tBody < t) {
+        t = tBody;
+        // v3.9：把身体圆柱细分为 左/右臂、左/右腿、躯干（用于疼痛反应 + 打断手脚）
+        const hyy = (oy + dy * tBody) - r.y, fy = hyy / crouchS;
+        const hx = ox + dx * tBody - r.x, hz = oz + dz * tBody - r.z;
+        const c = Math.cos(r.yaw), sn = Math.sin(r.yaw);
+        const lx = hx * c - hz * sn;               // 角色局部左右（-x = 角色左手侧）
+        if (fy < 0.82) part = lx < 0 ? 'legL' : 'legR';
+        else if (Math.abs(lx) > 0.205 && fy > 0.84 && fy < 1.52) part = lx < 0 ? 'armL' : 'armR';
+        else part = 'body';
+        if (r.severed[part]) part = 'body';        // 已经断掉的肢体打不到
+      }
       if (t === Infinity || t > maxDist) continue;
       if (!best || t < best.t) {
         best = { id: r.id, t, part, remote: r, point: [ox + dx * t, oy + dy * t, oz + dz * t] };
@@ -935,22 +1356,236 @@ export class RemoteManager {
     return best;
   }
 
-  // 训练场：对假人造成伤害（击杀时生成关节布娃娃，子弹冲量把身体打飞）
+  // 训练场 / NPC / 警员：造成伤害（v3.9：疼痛反应 + 血雾血泊 + 肢体耐久 → 打断手脚 + 布娃娃）
   soloDamage(id, dmg, opts = {}) {
     const r = this.players.get(id);
     if (!r || !r.alive) return null;
     r.hp = Math.max(0, r.hp - dmg);
     r.hitFlash = 0.12;
+    const part = opts.part || 'body';
+    this._applyPain(r, dmg, part, opts);
+    let severed = null;
+    if ((part === 'armL' || part === 'armR' || part === 'legL' || part === 'legR') && !r.severed[part]) {
+      r.limbHp[part] -= dmg * (opts.limbMul || 1);
+      if (r.limbHp[part] <= 0) severed = part;
+    }
     if (r.cop && this.onCopHurt) this.onCopHurt(r, dmg);
     if (r.hp <= 0) {
+      if (severed) this.severLimb(r, severed, opts.dir || null, { fromDeath: true, quietPain: true });
       r.alive = false;
       r.respawnAt = r.npc ? 0 : performance.now() + 2000;
-      this._spawnRagdoll(r, opts.dir || null, opts.part || 'body', opts.hs);
+      this._spawnRagdoll(r, opts.dir || null, part, opts.hs);
       if (r.cop && this.onCopKilled) this.onCopKilled(r, opts);
       else if (this.onKilled) this.onKilled(r, opts);
-      return { killed: true, hp: 0 };
+      return { killed: true, hp: 0, severed };
     }
-    return { killed: false, hp: r.hp };
+    if (severed) { const ok = this.severLimb(r, severed, opts.dir || null, {}); return { killed: false, hp: r.hp, severed: ok ? severed : null }; }
+    return { killed: false, hp: r.hp, severed: null };
+  }
+
+  /* ══════════════════════════ v4.0：远程人物状态（服务器 / 单机） ══════════════════════════ */
+  // 服务器权威状态广播：list = [[id, t, pow], ...]
+  setStatus(id, list) {
+    const r = this.players.get(id); if (!r) return;
+    const m = {};
+    for (const it of (list || [])) { const sid = Array.isArray(it) ? it[0] : (it && it.id), t = Array.isArray(it) ? +it[1] : (it && +it.t); if (!sid || !(t > 0)) continue; m[sid] = { t, pow: (Array.isArray(it) ? +it[2] : +it.pow) || 1, acc: (r.status && r.status[sid] && r.status[sid].acc) || 0 }; }
+    r.status = m;
+  }
+  // 单机 NPC / 警员：直接把状态写到本地角色（AI 火区 / 爆炸 / 毒气调用）
+  applyStatus(id, sid, dur, pow = 1) {
+    const r = this.players.get(id); if (!r || !r.alive || !(dur > 0) || !STATUS[sid]) return;
+    if (!r.status) r.status = {};
+    const prev = r.status[sid];
+    r.status[sid] = { t: Math.max((prev && prev.t) || 0, dur), pow, acc: prev ? prev.acc || 0 : 0 };
+  }
+  // 每帧（仅存活可见人物）：按状态喷粒子 —— 燃烧火舌余烬 / 中毒绿雾 / 冻伤蓝白霜雾 / 眩晕头顶转金星 / 流血滴血 / 呛烟
+  _statusFx(r, dt, time) {
+    const st = r.status; if (!st) return;
+    const burn = st.burn && st.burn.t > 0, poison = st.poison && st.poison.t > 0, frost = st.frost && st.frost.t > 0,
+      stun = st.stun && st.stun.t > 0, bleed = st.bleed && st.bleed.t > 0, choke = st.choked && st.choked.t > 0;
+    if (!(burn || poison || frost || stun || bleed || choke)) { r.stFxT = 0; return; }
+    r.stFxT = (r.stFxT || 0) - dt; if (r.stFxT > 0) return;
+    const fx = this.effects; if (!fx) return;
+    const t = time || performance.now() / 1000;
+    if (burn) {
+      r.stFxT = 0.055;
+      fx.embers([r.x + (Math.random() - 0.5) * 0.5, r.y + 0.7 + Math.random() * 0.9, r.z + (Math.random() - 0.5) * 0.5], 2, Math.random() < 0.5 ? 0xff8a30 : 0xffc040, 0.65);
+      if (fx._puff && Math.random() < 0.6) fx._puff([r.x + (Math.random() - 0.5) * 0.4, r.y + 1.0 + Math.random() * 0.5, r.z + (Math.random() - 0.5) * 0.4], [0, 1, 0], 0xff6a20, 1, 0.65, 0.42);
+    } else if (poison) {
+      r.stFxT = 0.13;
+      fx._puff([r.x + (Math.random() - 0.5) * 0.4, r.y + 1.15 + Math.random() * 0.4, r.z + (Math.random() - 0.5) * 0.4], [0, 0.6, 0], 0x8fdc3a, 1, 0.55, 0.42);
+    } else if (frost) {
+      r.stFxT = 0.11;
+      fx._puff([r.x + (Math.random() - 0.5) * 0.5, r.y + 0.4 + Math.random() * 1.2, r.z + (Math.random() - 0.5) * 0.5], [0, -0.3, 0], 0xcfeeff, 1, 0.5, 0.4);
+      fx._sparks([r.x, r.y + 1.0, r.z], [0, 1, 0], 1, 0xbfe8ff, 1.3, false);
+    } else if (stun) {
+      r.stFxT = 0.075;
+      const a = t * 5.2;
+      const sx = r.x + Math.cos(a) * 0.28, sz = r.z + Math.sin(a) * 0.28, sy = r.y + 1.86;
+      fx._sparks([sx, sy, sz], [0, 1, 0], 1, 0xffe25a, 0.9, false);
+      fx._puff([sx, sy, sz], [0, 0.4, 0], 0xffdf60, 1, 0.26, 0.55);
+    } else if (bleed) {
+      r.stFxT = 0.12;
+      const bp = this._limbWorldPos(r, Math.random() < 0.5 ? 'legL' : 'legR');
+      if (fx.bloodDrip) fx.bloodDrip(bp[0], bp[1] - 0.35, bp[2], 1);
+    } else if (choke) {
+      r.stFxT = 0.3;
+      fx._puff([r.x, r.y + 1.55, r.z], [0, 0.5, 0], 0xb8b8b0, 1, 0.5, 0.32);
+    }
+  }
+
+  /* ══════════════════════════ v3.9：人物疼痛 + 断肢 ══════════════════════════ */
+  // 受击疼痛：后仰硬直 + 击退 + 闷哼 + 喷血 + 血雾 + 弹孔血渍
+  _applyPain(r, dmg, part, opts = {}) {
+    r.painT = 0.42; r.painSide = Math.random() < 0.5 ? -1 : 1;
+    const dir = opts.dir || null;
+    if (dir && r.knock && !opts.noKnock) {
+      const l = Math.hypot(dir.x, dir.z) || 1, k = Math.min(3.2, 0.5 + dmg * 0.03);
+      r.knock.x += dir.x / l * k; r.knock.z += dir.z / l * k; r.knock.t = 0.22;
+    }
+    const pt = opts.point || [r.x, r.y + (part === 'head' ? 1.62 : part === 'body' ? 1.25 : part === 'armL' || part === 'armR' ? 1.3 : 0.8), r.z];
+    // 子弹 / 近战命中时 player.js 已在精确命中点喷过血；爆炸 / 技能等无命中点的伤害在这里补血雾
+    if ((!opts.point || opts.extraBlood) && this.effects && this.effects.bloodSpray) {
+      const heavy = dmg >= 80 || part === 'head';
+      this.effects.bloodSpray(pt, dir || { x: 0, y: 0.2, z: 1 }, { part, hs: part === 'head', heavy, ground: [r.x, r.y + 0.012, r.z] });
+    }
+    if (!opts.quietPain) this._addWound(r, pt);
+    if (this.sfx && !opts.quietPain) {
+      const baseRate = (r.cop ? 1.05 : r.npc ? (r.info && r.info.female ? 1.35 : 1.0) : 0.94 + Math.random() * 0.22);
+      if (opts.armor) this.sfx.spatial('armor_hit', pt[0], pt[1], pt[2], { vol: 0.55, maxDist: 45 });
+      else this.sfx.spatial('flesh_hit', pt[0], pt[1], pt[2], { vol: 0.7, rate: 0.9 + Math.random() * 0.25, maxDist: 45 });
+      if (dmg >= 9 || Math.random() < 0.5) this.sfx.spatial('pain', r.x, r.y + 1.45, r.z, { vol: Math.min(0.95, 0.45 + dmg * 0.006), rate: baseRate, maxDist: 55 });
+    }
+  }
+  // 在人物身上留下弹孔血迹贴片（最多 7 处，重生清除）
+  _addWound(r, point) {
+    if (!point || !this.effects || !this.effects.tex || !this.effects.tex.bloodSplat) return;
+    if (!this._woundGeo) this._woundGeo = new THREE.PlaneGeometry(0.21, 0.21);
+    const dx = point[0] - r.x, dz = point[2] - r.z, c = Math.cos(r.yaw), sn = Math.sin(r.yaw);
+    let lx = dx * c - dz * sn, lz = dx * sn + dz * c;
+    const ly = Math.max(0.15, Math.min(1.85, point[1] - r.y));
+    const d = Math.hypot(lx, lz) || 0.001;
+    const ox = lx / d, oz = lz / d;
+    const m = new THREE.Mesh(this._woundGeo, new THREE.MeshBasicMaterial({ map: this.effects.tex.bloodSplat, transparent: true, depthWrite: false, opacity: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+    m.position.set(lx + ox * 0.045, ly, lz + oz * 0.045);
+    m.lookAt(lx + ox * 1.2, ly, lz + oz * 1.2);
+    m.rotateZ(Math.random() * Math.PI * 2);
+    const sc = 0.65 + Math.random() * 0.75; m.scale.set(sc, sc, sc);
+    m.renderOrder = 2; r.group.add(m); r.woundMeshes.push(m);
+    while (r.woundMeshes.length > 7) { const old = r.woundMeshes.shift(); if (old.parent) old.parent.remove(old); old.material.dispose(); }
+  }
+  // 肢体在世界中的位置（用于喷血 / 断肢 / 断肢生成位置）
+  _limbWorldPos(r, part) {
+    const s = (r.flags & 1) ? 0.72 : 1;
+    const c = Math.cos(r.yaw), sn = Math.sin(r.yaw);
+    let lx = 0, ly = 1.3 * s;
+    if (part === 'armL') { lx = -0.24; ly = 1.36 * s; }
+    else if (part === 'armR') { lx = 0.24; ly = 1.36 * s; }
+    else if (part === 'legL') { lx = -0.1; ly = 0.84 * s; }
+    else if (part === 'legR') { lx = 0.1; ly = 0.84 * s; }
+    else if (part === 'head') { ly = 1.66 * s; }
+    return [r.x + lx * c, r.y + ly, r.z - lx * sn];
+  }
+  // 打断手脚：隐藏模型肢体 + 断面血肉白骨 + 断肢刚体飞出 + 大量喷血 + 撕裂音 + 持续滴血
+  severLimb(r, part, dir = null, opts = {}) {
+    if (!r || r.severed[part]) return false;
+    if (!this._stumpGeo) {
+      this._stumpGeo = new THREE.SphereGeometry(0.075, 12, 9);
+      this._boneGeo = new THREE.CylinderGeometry(0.021, 0.016, 0.13, 7);
+      this._goreM = new THREE.MeshStandardMaterial({ color: 0x5e0a0a, roughness: 0.42 });
+      this._boneM = new THREE.MeshStandardMaterial({ color: 0xe2d8c4, roughness: 0.6 });
+    }
+    r.severed[part] = true;
+    const isArm = part === 'armL' || part === 'armR';
+    const left = part === 'armL' || part === 'legL';
+    const s = (r.flags & 1) ? 0.72 : 1;
+    if (isArm) { r[part].visible = false; }
+    else { r[part].visible = false; }
+    // 断面（血肉球 + 露出的白骨）
+    const parent = isArm ? r.arms : r.group;
+    const sg = new THREE.Group();
+    if (isArm) sg.position.set(left ? -0.24 : 0.24, 0, 0); else sg.position.set(left ? -0.096 : 0.096, 0.84 * s, 0);
+    const f = new THREE.Mesh(this._stumpGeo, this._goreM); f.scale.set(isArm ? 0.92 : 1.15, 0.8, isArm ? 0.92 : 1.15); sg.add(f);
+    const bn = new THREE.Mesh(this._boneGeo, this._boneM); bn.position.set(isArm ? 0 : (left ? -0.02 : 0.02), isArm ? -0.05 : -0.07, 0); bn.rotation.z = (Math.random() - 0.5) * 0.5; sg.add(bn);
+    parent.add(sg); r.stumpMeshes.push(sg);
+
+    const pos = this._limbWorldPos(r, part);
+    const d = dir ? { x: dir.x || 0, y: dir.y || 0, z: dir.z || 0 } : { x: 0, y: 0.2, z: 1 };
+    const dl = Math.hypot(d.x, d.y, d.z) || 1; d.x /= dl; d.y /= dl; d.z /= dl;
+    if (this.effects && this.effects.goreBurst) this.effects.goreBurst(pos, d, [r.x, r.y + 0.012, r.z]);
+    if (this.sfx) {
+      this.sfx.spatial('limb_tear', pos[0], pos[1], pos[2], { vol: 0.95, rate: 0.92 + Math.random() * 0.2, maxDist: 65 });
+      this.sfx.spatial('bone_snap', pos[0], pos[1], pos[2], { vol: 0.7, rate: 0.9 + Math.random() * 0.25, maxDist: 45 });
+      if (!opts.quietPain) this.sfx.spatial('pain', r.x, r.y + 1.45, r.z, { vol: 1.0, rate: 0.78, maxDist: 65 });
+    }
+    if (this.physics && this.physics.spawnSeveredLimb) {
+      this.physics.spawnSeveredLimb({ x: pos[0], y: pos[1], z: pos[2], part, team: r.info.team, cop: !!r.cop, npc: !!r.npc, variant: r.variant, dir: d, yaw: r.yaw });
+    }
+    r.bleedT = 3.0; r.bleedPart = part; r.bleedAcc = 0; r.painT = Math.max(r.painT, 0.52);
+    if (r.knock) { r.knock.x += d.x * 2.6; r.knock.z += d.z * 2.6; r.knock.t = 0.24; }
+    if (this.onLimbSever) this.onLimbSever(r, part, opts);
+    return true;
+  }
+  // 联机收到别人的断肢广播 → 纯视觉同步（不重复生成断肢刚体以外的判定）
+  severRemote(id, part, dir = null) {
+    const r = this.players.get(id);
+    if (!r) return false;
+    return this.severLimb(r, part, dir, { quietPain: false });
+  }
+  // 联机：自己开枪命中远程玩家时，本地累计肢体耐久 → 打断并上报（联机由服务器权威再广播）
+  applyNetLimbDamage(id, dmg, part, dir = null) {
+    const r = this.players.get(id);
+    if (!r || !r.alive || r.fixed) return null;
+    if (!(part === 'armL' || part === 'armR' || part === 'legL' || part === 'legR')) return null;
+    if (r.severed[part]) return null;
+    r.limbHp[part] -= dmg;
+    if (r.limbHp[part] <= 0) { this.severLimb(r, part, dir, {}); return part; }
+    return null;
+  }
+  // 重生 / 换局：恢复被打断的手脚，清除断面、血迹、疼痛与持续流血
+  resetBody(r) {
+    for (const p of ['armL', 'armR', 'legL', 'legR']) if (r[p]) r[p].visible = true;
+    for (const m of r.stumpMeshes) if (m.parent) m.parent.remove(m);
+    r.stumpMeshes.length = 0;
+    for (const m of r.woundMeshes) { if (m.parent) m.parent.remove(m); m.material.dispose(); }
+    r.woundMeshes.length = 0;
+    r.severed = {}; r.limbHp = { armL: 60, armR: 60, legL: 80, legR: 80 };
+    r.painT = 0; r.bleedT = 0; r.bleedPart = null; r.bleedAcc = 0;
+    r.status = {}; r.stunK = 0; r.kdK = 0; r.stFxT = 0;   // v4.0：重生清空状态
+    r.torso.rotation.x = 0; r.torso.rotation.z = 0; r.headG.rotation.x = 0; r.group.rotation.z = 0; r.group.rotation.x = 0;
+  }
+  // 每帧在基础姿势之后调用：把疼痛后仰 / 歪身 / 护痛 / 屈膝叠加到人物上
+  applyPainPose(r) {
+    if (r.painT > 0) {
+      const k = Math.min(1, r.painT / 0.42);                 // 刚受击 k=1 最大后仰，随后线性回落
+      const side = r.painSide >= 0 ? 1 : -1;
+      r.torso.rotation.x = -0.36 * k;
+      r.torso.rotation.z = side * 0.24 * k;
+      r.headG.rotation.x = -0.34 * k;
+      r.arms.rotation.x += 0.36 * k;
+      if (!r.severed.legL) r.legL.rotation.x += side * 0.22 * k;
+      if (!r.severed.legR) r.legR.rotation.x -= side * 0.22 * k;
+      r.group.rotation.z = side * 0.05 * k;
+    } else {
+      r.torso.rotation.x = 0; r.torso.rotation.z = 0; r.headG.rotation.x = 0; r.group.rotation.z = 0;
+    }
+    // v4.0：倒地（整个人向后仰倒贴地）/ 眩晕（左右摇晃 + 抱头）
+    const kd = r.kdK || 0, sk = r.stunK || 0;
+    r.group.rotation.x = -(kd * 1.35);
+    if (kd > 0.01) {
+      r.torso.rotation.x += 0.18 * kd; r.headG.rotation.x += 0.25 * kd;
+      r.arms.rotation.x += 0.9 * kd;
+      if (!r.severed.legL) r.legL.rotation.x += 0.35 * kd;
+      if (!r.severed.legR) r.legR.rotation.x -= 0.55 * kd;
+      r.group.position.y = r.y + 0.12 * kd;
+    }
+    if (sk > 0.01) {
+      const tt = (performance.now() / 1000) * 5.5;
+      r.group.rotation.z = Math.sin(tt) * 0.16 * sk;
+      r.torso.rotation.z += Math.sin(tt + 0.6) * 0.12 * sk;
+      r.headG.rotation.z = Math.sin(tt * 1.3) * 0.18 * sk;
+      r.arms.rotation.x += 0.5 * sk;
+    } else if (r.headG) r.headG.rotation.z = 0;
   }
 
   // 联机：收到击杀广播 → 在本地为阵亡的远程玩家生成布娃娃（冲量方向取击杀者→受害者）
@@ -971,7 +1606,7 @@ export class RemoteManager {
     } else {
       imp = { x: (Math.random() - 0.5) * 18, y: 14, z: (Math.random() - 0.5) * 18 };
     }
-    this.physics.spawnRagdoll({ x: r.x, y: r.y, z: r.z, yaw: r.yaw, team: r.info.team, impulse: imp, part: part || 'body', variant: r.variant || r.npcStyle || null, npc: !!r.npc, cop: !!r.cop });
+    this.physics.spawnRagdoll({ x: r.x, y: r.y, z: r.z, yaw: r.yaw, team: r.info.team, impulse: imp, part: part || 'body', variant: r.variant || r.npcStyle || null, npc: !!r.npc, cop: !!r.cop, missing: r.severed || {} });
   }
 
   // 雷达 / 击杀提示用

@@ -1,5 +1,6 @@
 // v1.7：NPC 系统 —— 办公室职员（坐姿打字 / 站立前台、访客）+ 街头行人（绕街区人行道步行）
 // 复用 remote.js 的 buildCharacter('civilianN') 便装风格；位置 / 姿态由本系统驱动，remote.update 负责落位与摆腿
+import { roleUniform, npcStyleFor, roleCat } from './shop_theme.js';   // v4.1：按身份给制服色（商场导购/收银/保安/厨师…）
 const ROAD_C = [-60, -30, 0, 30, 60];
 const ROAD_HW = 4;
 const BLOCK_INSET = 2.2;           // 人行道距离街区边缘的内缩（避开楼体）
@@ -30,9 +31,11 @@ export class NpcSystem {
       const id = 'npc' + (++this.seq);
       // v2.5：地下 / 新增点位可直接指定身份（roleName：研究员 / 守墓人 / 地铁职员 / 地下拳手 / 下水道工人 …）
       const role = sp.roleName || (sp.role === 'reception' ? '前台接待' : (sp.kind === 'sit' ? '办公职员' : (sp.role === 'staff' ? '安保人员' : (REGION_ROLE[sp.region] || '访客'))));
-      const styleIdx = (this.seq * 3 + 1) % 8;
+      const styleIdx = (this.seq * 3 + 1) % 16;
       const y0 = (sp.y !== undefined) ? sp.y : (this.map.floorHeight ? (this.map.floorHeight(sp.x, sp.z, 0.25, 0.3) || 0) : 0);   // 室内地面 0.15 / 室外 0
-      const r = this._add(id, role, sp.x, y0, sp.z, sp.yaw || 0, styleIdx);
+      let styleStr = sp.style || null;
+      if (!styleStr) { const uni = roleUniform(role); if (uni) { let h2 = 2166136261; for (let i = 0; i < (role + id).length; i++) { h2 ^= (role + id).charCodeAt(i); h2 = Math.imul(h2, 16777619); } styleStr = npcStyleFor((h2 >>> 0) % 16, uni, role); } }
+      const r = this._add(id, role, sp.x, y0, sp.z, sp.yaw || 0, styleIdx, styleStr);   // v4.1：每店专属造型/制服色
       const n = { id, r, kind: sp.kind === 'sit' ? 'sit' : 'stand', x: sp.x, z: sp.z, y: y0, yaw: sp.yaw || 0, home: [sp.x, sp.z, sp.yaw || 0], phase: Math.random() * 6.28, desk: sp.desk || null, respawnT: 0, region: sp.region || 'inner', role };
       r.npcData = n;
       this.npcs.push(n);
@@ -72,8 +75,11 @@ export class NpcSystem {
     }
   }
 
-  _add(id, name, x, y, z, yaw, styleIdx) {
-    const r = this.remote.upsert(id, { name, team: 'CT', npc: true, npcStyle: 'civilian' + (styleIdx % 8) });
+  _add(id, name, x, y, z, yaw, styleIdx, styleStr) {
+    // v4.2：补上职业分类后缀（-r chef/clerk/guard/worker…），决定服装层 / 道具 / 姿态 / 帽饰
+    let ss = styleStr || npcStyleFor(styleIdx % 16, null, name);
+    if (ss.indexOf('-r') < 0) { const rc = roleCat(name); if (rc) ss += '-r' + rc; }
+    const r = this.remote.upsert(id, { name, team: 'CT', npc: true, npcStyle: ss });
     r.fixed = true; r.npc = true; r.cop = false; r.dummyHome = null;
     r.x = x; r.y = y; r.z = z; r.yaw = yaw; r.alive = true; r.hp = 100; r.armor = 0; r.helmet = 0; r.respawnAt = 0; r.flags = 0; r.weapon = 0;
     r.group.position.set(x, y, z); r.group.rotation.y = yaw;
@@ -104,6 +110,7 @@ export class NpcSystem {
         if (!r.alive) {
           if (n.respawnT && t >= n.respawnT) {        // 远处的尸体也要按时重生，不能等玩家走近
             n.respawnT = 0; r.alive = true; r.hp = 100; r.flags = 0;
+            if (this.remote.resetBody) this.remote.resetBody(r);   // v3.9：重生恢复断肢 / 清除疼痛
             n.x = n.home[0]; n.z = n.home[1]; r.yaw = n.home[2] || 0;
             if (n.kind === 'walk') n.pi = 1;
             r.x = n.x; r.z = n.z; r.y = n.y || 0;
@@ -118,6 +125,7 @@ export class NpcSystem {
       if (!r.alive) {
         if (n.respawnT && t >= n.respawnT) {        // 重生：回到原位
           n.respawnT = 0; r.alive = true; r.hp = 100; r.flags = 0;
+          if (this.remote.resetBody) this.remote.resetBody(r);   // v3.9：重生恢复断肢 / 清除疼痛
           n.x = n.home[0]; n.z = n.home[1]; r.yaw = n.home[2] || 0;
           if (n.kind === 'walk') n.pi = 1;
           r.x = n.x; r.z = n.z; r.y = n.y || 0;
@@ -168,28 +176,44 @@ export class NpcSystem {
       r.group.position.set(r.x, r.y - 0.385, r.z); r.group.rotation.y = r.yaw;
       r.legL.rotation.x = 1.4; r.legR.rotation.x = 1.4;
       r.legL.rotation.z = -0.05; r.legR.rotation.z = 0.05;
-      r.arms.rotation.x = 0.1;
-      if (r.armL) r.armL.rotation.x = -0.04 + Math.sin(t * 10 + n.phase) * 0.055;
-      if (r.armR) r.armR.rotation.x = -0.04 + Math.sin(t * 10 + n.phase + 1.7) * 0.055;
+      // v4.2：NPC 自然臂 —— 坐姿改为双臂前伸搭桌敲键盘（基于垂臂骨架）
+      r.arms.rotation.x = 0;
+      const bL = r.armL.userData.baseRX || 0, bR = r.armR.userData.baseRX || 0;
+      r.armL.rotation.x = 0.74 + Math.sin(t * 10 + n.phase) * 0.055;
+      r.armR.rotation.x = 0.74 + Math.sin(t * 10 + n.phase + 1.7) * 0.055;
+      r.armL.rotation.z = 0.26; r.armR.rotation.z = -0.26;
+      if (r.armL.userData.fore) r.armL.userData.fore.rotation.x = 0.72;
+      if (r.armR.userData.fore) r.armR.userData.fore.rotation.x = 0.72;
+      void bL; void bR;
       r.headG.rotation.y = Math.sin(t * 0.62 + n.phase) * 0.2;
       r.headG.rotation.x = 0.12 + Math.sin(t * 1.35 + n.phase * 2) * 0.04;
       r.torso.rotation.z = Math.sin(t * 5 + n.phase) * 0.012;
     } else if (n.kind === 'stand') {
       r.group.position.set(r.x, r.y, r.z); r.group.rotation.y = r.yaw;
       r.legL.rotation.x = 0; r.legR.rotation.x = 0; r.legL.rotation.z = 0; r.legR.rotation.z = 0;
-      r.arms.rotation.x = -0.42;
-      if (r.armL) r.armL.rotation.x = Math.sin(t * 0.8 + n.phase) * 0.04;
-      if (r.armR) r.armR.rotation.x = -0.08 + Math.sin(t * 0.9 + n.phase + 1) * 0.05;
+      r.arms.rotation.x = 0;
+      const bL = r.armL.userData.baseRX || 0.06, bR = r.armR.userData.baseRX || 0.06;
+      r.armL.rotation.x = bL + Math.sin(t * 0.8 + n.phase) * 0.03;
+      r.armR.rotation.x = bR + Math.sin(t * 0.9 + n.phase + 1) * 0.03;
+      if (r.armL.userData.fore) r.armL.userData.fore.rotation.x = r.armL.userData.baseFRX ?? 0.055;
+      if (r.armR.userData.fore) r.armR.userData.fore.rotation.x = r.armR.userData.baseFRX ?? 0.055;
       r.headG.rotation.y = Math.sin(t * 0.5 + n.phase) * 0.34;
-      r.headG.rotation.x = Math.sin(t * 0.9 + n.phase) * 0.05;
+      r.headG.rotation.x = (r.headG.userData.tilt || 0) + Math.sin(t * 0.9 + n.phase) * 0.05;
       r.torso.rotation.z = Math.sin(t * 0.8 + n.phase) * 0.012;
     } else {
-      // 步行：手臂自然下垂前后摆 + 躯干轻微左右晃
+      // 步行：垂臂自然前后摆（手持道具的手摆幅减小）+ 躯干轻微左右晃
       const p = r.walkPhase;
-      r.arms.rotation.x = -0.5 + Math.sin(p) * 0.04;
+      r.arms.rotation.x = 0;
+      const bL = r.armL.userData.baseRX || 0.06, bR = r.armR.userData.baseRX || 0.06;
+      const kL = r.armL.userData.holding ? 0.15 : 1, kR = r.armR.userData.holding ? 0.15 : 1;
+      r.armL.rotation.x = bL + Math.sin(p) * 0.5 * kL;
+      r.armR.rotation.x = bR - Math.sin(p) * 0.5 * kR;
+      if (r.armL.userData.fore) r.armL.userData.fore.rotation.x = r.armL.userData.baseFRX ?? 0.055;
+      if (r.armR.userData.fore) r.armR.userData.fore.rotation.x = r.armR.userData.baseFRX ?? 0.055;
       r.torso.rotation.z = Math.sin(p) * 0.03;
       r.headG.rotation.y = Math.sin(t * 0.7 + n.phase) * 0.22;
-      r.headG.rotation.x = 0;
+      r.headG.rotation.x = r.headG.userData.tilt || 0;
     }
+    if (r.painT > 0 && this.remote && this.remote.applyPainPose) this.remote.applyPainPose(r);   // v3.9：受击疼痛姿态
   }
 }
