@@ -1,3 +1,4 @@
+# v4.4 import (retrigger)
 name: import-v44
 on:
   push:
@@ -13,7 +14,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: download
         run: |
-          curl -L -o /tmp/cs.zip "https://aka.doubaocdn.com/s/4MJsHLGEZj"
+          curl -sSL -o /tmp/cs.zip "https://aka.doubaocdn.com/s/4MJsHLGEZj"
+          ls -la /tmp/cs.zip
           mkdir -p /tmp/src && unzip -q /tmp/cs.zip -d /tmp/src
       - name: rsync
         run: |
