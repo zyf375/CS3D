@@ -1,4 +1,4 @@
-name: import-v46
+name: import-v47
 on:
   push:
     branches: [ main ]
@@ -8,18 +8,24 @@ jobs:
   import:
     if: contains(github.event.head_commit.message, '[import]')
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Fetch package
         run: |
-          curl -fsSL -o /tmp/pkg.zip "https://aka.doubaocdn.com/s/14a0oXlFMG"
+          for i in 1 2 3 4 5 6; do
+            echo "attempt $i"
+            if curl -fSL --http1.1 --connect-timeout 20 --max-time 420 --retry 3 --retry-delay 4 -C - -o /tmp/pkg.zip "https://aka.doubaocdn.com/s/JzxIzqlVfg"; then break; fi
+            sleep 5
+          done
           ls -la /tmp/pkg.zip
+          unzip -tq /tmp/pkg.zip | tail -2
           mkdir -p /tmp/pkg && cd /tmp/pkg && unzip -q -o /tmp/pkg.zip
       - name: Sync
         run: |
           rsync -a --delete --exclude .git --exclude .github --exclude node_modules/three --exclude node_modules/@dimforge /tmp/pkg/ ./
-          git config user.name "cs3d-sync-bot"
-          git config user.email "cs3d-sync-bot@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "sync CS3D v4.6 (city life)" || echo "no changes"
+          git commit -m "sync CS3D v4.7 (charm slots 2 / keys G+T)" || echo "no changes"
           git push
