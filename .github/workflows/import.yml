@@ -1,32 +1,35 @@
 name: import-v49
 on:
   push:
+    branches: [main]
     paths:
       - '.github/workflows/import.yml'
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   import:
+    if: contains(github.event.head_commit.message, '[import]')
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-      - name: download and unzip
+      - name: Download package
         run: |
-          set -e
+          URL="https://aka.doubaocdn.com/s/kUnkUPv8Ut"
+          ok=0
           for i in 1 2 3 4 5 6; do
-            if curl -fsSL --http1.1 --connect-timeout 20 --max-time 420 --retry 3 --retry-delay 4 -C - -o /tmp/cs3d.zip 'https://aka.doubaocdn.com/s/kUnkUPv8Ut'; then unzip -tq /tmp/cs3d.zip >/dev/null 2>&1 && break; fi
-            sleep 8
+            if curl -fSL --http1.1 --connect-timeout 20 --max-time 420 --retry 3 --retry-delay 4 -C - -o /tmp/pkg.zip "$URL"; then ok=1; break; fi
+            echo "attempt $i failed, retrying..."; sleep 4
           done
-          unzip -tq /tmp/cs3d.zip
-          rm -rf /tmp/stage && mkdir -p /tmp/stage && unzip -q /tmp/cs3d.zip -d /tmp/stage
-          rsync -a --delete --exclude '.git' --exclude '.github' --exclude 'node_modules/three' --exclude 'node_modules/@dimforge' /tmp/stage/ ./
-      - name: commit
+          test "$ok" = "1"
+          unzip -tq /tmp/pkg.zip
+          rm -rf /tmp/pkg && mkdir -p /tmp/pkg && unzip -q /tmp/pkg.zip -d /tmp/pkg
+      - name: Sync
         run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          rsync -a --delete --exclude .git --exclude .github --exclude node_modules/three --exclude node_modules/@dimforge /tmp/pkg/ ./
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          echo '--- status ---'; git status --short | head -50
-          if git diff --cached --quiet; then echo 'no changes'; else git commit -m 'sync CS3D v4.9 (cyberpunk city)' || exit 1; fi
-          git pull --rebase origin main || true
-          git push origin HEAD:main
+          git commit -m "sync CS3D v4.9 (cyberpunk city)" || echo "no changes"
+          git push
