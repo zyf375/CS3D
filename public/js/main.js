@@ -29,6 +29,7 @@ import { InteriorLights } from './interiors.js';   // v2.9：室内灯光池（2
 import { Spectator } from './spectator.js';       // v3.3：观战系统（自由飞行 / 跟随视角 / 观战面板）
 import { CHARM_MAP, MAX_CHARMS } from './charms.js';   // v3.5：徽章系统（技能即徽章）
 import { C4System } from './c4.js';                // v3.7：C4 爆破系统（埋设 / 拆除 / 倒计时 / 爆炸）
+import { buildCyberpunk } from './cyberpunk.js';   // v4.9：赛博朋克城市层（霓虹灯带 / 错落楼冠 / 全息招牌 / 天轨车流 / 霓虹雨 / 双语路牌 / 导视光柱）
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('game');
@@ -122,6 +123,7 @@ async function boot() {
   G.citylife = new CityLife(engine.scene, G.map, G.physics, G.player, G.hud, G.sfx, G.effects);   // v4.6：城市生活系统（沿路摆放 + 交互 + 水粒子）
   G.roofpro = new RoofPro(engine.scene, G.map, G.physics, G.player, G.hud, G.sfx, G.effects);   // v4.8：屋顶可达 + 防空炮
   G.interiorLights = new InteriorLights(G);   // v2.9：室内电灯（动态点光源池）
+  G.cyber = buildCyberpunk(G.map, engine.scene, engine);   // v4.9：赛博朋克城市层（纯视觉 + 导视，不改任何碰撞/选址）
   G.build.trench = G.trench;
   G.hud.tomb = G.tomb; G.hud.trench = G.trench; G.hud.story = G.story;
   G.hud.build = G.build;
@@ -1120,6 +1122,7 @@ function frame(now) {
     if (G.services) G.services.update(dt);   // v2.8：功能区最近柜台检测
     if (G.citylife) G.citylife.update(dt, t);
     if (G.roofpro) G.roofpro.update(dt, t);   // v4.8：屋顶电梯 / 防空炮操控   // v4.6：城市道具交互 / 消防栓水柱 / 洒水器 / 水洼 / 信号灯 / 水声
+    if (G.cyber) G.cyber.update(dt, t, G.engine.camera);   // v4.9：赛博朋克层（天轨车流 / 霓虹雨 / LED 巨幕 / 障碍灯 / 光柱）
     G.interiorLights.update(dt, t);           // v2.9：室内灯光池随玩家进入的楼栋切换
     if (G.map.subway) G.map.subway.update(dt);   // v2.9：地铁列车运行（1 号线 / 2 号线 往返停靠）
     if (G.map.lockedDoors) for (const d of G.map.lockedDoors) {          // v2.3：门禁门滑开动画
