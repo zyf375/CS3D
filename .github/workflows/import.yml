@@ -1,14 +1,12 @@
-# v4.4 import (retrigger)
 name: import-v44
 on:
   push:
-    paths:
-      - '.github/workflows/import.yml'
   workflow_dispatch:
 permissions:
   contents: write
 jobs:
   import:
+    if: contains(github.event.head_commit.message, 'import-v44') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
