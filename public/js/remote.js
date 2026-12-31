@@ -1532,7 +1532,8 @@ export class RemoteManager {
       r.limbHp[part] -= dmg * (opts.limbMul || 1);
       if (r.limbHp[part] <= 0) severed = part;
     }
-    if (r.cop && this.onCopHurt) this.onCopHurt(r, dmg);
+    if (opts && opts.ally) r._allyHitT = performance.now();   // v4.14：标记「友军打的」→ patrol 的 hpSeen 掉血检测别算成玩家袭警
+    if (r.cop && this.onCopHurt && !opts.ally) this.onCopHurt(r, dmg);   // v4.14：T 援军 / 守卫 / 炮火打警察不记到玩家头上
     if (r.hp <= 0) {
       if (severed) this.severLimb(r, severed, opts.dir || null, { fromDeath: true, quietPain: true });
       r.alive = false;

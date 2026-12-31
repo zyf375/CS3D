@@ -3097,3 +3097,88 @@ v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 Capsu
   - 近身：玩家站在路人 1.1m 旁 → `nearNpc` 命中、`nearDist=1.13`、提示条「💬 与 路人 交易 / 招呼上车（F）」；站到车旁 6m 内 → 面板按钮变「🚗 请他上「车名」」可点击 → 点击后 `n.board` 开始走向该车。
   - 整机 0 pageerror。
 - 实拍：`v413-screenshots/`（`01_taxi_passengers` 出租车两名乘客窗内头肩 / `02_bus_passengers` 公交 4 名乘客 / `03_van_passengers` 面包车 / `04_truck_passengers` 货车驾驶室两名乘员 / `05_trade_buy_panel` 交易面板购买页 / `06_trade_sell_panel` 出售页）—— 用轻量模型视图页（同一套 `buildModel` + `buildCharacter` + 真实 `TradeSystem` 面板，加车内补光便于辨认，截完即删）。
+
+## 四十二、v4.14 T 组织产业网络 + 支援系统（`public/js/terror.js` · `main.js` · `remote.js` · `police.js` · `style.css`）
+
+> 需求原话：「恐怖分子要在城市中有强烈的产业，可以获得支援。」—— 给 T 阵营做了一整套「地下产业帝国」：全岛 8 处可见、可互动、能产出、有守卫的产业据点 + 一套呼叫援军 / 补给 / 军火 / 炮火的支持体系。
+
+### 1. 8 处产业据点（`terror.js`：`IND_TEMPLATES` / `init()`）
+- 8 类产业按全岛 8 方位（每 45°）**自动选址**：`_pickSpot` 沿 `map.islandRadius(ang)` 的 0.3~0.76 半径螺旋搜索，`_spotFree` 要求：`inIsland(x,z,24)` 在岛内、`_indoorAt` 不在内城民宅、`map._blds` 与 `map.radarRects` 外扩 4m 不压建筑、离所有 `roadNet` 路段 ≥9m、与已选据点间距 ≥48m、`floorHeight` 地面平坦、`collideXZ`（半径 1.5m）无碰撞。实测 8 处最小间距 **235m**（坐标：黑火兵工厂 (258,107) / 灰烬制药实验室 (145,351) / 夜潮走私码头 (−115,279) / 黑金地下钱庄 (−288,119) / 暗网情报网吧 (−347,−133) / 黑市改装车行 (−131,−316) / 铁血私兵营 (107,−258) / 幽灵伪造工坊 (348,−168)），招牌一律正对岛中心。
+
+  | 产业 | 英文 | 产业资金 | 支援点 | 说明 |
+  |---|---|---|---|---|
+  | 🔫 黑火兵工厂 | BLACKFIRE ARMS WORKS | $95/分 | 4.0⚡/分 | 地下步枪与弹药生产线 —— T 组织的火力根源 |
+  | ⚗ 灰烬制药实验室 | ASHEN PHARMA LAB | $70/分 | 3.2⚡/分 | 管制药品与兴奋剂的地下工坊 |
+  | 🚢 夜潮走私码头 | NIGHTTIDE SMUGGLING PIER | $120/分 | 3.0⚡/分 | 凌晨靠岸的走私船与免税货柜 |
+  | 💰 黑金地下钱庄 | BLACKGOLD VAULT | $160/分 | 2.6⚡/分 | 洗钱与高利贷的地下金库 |
+  | 🛰 暗网情报网吧 | DARKNET CYBER CAFE | $60/分 | 5.0⚡/分 | 24 小时暗网机房 —— 情报比子弹更值钱 |
+  | 🏍 黑市改装车行 | UNDERGROUND TUNER SHOP | $80/分 | 3.0⚡/分 | 偷来的车在这里改色、改牌、改命 |
+  | 🎖 铁血私兵营 | IRONBLOOD MERC CAMP | $55/分 | 6.0⚡/分 | 雇佣兵训练营 —— 支援呼叫的兵源 |
+  | 🪪 幽灵伪造工坊 | GHOST FORGERY WORKS | $100/分 | 2.4⚡/分 | 假证件、伪钞与门禁卡的源头 |
+  - 合计 **$740/分 + 29.2⚡/分**（0 级倍率）。
+- **据点建模**（`_buildIndustryGroup`，全部程序化 three.js 网格，挂在 `terror.group`）：
+  - **招牌**：640×160 `CanvasTexture` —— 渐变黑底 + 产业色描边 + 左下警示斜纹 + 左侧方块 **T 徽标** + 粗体中文名 + 英文副标；正反两片自发光 `MeshBasicMaterial`（`toneMapped:false`），夹在 6.6×1.78m 框体与双立柱之间（y=3.85），顶上一条霓虹灯条；
+  - **T 旗帜**：128×384 竖幅（上下色条 + 圆环 T + 「不 留 活 口」+ T-SYNDICATE），左右各一面挂在 4.2m 旗杆上；
+  - **陈设**：圆形地台 `CylinderGeometry(5.6,5.9,0.14)` + 双层发光地环（产业色 4.4~5.1 + 内白环 2.5）、6 只货箱（木箱 / 金属箱错角摆放）、4 只油桶（带桶箍 Torus）、两座**光柱信标**（Additive 52m 圆柱，远处可见）、**核心终端**（黑色机柜 + 产业色灯条 + 小屏，CT 突袭目标，在招牌正前 2.4m）；光环呼吸、信标闪烁、终端轻摆都在 `update` 里。
+- **铁血守卫**：每处 2 名（共 **16 名**），`remote.upsert('tguard_<产业>_<i>', { team:'T', npc:false })` 生成 T 阵营全副武装模型 + 名牌（强制 `npc:false` 才会显示 AK 枪模与枪套）：站招牌两侧前方，`_walkGuard` 在自己两个岗哨点间踱步 + 停留张望（`flags=8` 行走动画），`r.fixed=true`，`floorHeight` 贴地，55m 内显示名牌；被打死 26 秒后在岗哨重生（`_respawnGuard` + `remote.resetBody`）。
+
+### 2. 产业经济与组织等级
+- **产业资金 `funds`（$）**：每帧累计、4Hz 结算 —— 每处未瘫痪产业按 `funds/分 × 等级倍率` 产钱（游戏内右上角 HUD 显示 `$`）。
+- **支援点 `support`（⚡，上限 200）**：同上按 `sup/分 × 等级倍率` 产出；`lifetime` 累计支援点决定**组织等级**（不回落）：
+
+  | 等级 | 名称 | 需要累计支援点 | 产出倍率 |
+  |---|---|---|---|
+  | Lv.1 | 街头帮派 | 0 | ×1.00 |
+  | Lv.2 | 地下辛迪加 | 90 | ×1.15 |
+  | Lv.3 | 武装集团 | 260 | ×1.30 |
+  | Lv.4 | 黑金帝国 | 600 | ×1.50 |
+  - 升级时 HUD 通知「🦅 T 组织升级 → 「武装集团」：产业产出 ×1.30」+ 音效。
+- **被通缉加成**：`police.wanted > 0` 时全城混乱，支援点产出额外 **+25%**。
+- **立功记功 `addRep(kind)`**（仅在玩家是 T 阵营时生效）：
+  - 玩家亲手击毙警察（`remote.onCopKilled`）→ **支援点 +6 · 产业资金 +$120**；
+  - 玩家击毙市民（`remote.onKilled` 的 NPC 分支）→ **支援点 +2 · 产业资金 +$40**；
+  - 援军 / 守卫 / 炮火击毙警察（`_allyKillCheck`）→ **支援点 +3 · 产业资金 +$90**。
+- **瘫痪与抢修**：CT 把核心打到 0 → 该产业 `down=true`（招牌变暗、光环/信标熄灭、终端歪倒，HUD 「运营 n/8」标红），**停产停支援**；`downT` 累计 15 秒后自动抢修恢复满血。未瘫痪但受损时，8 秒没挨打后按 7 HP/秒自修复。
+
+### 3. 呼叫支援（K 键面板；`SUPPORT_LIST` / `callSupport(id)`）
+
+| 支援 | 消耗 | 冷却 | 效果 |
+|---|---|---|---|
+| 📦 弹药补给 | 20⚡ | 18s | `player.resupply()` 补满主副武器弹匣+备弹+手雷；`items.inv.add('bandage', 2)` |
+| ✚ 战地医疗 | 25⚡ | 25s | `player.applyHeal(100, 25)` 回满血 + 护甲 25；`cureStatus` 清流血/灼烧/中毒/冰霜/窒息/眩晕；急救包 +1 |
+| 🎖 武装援军 | 40⚡ | 40s | 在身边 4.5~8m 空地生成 **3 名「T 援军 · 铁血 NN」**（上限 6 人，团队 T，持 AK，100 HP） |
+| 🧨 军火空投 | 55⚡ | 55s | 在面前 3.8m 落一个**补给箱**（黑箱橙箍 + 地面光环 + 26m 光柱 + 烟尘），**F 拾取**：主武器换成 AK-47（满弹匣 + 90 备弹）、护甲 +50、绷带 +2（90 秒未拾自动消失） |
+| 💥 火力覆盖 | 75⚡ | 70s | 选取 65m 内最近的 2 个警察 / 警车位置，各砸 3 发（共 6 发）迫击炮弹：0.9s 后开始、每 0.55s 一发、落点散布 2.6m；每发 8.5m 爆炸半径，对警察 75 伤害（`ally:true`），玩家自己在 8m 内也会被误伤 34 |
+
+- 校验顺序：`enabled` → 是否 T 阵营（CT 返回「只有 T 阵营可以呼叫组织支援」）→ 玩家存活 → 支援点够 → 冷却 0 → 具体执行失败原因（如「65m 内没有可打击的警察 / 警车目标」「援军已满」）；失败 `sfx.play('deny')` + 警告通知。
+- **武装援军 AI**（`_updateSquad`）：找 36m 内有视线的最近警察（且距玩家 ≤48m）→ 面向目标点射（0.55~0.95s/发，命中率 0.42，伤害 12~24，`soloDamage({ ally:true })`）；否则跟随玩家（>6.5m 以 4.4 m/s 走来，>42m 直接空降到身边防卡死）；每发都有枪口焰 + 空间枪声 + 曳光弹（`effects.muzzleFlash / tracer`、`sfx.spatial('rifle')`）；阵亡后 5 秒移除，150 秒后「任务结束，撤回据点」自动离场。
+- **据点守卫掩护**（`_updateGuard`）：玩家是 T 且 `police.wanted > 0`、玩家距守卫 <62m 时，守卫自动锁定 30m 内有视线的最近警察（`target='cop'`、`state='fight'`），横移并点射（命中 0.38，8~16 伤害，`ally:true`）—— 实测守卫把 8.5m 外的 100 HP 警察打到 **35 HP**，期间玩家 `wanted` 保持 2 不变。
+
+### 4. CT 突袭产业（逆向玩法）
+- 玩家选 CT 阵营时：据点守卫变成敌人 —— 26m 内且视线可见即 `target='player'`，向玩家点射（命中 0.38，4~8 伤害，`_hurtPlayer` 走护甲吸收 50%；联机下不结算本地伤害）。
+- 走到据点正前核心终端 4.6m 内，提示条显示「💣 突袭「黑火兵工厂」产业核心（F：破坏 150 HP）」，按 **F** 每次 −150 HP（`damageIndustry`）；打空后提示「🏭 「黑火兵工厂」已瘫痪 · 等待组织抢修」、面板状态变「瘫痪」、15 秒后抢修恢复。
+- 联机 / 单机同图：`init()` 在单机开始与联机 welcome 都调用（8 处据点位置只取决于地图，所以每个客户端一致）；观战 / 故事模式 `stop()` 关闭。
+
+### 5. UI
+- **右上角 HUD `#terror-hud`**（样式 `th-*`，z-index 26）：标题「☠ T 产业网络 + 等级×倍率 + `K 支援`」，产业资金、支援点数值 + 进度条，底行「🏭 运营 n/8 · 🎖 援军 n · 🛡 守卫 n」；CT 阵营时变蓝框；每 0.25s 刷新。
+- **K 面板 `#terror-panel`**（样式 `tg-*`，z-index 41）：标题区（T 徽标 + 等级/倍率/累计支援 + 产业资金 chip + 支援点 chip + 关闭按钮）；说明文字（T / CT 两套）；**8 张产业卡**（emoji + 中文名 + 英文名 + 状态标「运营中 / 遇袭 / 瘫痪」+ 资金/支援点每分钟产出 + 守卫数 + HP 条 + 描述）；**5 个支援按钮**（图标 + 名称 + 描述 + 「N ⚡ + 就绪 / CD Xs / 支援点不足 / 仅 T 阵营」）；点卡片按钮直接 `callSupport` 并重绘；打开时转成亚像素级 `_livePanel()` 局部刷新数字。
+- 按键：捕获阶段 `keydown` —— `K` 开关面板（其他面板打开 / 死亡时不开）；面板打开时 `ESC / K / F` 关闭并拦截 B I H Z X G T C R E；`overlayOpen` 与 `updatePrompt` 同步拦截；关闭回调重新锁定鼠标。
+
+### 6. 接线（`main.js` / `remote.js` / `police.js`）
+- `main.js`：`import { TerrorIndustry } from './terror.js'`；`G.terror = new TerrorIndustry({ scene, map, physics, player, remote, police, hud, sfx, effects, items, vehicles, isBusy })`；`G.terror.onClose`；`remote.onCopKilled` → 非 ally 时 `G.terror.addRep('cop')` 并把 `opts` 透传给 `police.onCopKilled`；NPC 击杀回调 → `addRep('npc')`；F 键在 `citylife.tryUse()` 之后接 `G.terror.tryUse()`；`updatePrompt` 接 `promptText()`；`overlayOpen` / prompt 静默条件加 `terror.isOpen`；主循环 `G.npcs.update` 之后 `G.terror.update(dt, t)`。
+- `remote.js soloDamage`：`opts.ally` 时给 `r._allyHitT` 打时间戳、并跳过 `onCopHurt`（不报袭警）。
+- `police.js`：`onCopKilled(r, opts)` 的 `reportCrime('cop_kill')` 仅 `!opts.ally` 时执行；`update` 里「hpSeen 掉血 → cop_attack」检测在 800ms 内有 `_allyHitT` 时跳过（否则援军非致命射击也会给玩家涨通缉 —— 测试 R5 曾出现 wanted=4，修复后为 0）。
+
+### 7. 验证（无头 Chromium + SwiftShader，`G.engine.render = () => {}` 后同步推帧）
+- `node --check`：`terror.js / main.js / remote.js / police.js / server.js / start.js` 与 `package.json` JSON 全过。
+- **初始化**：`T.enabled=true`、8 处产业、16 名守卫全部 `alive / team=T / npc=false / gun.visible=true`、HUD 显示「T 产业网络 | 街头帮派 ×1.00 | K 支援 | 💰 产业资金 $12 | ⚡ 支援点 12/200 | 🏭 运营 8/8 | 🎖 援军 0 | 🛡 守卫 16」、面板默认隐藏、8 处坐标最小间距 235m。
+- **经济**：0 通缉推 3.5 秒 → 产业资金 +$43.2、支援点 +1.7（≈$12.3/s、0.49⚡/s，与 740/分、29.2/分吻合）。
+- **K 面板**：`KeyK` → 打开、8 张 `.tg-ind` + 5 个 `.tg-sup-btn`；点「武装援军」→ 3 名 `T 援军 · 铁血 01~03` 生成（距玩家 5.2/5.4/5.3m、team T、AK）；点「弹药补给」→ 备弹 0 → 90、绷带 +2；点「战地医疗」→ HP 40 → 100、护甲 25；再点援军（冷却 40s）不重复生成；`Escape` 关闭。
+- **军火空投**：`callSupport('arms')` → 落点距玩家 3.8m，提示条「🧨 拾取军火空投（F：AK-47 · 防弹插板 · 弹药）」→ `tryUse()` → 主武器 `ak47`（备弹 90）、护甲 +50、箱子消失、提示清空。
+- **援军 AI**：把警察拖到玩家 7m 处推 70 帧 → 警察 100 → **36 HP**，玩家 `wanted` 全程 **0**，玩家未掉血。
+- **火力覆盖**：警察 21m 处呼叫 → 生成 6 发炮弹并全部落地（`strikes=0`）→ 警察死亡、`allyKills=2`、`wanted` 保持 0、21m 外玩家 HP 100。
+- **记功 / 升级**：`addRep('cop')` → ⚡+6 / $+120 / lifetime+6；`addRep('npc')` → ⚡+2 / $+40；`lifetime=270` → 组织升到「武装集团」×1.30。
+- **守卫掩护**：`points=260`（★★）→ 守卫 `target='cop'` / `state='fight'`，8.5m 外警察 100 → **35 HP**，`wanted` 保持 2，玩家 HP 100；`pause=0` 后 3 秒内 16 名守卫中 3 名巡逻位移 >0.05m。
+- **CT 突袭**：`player.team='CT'` → 守卫 `target='player'`；`callSupport('ammo')` 被拒；核心旁提示「💣 突袭「黑火兵工厂」产业核心（F：破坏 150 HP）」→ 按 F 一次 500→350 → 4 次打空 → `down=true`、提示变「已瘫痪 · 等待组织抢修」、面板状态「瘫痪」、`raids=1`；把 `downT` 推到 14.6 再推 12 帧 → 自动恢复 `down=false`、`hp=500`。
+- **整机 0 pageerror**。
+- **实拍**：`v414-screenshots/`（用轻量视图页 `_v414view.html` —— 引入同一套 `terror.js` 的 `_buildIndustryGroup` / `_sup_arms` 空投箱、`remote.js buildCharacter` 人物、`effects.js Effects.explosion` 爆炸、真实 `style.css` 与真实 `TerrorIndustry` HUD / K 面板 DOM/逻辑，配黄昏广场 + 霓虹楼群背景，截完即删）：`01_industry_arms` 黑火兵工厂正门（招牌 / 双旗 / 货箱 / 双守卫 / 光柱 / 右上 HUD）· `02_industry_bank` 黑金地下钱庄 3/4 侧视 · `03_guard_closeup` 铁血守卫近景（名牌 + AK）· `04_squad_and_airdrop` 3 名援军 + 发光军火空投箱 · `05_fire_mission` 火力覆盖炮击据点前的警察 · `06_industry_panel` K 面板（8 张产业卡 + 5 个支援按钮 + 武装集团 ×1.30）。

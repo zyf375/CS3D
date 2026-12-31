@@ -341,11 +341,11 @@ export class PoliceSystem {
 
   // remote.onCopHurt / onCopKilled 回调
   onCopHurt(r) { this.reportCrime('cop_attack', r); }
-  onCopKilled(r) {
+  onCopKilled(r, opts) {
     const c = this.copByR.get(r.id); if (!c) return;
     c.respawnAt = this.time + 9 + Math.random() * 4;
     c.path = null;
-    this.reportCrime('cop_kill', r);
+    if (!(opts && opts.ally)) this.reportCrime('cop_kill', r);   // v4.14：被 T 援军 / 守卫 / 炮火击毙 → 不涨玩家通缉
   }
 
   /* ═══════════════════════ 对玩家造成伤害 ═══════════════════════ */
@@ -576,7 +576,7 @@ export class PoliceSystem {
       return;
     }
     // 被玩家打中（未死）→ 袭警
-    if (r.hp < c.hpSeen - 0.5) { c.hpSeen = r.hp; this.reportCrime('cop_attack', r); }
+    if (r.hp < c.hpSeen - 0.5) { c.hpSeen = r.hp; if (!(r._allyHitT && performance.now() - r._allyHitT < 800)) this.reportCrime('cop_attack', r); }   // v4.14：友军（T 援军 / 守卫 / 炮火）打的掉血不涨玩家通缉
     else if (r.hp > c.hpSeen) c.hpSeen = r.hp;
 
     if (c.state === 'inCar') {
