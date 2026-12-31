@@ -5,17 +5,21 @@ permissions:
 jobs:
   import:
     if: contains(github.event.head_commit.message, '[import]')
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: download and extract
+      - name: download delta and apply
         run: |
           set -x
-          curl -fsSL -o pkg.zip "https://aka.doubaocdn.com/s/fZltiVtOnV"
-          ls -la pkg.zip
-          unzip -o -q pkg.zip -d _pkg
+          for i in 1 2 3; do
+            curl -fsSL --connect-timeout 15 --max-time 90 -o d.zip "https://aka.doubaocdn.com/s/WNZeYHwOnQ" && break
+            sleep 3
+          done
+          ls -la d.zip
+          unzip -o -q d.zip -d _pkg
           rsync -a _pkg/ ./ --exclude '.git' --exclude '.github'
-          rm -rf pkg.zip _pkg
+          rm -rf d.zip _pkg
           git config user.name 'import-bot'
           git config user.email 'import-bot@users.noreply.github.com'
           git add -A
