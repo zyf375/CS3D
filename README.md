@@ -3349,3 +3349,6 @@ v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 Capsu
 - 有轨电车 T1：东站提示「上有轨电车 T1「霓虹环线」（东站）→ 开往 南站」→ 上车 → 行驶 52.1m、峰值 10.5 m/s、「有轨电车 T1 行驶中 → 下一站「南站」」→ 行驶中 `exit()` 被拒 → 310 步后到南站 `exit()` 成功落站台 (-1.9, 0.3, 97.7)。
 - 蒸汽火车 S1：西站上车（客车厢，ly 1.12）→ 行驶 8.6 m/s、烟囱冒烟（`effects` 粒子池有产出）→ 302 步到南站下车；`stats = {boarded 4, exits 4, metroRides 2, tramRides 1, steamRides 1}`。
 - 全程 0 pageerror / 0 console error；版本号 5 处 + 本节 README。
+
+### 5. 修复记录（v4.17 内）
+- `GeoBag.build(name, mats)`：合批桶里存的是材质**键名**（`'bodyW'` / `'neonC'` / `'brass'` …），必须用 `makeMats()` 映射成真实的 `THREE.Material` 再建 `Mesh`；否则 `mesh.material` 是字符串、渲染器因 `material.visible` 未定义把整批 mesh 跳过 → 有轨电车 / 蒸汽机车 / 煤水车 / 客车厢全部不显示（逻辑、碰撞、乘坐、冒烟都正常，只是看不见车体）。已修复：`build(name, mats)` 内 `mats[matKey]` 映射，`buildTramModel / buildSteamLoco / buildSteamTender / buildSteamCoach` 4 处调用补传 `mats`。

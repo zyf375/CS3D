@@ -50,9 +50,10 @@ class GeoBag {
   sph(mat, r, x, y, z, ws = 14, hs = 10, sx = 1, sy = 1, sz = 1) {
     const g = new THREE.SphereGeometry(r, ws, hs); g.scale(sx, sy, sz); g.translate(x, y, z); return this.add(mat, g);
   }
-  build(name = 'mesh') {
+  build(name = 'mesh', mats = null) {
     const grp = new THREE.Group(); grp.name = name;
-    for (const [mat, geos] of this.b) {
+    for (const [matKey, geos] of this.b) {
+      const mat = (mats && mats[matKey]) || matKey;           // v4.17 修复：bag 存的是材质「键名」（如 'bodyW'），必须换成 makeMats() 里的真实 THREE.Material，否则渲染器因 material.visible 未定义整批跳过 → 车体不显示
       const merged = geos.length === 1 ? geos[0] : BufferGeometryUtils.mergeGeometries(geos, false);
       const mesh = new THREE.Mesh(merged, mat);
       mesh.matrixAutoUpdate = false; mesh.updateMatrix(); grp.add(mesh);
@@ -136,7 +137,7 @@ function buildTramModel(mats, signTex) {
   g.box('steel', 0.07, 0.07, 1.3, -0.32, 4.08, 2.06, { rx: 2.25 }); g.box('steel', 0.07, 0.07, 1.3, 0.32, 4.08, 2.06, { rx: 2.25 });
   g.box('brass', 1.55, 0.07, 0.16, 0, 4.42, 2.5);
   g.box('neonC', 0.1, 0.1, 0.1, 0, 4.42, 2.5);
-  const grp = g.build('tram');
+  const grp = g.build('tram', mats);
   if (signTex) {
     const p = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 0.42), new THREE.MeshBasicMaterial({ map: signTex, transparent: true, depthWrite: false }));
     p.position.set(0, 2.62, -L / 2 - 0.62); p.rotation.y = Math.PI; grp.add(p);
@@ -191,7 +192,7 @@ function buildSteamLoco(mats) {
     g.cyl('steel', 0.42, 0.42, 0.14, 14, sx * 0.96, 0.46, 2.95, { rz: Math.PI / 2 });
     g.cyl('black', 0.2, 0.2, 0.9, 10, sx * 1.28, 1.52, 2.7, { rx: Math.PI / 2 });   // 汽缸
   }
-  const grp = g.build('steamLoco');
+  const grp = g.build('steamLoco', mats);
   grp.userData.chimney = new THREE.Vector3(0, 4.6, 2.5);
   return grp;
 }
@@ -203,7 +204,7 @@ function buildSteamTender(mats) {
   for (let i = 0; i < 9; i++) g.sph('coal', 0.34 + (i % 3) * 0.08, -0.7 + (i % 3) * 0.7, 2.72 + (i % 2) * 0.14, -1.2 + Math.floor(i / 3) * 1.1, 8, 6, 1, 0.7, 1);
   for (const sx of [-1, 1]) for (const wz of [-1.25, 1.25]) g.cyl('steel', 0.46, 0.46, 0.16, 14, sx * 0.96, 0.46, wz, { rz: Math.PI / 2 });
   g.box('red', 2.2, 0.26, 0.14, 0, 1.0, -2.2);
-  return g.build('steamTender');
+  return g.build('steamTender', mats);
 }
 function buildSteamCoach(mats) {
   const g = new GeoBag();
@@ -236,7 +237,7 @@ function buildSteamCoach(mats) {
     g.box('brass', 2.4, 0.06, 0.06, 0, 2.08, ez);
     for (const sx of [-1.15, 0, 1.15]) g.box('brass', 0.06, 0.9, 0.06, sx, 1.66, ez);
   }
-  return g.build('steamCoach');
+  return g.build('steamCoach', mats);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
