@@ -177,7 +177,7 @@ export class CullSystem {
   /* ═══════════════ ③ 画质档位 ═══════════════ */
   setQuality(key) {
     const q = this.engine.constructor && this.engine.qualityKey;
-    const s = { low: 0.55, medium: 0.75, high: 1.0, ultra: 1.25 }[q] || 1.0;
+    const s = { cpu: 0.30, low: 0.55, medium: 0.75, high: 1.0, ultra: 1.25 }[q] || 1.0;   // v4.22：CPU 档视距 0.30×（≈170m 内）
     this.distScale = s;
     this.stats.distScale = s;
   }
@@ -215,14 +215,15 @@ export class CullSystem {
     }
     this.stats.hidden = hidden; this.stats.visible = this.entries.length - hidden; this.stats.cullFrames++;
 
-    // 自适应分辨率（只降不轻易升；2 秒评估一次）
-    if (dt > 0 && dt < 0.5) {
+    // 自适应分辨率（只降不轻易升；2 秒评估一次）—— CPU 极速档固定 dpr 0.5，不自适应（避免反复 setSize 重建帧缓冲的尖峰）
+    if (this.engine.qualityKey !== 'cpu' && dt > 0 && dt < 0.5) {
       this._resT += dt; this._ftAvg = this._ftAvg * 0.92 + dt * 0.08;
       if (this._resT > 1.6) {
         this._resT = 0;
         const dpr0 = this.engine.renderer.getPixelRatio();
         let s = this._resScale;
-        if (this._ftAvg > 0.027) { this._slow++; this._fast = 0; if (this._slow >= 1) s = Math.max(0.62, s - 0.1); }
+        const floorS = this.engine.qualityKey === 'cpu' ? 0.55 : 0.62;
+        if (this._ftAvg > 0.027) { this._slow++; this._fast = 0; if (this._slow >= 1) s = Math.max(floorS, s - 0.1); }
         else if (this._ftAvg < 0.0145) { this._fast++; this._slow = 0; if (this._fast >= 4) s = Math.min(1, s + 0.05); }
         else { this._slow = 0; this._fast = 0; }
         if (Math.abs(s - this._resScale) > 0.001) { this._resScale = s; this._applyRes(); }
@@ -231,8 +232,8 @@ export class CullSystem {
   }
   _applyRes() {
     const eng = this.engine, q = eng.constructor;
-    const targetDpr = Math.min(window.devicePixelRatio || 1, { low: 1, medium: 1, high: 1.5, ultra: 2 }[eng.qualityKey] || 1);
-    const dpr = Math.max(0.5, targetDpr * this._resScale);
+    const targetDpr = Math.min(window.devicePixelRatio || 1, { cpu: 0.5, low: 1, medium: 1, high: 1.5, ultra: 2 }[eng.qualityKey] || 1);
+    const dpr = Math.max(eng.qualityKey === 'cpu' ? 0.34 : 0.5, targetDpr * this._resScale);
     eng.renderer.setPixelRatio(dpr);
     if (eng.composer) { eng.composer.setPixelRatio(dpr); eng.composer.setSize(eng.width, eng.height); }
     this.stats.resScale = Math.round(this._resScale * 100) / 100;

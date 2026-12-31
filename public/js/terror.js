@@ -1,7 +1,7 @@
 // ═══════════════════════════════════════════════════════════
 // v4.14：T 组织产业网络 + 支援系统（恐怖分子在城市里的「强烈产业」）
 //   · 8 处产业据点分布全岛（兵工厂 / 制药实验室 / 走私码头 / 地下钱庄 / 暗网网吧 / 改装车行 / 私兵营 / 伪造工坊）
-//     每处 = 霓虹招牌 + T 旗帜 + 货箱油桶 + 地面光环 + 光柱信标 + 核心终端 + 2 名武装守卫（T 阵营『铁血守卫』）
+//     每处 = 一栋可进入的产业楼房（v4.21：8 种专属建筑造型/屋顶/室内陈设/碰撞）+ 霓虹招牌 + T 旗帜 + 核心终端 + 2 名武装守卫（T 阵营『铁血守卫』）
 //   · 产业经济：每处持续产出「产业资金 $」与「支援点 ⚡」（支援点上限 200）；累计支援点升组织等级（街头帮派→地下辛迪加→武装集团→黑金帝国，产出 ×1.00/1.15/1.30/1.50）
 //   · 玩家立功（击杀警察 / 市民 / 帮援军或炮火击毙警察）→ 支援点 + 产业资金；被通缉期间支援点产出 +25%
 //   · K 键面板呼叫支援（消耗支援点 + 冷却）：
@@ -12,6 +12,7 @@
 // ═══════════════════════════════════════════════════════════
 import * as THREE from 'three';
 import { WEAPONS, WEAPON_IDS } from './weapons.js';
+import { buildIndustryBuilding, IND_CORE_L } from './indbuilding.js';
 
 const FONT = '"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",system-ui,sans-serif';
 const TAU = Math.PI * 2;
@@ -113,15 +114,15 @@ export class TerrorIndustry {
       if (!sp) sp = { x: Math.cos(ang) * 110, z: Math.sin(ang) * 110 };
       taken.push(sp);
       let y = 0; if (this.map.floorHeight) { const fy = this.map.floorHeight(sp.x, sp.z, 0.4, 0.6); if (fy > -1000 && fy < 3) y = fy; }
-      const yaw = Math.atan2(-sp.x, -sp.z);          // 招牌正对岛中心
+      const yaw = Math.round(Math.atan2(-sp.x, -sp.z) / (Math.PI / 2)) * (Math.PI / 2);   // v4.21：整栋楼朝岛中心，轴向对齐（便于 AABB 碰撞）
       const ind = {
         id: 'ti_' + tpl.id, idx: i, tpl, kind: tpl.id, name: tpl.name, en: tpl.en, icon: tpl.icon, color: tpl.color,
         x: sp.x, y, z: sp.z, yaw, hp: HP_MAX, hpMax: HP_MAX, down: false, downT: 0, lastHit: -99,
         guards: [], guardAlive: GUARDS_PER, group: null, refs: null, raids: 0,
       };
       this._buildIndustryGroup(ind);
-      // 2 名武装守卫（分站招牌两侧前方）
-      const postL = [[-3.6, 3.4], [-1.2, 4.6]]; const postR = [[3.7, 3.2], [1.3, 4.7]];
+      // 2 名武装守卫（分站大楼入口两侧门前空地）
+      const postL = [[-3.5, 6.4], [-2.4, 7.6]]; const postR = [[3.5, 6.4], [2.4, 7.6]];
       ind.guards.push(this._spawnGuard(ind, 0, postL[0][0], postL[0][1], postL[1][0], postL[1][1]));
       ind.guards.push(this._spawnGuard(ind, 1, postR[0][0], postR[0][1], postR[1][0], postR[1][1]));
       ind.guardAlive = GUARDS_PER;
@@ -144,7 +145,12 @@ export class TerrorIndustry {
     for (const s of this.squads) { try { this.remote.remove(s.id); } catch (e) {} }
     for (const d of this.drops) { try { this.group.remove(d.group); } catch (e) {} }
     this.guards = []; this.squads = []; this.drops = []; this.strikes = [];
-    for (const ind of this.industries) { if (ind.group) { try { this.group.remove(ind.group); } catch (e) {} } }
+    for (const ind of this.industries) {
+      if (ind.group) { try { this.group.remove(ind.group); } catch (e) {} }
+      // v4.21：产业楼房加入的碰撞盒随据点一起清除（重开局不重复叠加）
+      for (const c of (ind.cols || [])) { const i = this.map.colliders.indexOf(c); if (i >= 0) this.map.colliders.splice(i, 1); }
+      ind.cols = [];
+    }
     this.industries = [];
   }
 
@@ -157,16 +163,17 @@ export class TerrorIndustry {
     return segs;
   }
   _spotFree(x, z, taken) {
-    const map = this.map;
-    if (map.inIsland && !map.inIsland(x, z, 24)) return false;
+    // v4.21：产业据点改为 13m×10m 真楼房 + 17.6m×14.6m 场地 → 按楼体半宽 9m 做净空校验
+    const map = this.map, CL = 9.2;
+    if (map.inIsland && !map.inIsland(x, z, 22)) return false;
     if (map._indoorAt && map._indoorAt(x, z)) return false;
-    for (const b of (map._blds || [])) { if (x > b[0] - 4 && x < b[2] + 4 && z > b[1] - 4 && z < b[3] + 4) return false; }
-    for (const r of (map.radarRects || [])) { if (typeof r.x0 === 'number' && x > r.x0 - 4 && x < r.x1 + 4 && z > r.z0 - 4 && z < r.z1 + 4) return false; }
-    if (this._segs) for (const s of this._segs) { if (segDist2(x, z, s[0], s[1], s[2], s[3]) < 9 * 9) return false; }
-    for (const s of taken) if ((s.x - x) ** 2 + (s.z - z) ** 2 < 48 * 48) return false;
+    for (const b of (map._blds || [])) { if (x > b[0] - CL && x < b[2] + CL && z > b[1] - CL && z < b[3] + CL) return false; }
+    for (const r of (map.radarRects || [])) { if (typeof r.x0 === 'number' && x > r.x0 - CL && x < r.x1 + CL && z > r.z0 - CL && z < r.z1 + CL) return false; }
+    if (this._segs) for (const s of this._segs) { if (segDist2(x, z, s[0], s[1], s[2], s[3]) < 11.5 * 11.5) return false; }
+    for (const s of taken) if ((s.x - x) ** 2 + (s.z - z) ** 2 < 44 * 44) return false;
     const fy = this.map.floorHeight ? this.map.floorHeight(x, z, 0.4, 0.6) : 0;
     if (!(fy > -0.5 && fy < 0.7)) return false;
-    if (this.map.collideXZ) { const pos = { x, y: fy, z }; this.map.collideXZ(pos, 1.5, 1.8, 0.35); if (Math.hypot(pos.x - x, pos.z - z) > 0.06) return false; }
+    if (this.map.collideXZ) { const pos = { x, y: fy, z }; this.map.collideXZ(pos, 8.6, 2.0, 0.35); if (Math.hypot(pos.x - x, pos.z - z) > 0.06) return false; }
     return true;
   }
   _pickSpot(ang, taken) {
@@ -220,79 +227,27 @@ export class TerrorIndustry {
   }
 
   _buildIndustryGroup(ind) {
-    const g = new THREE.Group(); g.position.set(ind.x, ind.y, ind.z); g.rotation.y = ind.yaw;
-    const col = new THREE.Color(ind.color);
-    const refs = { signMats: [], beacons: [], rings: [], coreMats: [], darkMats: [] };
-    const add = (mesh, x, y, z, rx = 0, ry = 0, rz = 0) => { mesh.position.set(x, y, z); mesh.rotation.set(rx, ry, rz); mesh.castShadow = false; g.add(mesh); return mesh; };
-
-    // 地基圆台 + 发光地环
-    const pad = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 5.9, 0.14, 36), this._mat(0x1a1c22, 0x000000, { roughness: 0.9, metalness: 0.1 }));
-    add(pad, 0, 0.07, 0);
-    const ringMat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.6, side: THREE.DoubleSide, toneMapped: false, depthWrite: false });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(4.4, 5.1, 48), ringMat); add(ring, 0, 0.16, 0, -Math.PI / 2, 0, 0);
-    refs.rings.push(ringMat);
-    const ring2Mat = new THREE.MeshBasicMaterial({ color: 0xffe0c0, transparent: true, opacity: 0.28, side: THREE.DoubleSide, toneMapped: false, depthWrite: false });
-    add(new THREE.Mesh(new THREE.RingGeometry(2.5, 2.62, 40), ring2Mat), 0, 0.17, 0, -Math.PI / 2, 0, 0);
-    refs.rings.push(ring2Mat);
-
-    // 招牌：双立柱 + 框体 + 正反面发光字
-    const poleM = this._mat(0x2a2e36, 0x000000, { metalness: 0.6, roughness: 0.45 });
-    for (const px of [-2.95, 2.95]) add(new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.3, 0.18), poleM), px, 1.65, 0.0);
-    add(new THREE.Mesh(new THREE.BoxGeometry(6.6, 1.78, 0.2), this._mat(0x14110e, col, { emissiveIntensity: 0.25, metalness: 0.5 })), 0, 3.85, 0);
-    const st = this._signTex(ind);
-    const signMatF = new THREE.MeshBasicMaterial({ map: st, toneMapped: false });
-    const signMatB = new THREE.MeshBasicMaterial({ map: st, toneMapped: false });
-    const sw = 6.3, sh = 1.56;
-    add(new THREE.Mesh(new THREE.PlaneGeometry(sw, sh), signMatF), 0, 3.85, 0.105);
-    add(new THREE.Mesh(new THREE.PlaneGeometry(sw, sh), signMatB), 0, 3.85, -0.105, 0, Math.PI, 0);
-    refs.signMats.push(signMatF, signMatB);
-    // 招牌顶灯条
-    const stripMat = new THREE.MeshBasicMaterial({ color: col, toneMapped: false });
-    add(new THREE.Mesh(new THREE.BoxGeometry(6.7, 0.07, 0.26), stripMat), 0, 4.78, 0);
-    refs.signMats.push(stripMat);
-
-    // T 旗帜（招牌两侧，朝向正前）
-    const bt = this._bannerTex(ind);
-    const bMat = new THREE.MeshBasicMaterial({ map: bt, side: THREE.DoubleSide, toneMapped: false });
-    for (const bx of [-4.4, 4.4]) {
-      add(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 4.2, 8), poleM), bx, 2.1, 1.3);
-      add(new THREE.Mesh(new THREE.PlaneGeometry(0.95, 2.55), bMat), bx + (bx < 0 ? 0.5 : -0.5), 2.85, 1.34, 0, bx < 0 ? 0.25 : -0.25, 0);
-      refs.signMats.push(bMat);
-    }
-
-    // 货箱 / 油桶（两侧与后方）
-    const crateM1 = this._mat(0x6f5a3a, 0x000000, { roughness: 0.85 }), crateM2 = this._mat(0x4a4f55, 0x000000, { metalness: 0.5 });
-    const barrelM1 = this._mat(0x5a2a1e, 0x000000, { metalness: 0.45 }), barrelM2 = this._mat(0x2f4a3a, 0x000000, { metalness: 0.45 });
-    const crates = [[-4.6, 2.2, 0.9, 0.8, 0.9, crateM1], [-4.4, 3.1, 0.7, 0.6, 0.7, crateM2], [4.9, 2.0, 1.0, 0.85, 0.8, crateM2], [4.7, 2.9, 0.8, 0.65, 0.8, crateM1], [-2.2, -2.6, 1.1, 0.9, 1.0, crateM2], [2.3, -2.7, 0.9, 0.75, 0.9, crateM1]];
-    for (const [x, z, w, h, d, m] of crates) { const c = add(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m), x, h / 2 + 0.1, z); c.rotation.y = (x * 0.37) % 1.2; }
-    for (const [x, z, m] of [[-3.2, -3.0, barrelM1], [-2.5, -3.2, barrelM2], [5.6, 0.6, barrelM1], [-5.8, 0.8, barrelM2]]) {
-      add(new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.92, 14), m), x, 0.56, z);
-      add(new THREE.Mesh(new THREE.TorusGeometry(0.325, 0.025, 6, 16), this._mat(0x202429)), x, 0.74, z, Math.PI / 2, 0, 0);
-    }
-
-    // 核心终端（CT 突袭目标）：黑色机柜 + 橙色灯条
-    const coreMats = [];
-    const coreM = this._mat(0x14161b, 0x000000, { metalness: 0.6, roughness: 0.4 });
-    const coreLed = new THREE.MeshBasicMaterial({ color: col, toneMapped: false });
-    coreMats.push(coreM, coreLed);
-    const core = new THREE.Group(); core.position.set(0, 0.1, 2.4);
-    const cb = new THREE.Mesh(new THREE.BoxGeometry(1.25, 1.15, 0.72), coreM); cb.position.y = 0.58; core.add(cb);
-    const cl = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.09, 0.04), coreLed); cl.position.set(0, 0.9, 0.37); core.add(cl);
-    const cl2 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.7, 0.04), coreLed); cl2.position.set(-0.42, 0.52, 0.37); core.add(cl2);
-    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.3), new THREE.MeshBasicMaterial({ color: 0x1c0d04, toneMapped: false })); scr.position.set(0.2, 0.62, 0.365); core.add(scr);
-    g.add(core);
-    refs.core = core; refs.coreMats = coreMats;
-
-    // 光柱信标（远处可见）
-    for (const [lx, lz] of [[-5.4, -4.6], [5.4, -4.6]]) {
-      const bMat2 = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
-      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.62, 52, 10, 1, true), bMat2); beam.position.set(lx, 26, lz); g.add(beam);
-      refs.beacons.push(beam, bMat2);
-      add(new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, 0.5, 10), this._mat(0x2a2e36)), lx, 0.35, lz);
-    }
-
-    this.group.add(g);
-    ind.group = g; ind.refs = refs;
+    // v4.21：由 indbuilding.js 构建真正的产业楼房（8 种专属造型 + 可进入室内 + 碰撞盒）
+    const yaw = ind.yaw, cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+    const solid = (lx0, lz0, lx1, lz1, y0, y1, matName) => {
+      // 局部矩形 → 世界 AABB（yaw 为 90° 的整数倍，取四角包围盒即为精确碰撞盒）
+      const ws = [[lx0, lz0], [lx1, lz0], [lx0, lz1], [lx1, lz1]].map(([lx, lz]) => [ind.x + lx * cosY + lz * sinY, ind.z - lx * sinY + lz * cosY]);
+      const xs = ws.map((w) => w[0]), zs = ws.map((w) => w[1]);
+      const box = this.map.addBox(Math.min(...xs), ind.y + y0, Math.min(...zs), Math.max(...xs), ind.y + y1, Math.max(...zs), matName || 'concrete');
+      this._curCols.push(box);
+    };
+    this._curCols = [];
+    const built = buildIndustryBuilding({
+      ind, col: new THREE.Color(ind.color),
+      mat: (c, e, x) => this._mat(c, e, x),
+      signTex: this._signTex(ind),
+      bannerMat: new THREE.MeshBasicMaterial({ map: this._bannerTex(ind), side: THREE.DoubleSide, toneMapped: false }),
+      solid,
+    });
+    this.group.add(built.group);
+    if (typeof window !== 'undefined' && window.G && window.G.fast && window.G.fast.addSmallGroup) window.G.fast.addSmallGroup(built.group, true);   // v4.22：单栋产业楼接入极速世界距离剔除
+    ind.group = built.group; ind.refs = built.refs; ind.coreL = built.refs.coreL || IND_CORE_L;
+    ind.cols = this._curCols; this._curCols = [];
   }
 
   // 据点局部位移 → 世界坐标（three 绕 Y 旋转：x' = x cos + z sin，z' = -x sin + z cos）
@@ -785,7 +740,8 @@ export class TerrorIndustry {
       ind.down = true; ind.downT = 0; this.stats.raids++;
       this._setIndustryLook(ind, false);
       this.hud.notify(`💥 「${ind.name}」产业核心被摧毁 → 瘫痪！停产停支援（15 秒后抢修恢复）`, 'kill');
-      if (this.effects && this.effects.explosion) this.effects.explosion([ind.x, ind.y + 1.0, ind.z + 0.5], 5);
+      const _cl = ind.coreL || IND_CORE_L; const _ex = this._loc(ind.x, ind.z, ind.yaw, _cl[0], _cl[1] + 0.5);
+      if (this.effects && this.effects.explosion) this.effects.explosion([_ex[0], ind.y + 1.1, _ex[1]], 5);
       return { ok: true, down: true };
     }
     this.hud.notify(`💣 「${ind.name}」核心受损 −${dmg}（剩余 ${Math.ceil(ind.hp)}/${ind.hpMax}）`, 'warn');
@@ -799,11 +755,13 @@ export class TerrorIndustry {
     for (const d of this.drops) { if (d.opened) continue; const d2 = (d.x - pos.x) ** 2 + (d.z - pos.z) ** 2; if (d2 < bd && Math.abs(d.y - pos.y) < 2.6) { bd = d2; best = d; } }
     return best;
   }
-  _nearCore(pos, maxD = 4.6) {
+  _nearCore(pos, maxD = 4.4) {
+    // v4.21：核心终端在楼内后墙正中；玩家需走进楼里、站到终端前才能按 F 突袭
     if (this._isAlly()) return null;
     let best = null, bd = maxD * maxD;
     for (const ind of this.industries) {
-      const [cx, cz] = this._loc(ind.x, ind.z, ind.yaw, 0, 2.4);
+      const cl = ind.coreL || IND_CORE_L;
+      const [cx, cz] = this._loc(ind.x, ind.z, ind.yaw, cl[0], cl[1] + 1.1);
       const d2 = (cx - pos.x) ** 2 + (cz - pos.z) ** 2;
       if (d2 < bd && Math.abs(ind.y - pos.y) < 3) { bd = d2; best = ind; }
     }

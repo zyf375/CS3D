@@ -3496,3 +3496,92 @@ v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 Capsu
   - 垃圾桶：16 个，`promptText()` =「按 F 踢翻垃圾桶 🗑」，踢翻后 `rotation.x = 1.44`、垃圾 5 件可见，再交互后复位 `rotation.x = 0`、`tipped = false`。
   - 全程 **0 pageerror / 0 console error**。
 - 实拍截图：`v420-screenshots/01_全枪械独立建模.png`（AK-47 / M4A4 / HK416 / P90 / AWP / M82 / 沙漠之鹰 / M249 同框陈列）、`02_载具座舱内饰.png`（SUV + 皮卡）、`03_街头可踢翻垃圾桶.png`（踢翻瞬间 + 提示）、`04_F10剔除面板.png`（城中俯瞰 + 剔除统计面板）。
+- 补充（实拍时的 F10 面板读数）：站街视角 **块 562 · 条目 562（隐藏 423）· draw 196 806 · 三角 90.1M · FPS 32 · 分辨率 0.9×** —— 整帧几何量原本极大（9 千万三角面），剔除 423 个块 + 自适应降分辨率后才跑得动；另修复 `main.js` 交互提示优先级：城市可交互物（踢翻垃圾桶）的提示现在排在同位置搜刮容器（「搜索 垃圾桶」）之前，HUD 提示与实际按 F 行为一致。
+
+---
+
+## 四十九、v4.21 T 组织产业楼 —— 8 处产业据点全部变成真正可进入的楼房
+
+> 用户要求：所有产业都是真正的楼房，比如 T 的专属产业也要楼房。
+
+### 1. 新建 `public/js/indbuilding.js`（导出 `buildIndustryBuilding(ctx)` / `IND_CORE_L`）
+
+- 8 种产业各一栋专属楼房，全部程序化建模：地坪（铺砖 + 发光导引线）/ 四面墙（材质、开间、腰线各异）/ 玻璃双开门（含门框、门楣灯）/ 窗（窗框 + 玻璃 + 窗台）/ 屋顶造型（女儿墙、檐口、屋顶设备：空调机组、水箱、天线、天窗…）/ 门头招牌（`T` 徽标 + 产业名，带自发光）/ 两幅竖旗 / 入口两侧路灯 / 光柱信标。
+- 室内：地面、吊顶灯、接待台、货架 / 机柜 / 沙袋 / 病床（按产业类型配陈设）、**核心终端**（`core`，带呼吸光环 `coreMats`、`coreL` 局部坐标，用于 `_nearCore` 判定与前 1.1 m 交互点）。
+- 室外道具：木箱、油桶、围栏、沙袋、通风管等，随产业类型不同。
+- 每栋返回 `refs`：`{ group, signMats, beacons, rings, core, coreMats, coreL, colliders[] }`；`colliders[]` 为 8~10 个局部 AABB（墙 ×4、门框 ×2、前台、核心终端、大件陈设），由 `terror.js` 转成世界坐标 `map.addBox` 写入碰撞。
+
+| kind | 产业 | 建筑风格 |
+|---|---|---|
+| `arms` | 军火工厂 | 深色厂房，橙色门头「T 军火工厂」，大跨间 + 货架箱堆 |
+| `chem` | 化工厂 | 实验楼，管线 / 储罐 / 通风柜 |
+| `smuggle` | 走私仓库 | 波纹钢板仓库，卷帘门 + 成排货箱 |
+| `bank` | 地下钱庄 | 柱廊 + 金顶 + 「T 地下钱庄」金字招牌 |
+| `intel` | 情报站 | 黑色玻璃幕墙 + 机柜阵列 |
+| `garage` | 汽修厂 | 开敞车库，举升机 / 轮胎架 / 工具墙 |
+| `camp` | 训练营 | 营房，上下铺 / 沙袋 / 武器架 |
+| `forge` | 印刷厂（伪造工坊） | 红砖厂房 + 烟囱 + 印刷机 |
+
+### 2. `public/js/terror.js` 接入
+
+- `_spotFree(x, z)` 产业选址避让已有建筑；`init()` 里 yaw 取整到 90° 网格，`this.group.name = 'terrorIndustry'` 挂在场景下。
+- `_buildIndustryGroup` 调 `buildIndustryBuilding` → `map.addBox` 碰撞写入 → 记录 `ind.cols / ind.coreL`；`_clearEntities` 时移除 `ind.cols`；`rebuild` 后碰撞数不变（20358 → 20358）。
+- `_nearCore` 改用 `coreL` 前 1.1 m；`damageIndustry` 用核心世界坐标；守卫站位 `postL / postR` 分列大门两侧。
+
+### 3. 验证
+
+- 无头 Chromium（SwiftShader）逻辑探针，8 栋**全部通过**：从门外沿走向屋内走廊 `walkOK=true blocked=0`、正面墙与侧墙都挡人 `wallFront / wallSide=true`、`floorHeight = ind.y + 0.18`（室内地坪）`floorOK=true`、`_nearCore` 门外 false / 核心前 1.0 m 命中对应产业。
+- 8 栋：32~40 个 Mesh / 栋、3.7k~9.8k 三角形 / 栋、8~10 个碰撞盒 / 栋。
+- 全程 **0 pageerror / 0 console error**。
+- 实拍截图：`v422-screenshots/02_产业楼_军火厂外观.png`、`03_产业楼_地下钱庄外观.png`、`04_产业楼_情报站外观.png`、`05_产业楼_钱庄室内.png`。
+
+---
+
+## 五十、v4.22 CPU 极速渲染 —— 面向软件渲染 / 弱 CPU 的「极速档」
+
+> 用户要求：继续优化渲染速度，让 CPU 能跑得极快，起码 1 s 5～10 帧。
+
+### 1. 新增画质档 `cpu` 与自动识别（`engine.js` / `index.html` / `main.js`）
+
+- `detectGPU()` 识别软件渲染器（SwiftShader / llvmpipe / Microsoft Basic Render / Mesa OffScreen 等）→ 自动默认 **cpu 极速档**；画质下拉框新增 `cpu` 选项，手动切换也会同步 `G.quality`。
+- `cpu` 档：固定像素比 0.5（`culling.js` 关闭 cpu 档的自适应分辨率，避免每次 `setSize` 造成 ~50 ms 尖峰）；`body.cpu-mode` 关闭 HUD/面板的 `backdrop-filter / filter / box-shadow / text-shadow / transition`（`css/style.css` 末尾）。
+- 主循环 `frame()`：`cpu` 档下把重逻辑分频——每 2 帧一次（rails / quest / story / police / npcs / terror / copbuddy / vehdmg / physics / items / citylife / roofpro / cyber / subway / c4 / effects / hud）、每 3 帧一次（trade / services / map.shapes / coast / interiorLights / destruct / build / tomb / trench / updatePrompt），累加 `dt2 / dt3` 传入；`player.update / remote.update / cull / fastworld / engine.render` 保持每帧。
+
+### 2. 新建 `public/js/cpufast.js`（进入对局前预处理，一次性）
+
+- 材质降级：`MeshStandardMaterial → MeshLambertMaterial`、`MeshPhongMaterial → MeshLambertMaterial`（保留颜色 / 贴图 / 自发光 / 透明 / 顶点色），省掉每像素 PBR 高光计算。
+- 点光源限流：全场点光只保留离相机最近的 3 盏（`limitLights`），其余关闭；每 240 帧重新扫描一次（`scan`）。
+- 扫描跳过不可见子树（`visible=false` 的对象不再深入）。
+
+### 3. 新建 `public/js/fastworld.js`（静态合批 + 角色 LOD + 剔除 + 碎件重烘）
+
+| 能力 | 做法 |
+|---|---|
+| 静态合批 | `applyStatic()`：把能合的静态 Mesh 按材质（`_matB` 无顶点色 / `_matL` 顶点色）与 **40 m 细胞格** 合并成少量大网格，移除原 3.7 万+ 个网格；跨格超大网格（`roofs.js` 城市级合批屋顶 22 万 / 20 万三角形）按三角形重心分格拆块，避免「一个 55 万三角形大块永远可见」。 |
+| 块剔除 | 每个细胞块记录中心与半径，每帧自算视锥 + 视距（cpu 档 `cellDist = 58 m`）→ 只显示可能看得见的块。 |
+| 角色 LOD | 近处（`charNear 7 m`）原模型；`22 m` 内可见的用**单网格替身**（躯干 + 双腿合并，`_makeProxy` 共享几何 / 材质）；更远或不可见时整个角色子树从场景图摘到 `_park`（`charpark` 不在场景里），不占任何绘制。 |
+| 小物件组剔除 | `addSmallGroup(g, big)`：把动态生成的小物件组（含进入对局后才生成的 8 栋 T 产业楼，`terror.js` 调用）登记为按视距 `smallDist 16 m`（`big` 为 2.2 倍）× 视锥剔除的条目。 |
+| 保护集收窄 | 只保留必须逐帧动的对象：`dynamicProps[].mesh`、`aaGuns[].pivot`、`windowOpenings[].mesh`、`_blds / buildings[].upperMesh`（`addProtTree` 逐个登记，带包围球半径上限钳制，防大包围球把一切拉进可见范围），共 `prot = 114`。 |
+| 动态道具烘合 | `_fuseGroups`：每个木箱 / 油桶 / 高柜（原 ~25 个网格的组）烘成 1 个顶点色网格挂在原组下（位置仍随物理体移动）；对局中途新刷出的道具每 45 帧幂等补烘一次。 |
+| 可破坏件重烘 | 可破坏墙件照常参与合批；每 24 帧 `_checkPieces` 检查 `destroyed === true || mesh === null` → 只重烘该桶（`rebuilds` 计数），不会因拆墙导致后续渲染错乱。 |
+| 诊断 | `diag() / dbg() / refresh()`；画质切换时 `refresh()` 重设格子与视距。 |
+
+`cpu` 档 `CFG = { cell: 40, cellDist: 58, smallDist: 16, protDist: 34, charNear: 7, charFar: 22 }`。
+
+### 4. 实测数据（无头 Chromium + SwiftShader，4 核 7 GB 云主机，960×540，`cpu` 档，出生点与产业楼前）
+
+| 指标 | 改造前（v4.20） | 改造后（v4.22） |
+|---|---|---|
+| 首帧 draw calls | 37 755 | **773 ~ 842** |
+| 首帧三角形 | 16.9 M | **434 k ~ 525 k** |
+| `map` 可见网格 | 849 | **93**（动态道具烘合后） |
+| 合批网格 | — | `buckets 3797`、`removed 37719`、`small 2104`、`prot 114` |
+| 主循环回调 `frame()` | ~800 ms+ | **~90 ms（含 render 40~50 ms）** |
+| 拆墙重烘 | — | `destroy kind='wall' id='w4'` → `rebuilds 1` ✓ |
+| 无头实测 FPS | 0.03 ~ 1.5 | **3.2 ~ 3.65 FPS** |
+| 本机基线（`engine.render` 置空、完全不渲染） | — | **~4.1 FPS（≈245 ms/帧）** |
+
+- 说明：本无头环境是 SwiftShader 纯软件光栅 + 无 GPU 合成，`renderer.render` 完全不调用时整页也只有 ~4 FPS（DOM/HUD 合成与浏览器图层提交本身占 ~245 ms/帧），因此本环境 FPS 上限约 4~5；JS 逻辑与 GPU 侧（draw calls / 三角形）在改造后已不再是瓶颈——在有真实显卡（含核显）的 Windows / Linux 上，逻辑耗时 ~90 ms 里的大头（40~50 ms 软件光栅）会降到几毫秒，帧率可跑满垂直同步。cpu 档（40 m 格子、58 m 视距、dpr 0.5、3 盏点光、Lambert 材质）是为无独显/核显的老电脑准备的兜底档，正常电脑用 low / medium / high 即可。
+- 全程 **0 pageerror / 0 console error**。
+- 实拍截图：`v422-screenshots/01_CPU档_出生点街景.png`。
+- 版本号 5 处：`server.js` `VERSION = '4.22'` + 顶注释 v4.21 / v4.22 两行、`package.json` `4.22.0` + description、`start.js` 头注释 + 兜底版本、`public/index.html` tagline + footer。

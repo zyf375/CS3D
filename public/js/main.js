@@ -21,7 +21,9 @@ import { TerrorIndustry } from './terror.js';   // v4.14：T 组织产业网络�
 import { CopBuddySystem } from './copbuddy.js';   // v4.15：警察局 · 警员跟班派遣（山脊新城警察局东门外派遣亭 · F 申请 · 持枪跟班）
 import { VehicleDamageSystem } from './vehdmg.js';   // v4.16：载具耐久 / 破碎 / 车窗可碎 / 车内乘员可击杀（+ 水上载具快艇 / 游艇）
 import { RailsSystem } from './rails.js';
+import { CpuFast } from './cpufast.js';   // v4.22：CPU 极速渲染优化器（PBR→Lambert 材质降级 + 点光源限流）
 import { CullSystem, setActiveCull } from './culling.js';   // v4.20：渲染剔除（InstancedMesh 空间分块 + 视锥/距离剔除 + 自适应分辨率）   // v4.17：列车乘坐（地铁 1/2 号线 + 有轨电车 T1 + 复古蒸汽观光火车 S1）
+import { FastWorld } from './fastworld.js';   // v4.22：极速世界（角色 LOD + 静态合批 + 可破坏件/小物件视距剔除）
 import { DestructSystem } from './destruct.js';   // v2.0：可破坏场景
 import { BuildSystem } from './build.js';        // v2.0：搭建掩体
 import { StorySystem } from './story.js';         // v2.6：故事模式《黑箱档案》
@@ -66,10 +68,11 @@ async function boot() {
   await step(8, '生成程序化 PBR 贴图（沙地 / 砖墙 / 木板 / 金属 / 集装箱 / 石砖）…');
   const textures = buildTextures();
 
-  const quality = LS.get('quality', 'high');
+  const quality0 = LS.get('quality', 'high');
   await step(36, '初始化 WebGL2 渲染器 · 物理天空 · IBL 环境光 · 后期管线（GTAO / Bloom / SMAA）…');
-  const engine = new Engine(canvas, quality);
-  G.engine = engine;
+  const engine = new Engine(canvas, quality0);
+  const quality = engine.qualityKey;   // v4.22：软件渲染时自动切到 CPU 极速档
+  G.engine = engine; G.quality = quality;
 
   await step(58, '搭建霓虹城 Neon City（3×3 路网 · 4 栋可进入建筑 · 高楼上屋顶 · 招牌 / 路灯 / 掩体 / 载具点）…');
   G.map = new GameMap(engine.scene, textures);
@@ -188,7 +191,10 @@ async function boot() {
   G.player.onPlantC4 = (pos) => { if (G.c4) G.c4.requestPlant(pos); };
   // —— v4.20：渲染剔除系统（每帧只渲染视锥内 + 视距内的物体；大 InstancedMesh 按 96m 格分块后逐块剔除）——
   G.cull = new CullSystem(G); setActiveCull(G.cull); G.cull.setQuality(quality);
-  G.cull.chunkAll(96);
+  G.cull.chunkAll(quality === 'cpu' ? 64 : 96);   // v4.22：CPU 档用更细的 64m 分块，近处看得更少
+  if (quality === 'cpu') document.body.classList.add('cpu-mode');
+  G.cpu = new CpuFast(G); G.cpu.setEnabled(quality === 'cpu');   // v4.22：CPU 极速档自动降级材质 / 限流点光
+  G.fast = new FastWorld(G);   // v4.22：极速世界（首帧 applyStatic：静态合批 / 角色 LOD / 视距剔除）
   G.hud.c4 = G.c4;
   G.vehicles.police = G.police;      // 撞人 → reportCrime('runover')
   // v1.6：联机时本地通缉等级变化 → 上报服务器（服务器再广播给全房间，所有客户端的警察都会追捕被通缉的玩家）
@@ -322,8 +328,11 @@ function bindMenu() {
   });
   $('quality-select').addEventListener('change', (e) => {
     LS.set('quality', e.target.value);
-    G.engine.setQuality(e.target.value);
+    G.engine.setQuality(e.target.value); G.quality = G.engine.qualityKey;
     if (G.cull) { G.cull.setQuality(e.target.value); G.cull._resScale = 1; G.cull._applyRes(); }   // v4.20：剔除视距 + 自适应分辨率随画质档位
+    document.body.classList.toggle('cpu-mode', e.target.value === 'cpu');
+    if (G.cpu) G.cpu.setEnabled(e.target.value === 'cpu');   // v4.22：材质降级 / 点光限流随画质档位开关
+    if (G.fast) G.fast.refresh();   // v4.22：极速世界参数随画质档位切换
   });
   $('sens-input').addEventListener('input', (e) => {
     const v = parseFloat(e.target.value);
@@ -1223,17 +1232,26 @@ function updateNetHud(now) {
 
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.05, Math.max(0.0001, (now - G.last) / 1000));
+  const cpuQ = G.quality === 'cpu';                      // v4.22：CPU 极速档（分频更新重逻辑）
+  const dt = Math.min(cpuQ ? 0.2 : 0.05, Math.max(0.0001, (now - G.last) / 1000));
   G.last = now;
   const t = now / 1000;
+  G._fc = (G._fc | 0) + 1; const _fc = G._fc;
+  const cad2 = !cpuQ || (_fc % 2 === 0), cad3 = !cpuQ || (_fc % 3 === 0);
+  let dt2 = dt, dt3 = dt;
+  if (cpuQ) {
+    G._acc2 = (G._acc2 || 0) + dt; G._acc3 = (G._acc3 || 0) + dt;
+    if (cad2) { dt2 = Math.min(0.3, G._acc2); G._acc2 = 0; }
+    if (cad3) { dt3 = Math.min(0.45, G._acc3); G._acc3 = 0; }
+  }
 
   if (G.active) {
-    if (G.rails) G.rails.update(dt, t);   // v4.17：有轨电车 / 蒸汽观光火车推进 + 蒸汽烟（先于 player.update：乘车镜头用本帧列车位置）
+    if (G.rails && cad2) G.rails.update(dt2, t);   // v4.17：有轨电车 / 蒸汽观光火车推进 + 蒸汽烟（先于 player.update：乘车镜头用本帧列车位置）
     if (!G.spec) G.player.update(dt, t);   // v3.3：观战时不跑玩家逻辑（镜头交给 spectator.update），避免玩家倒地镜头每帧重置相机
-    if (G.quest) G.quest.update(dt);   // v4.18：《潮汐之钥》章节 / 对话 / 敌人 AI / 细胞回廊 / 黑箱碎片漂浮
+    if (G.quest && cad2) G.quest.update(dt2);   // v4.18：《潮汐之钥》章节 / 对话 / 敌人 AI / 细胞回廊 / 黑箱碎片漂浮
     if (G.story && G.story.active) {
       // v2.6：故事模式 —— 章节逻辑 / 对话 / 目标 / 敌人 AI / 阵亡后在章节起点重新部署
-      G.story.update(dt);
+      if (cad2) G.story.update(dt2);
     } else if (G.solo) {
       // 单机训练场：阵亡 2.2 秒后自动在南侧出生点重新部署（不清空背包 / 金钱）
       if (!G.player.alive) { G.soloDeadT = (G.soloDeadT || 0) + dt; if (G.soloDeadT > 2.2) { G.soloDeadT = 0; G.player.spawnAt(0, 0, 23.5, 0, false, true); } }
@@ -1243,34 +1261,34 @@ function frame(now) {
       stateSent += dt;
       if (stateSent >= 0.05) { stateSent = 0; sendState(); }
     }
-    if (G.police) G.police.update(dt, t);   // 警力：寻路 / 巡逻 / 追捕 / 枪战 / 通缉衰减（先于 remote.update 应用坐标）
+    if (G.police && cad2) G.police.update(dt2, t);   // 警力：寻路 / 巡逻 / 追捕 / 枪战 / 通缉衰减（先于 remote.update 应用坐标）
     G.remote.update(dt, now, G.player.pos, G.player.yaw, t);
-    if (G.npcs) G.npcs.update(dt, t, G.player.pos);   // v1.7：NPC（职员坐姿打字 / 行人绕街区步行 / 被击杀后布娃娃 + 重生）；v2.5 传入玩家坐标做距离 LOD
-    if (G.terror) G.terror.update(dt, t);   // v4.14：T 组织产业经济 / 守卫 / 援军 / 空投 / 炮火覆盖
-    if (G.copbuddy) G.copbuddy.update(dt, t);   // v4.15：警察局派遣亭动画 / 值班警长 / 警员跟班跟随与交火
-    if (G.vehdmg) G.vehdmg.update(dt, t);       // v4.16：载具耐久 / 起火 / 残骸 / 尾迹浪花 / 载具 HUD
-    G.physics.update(dt);          // Rapier 固定步长 1/60 求解：动态道具 / 投掷物 / 弹壳 / 碎屑 / 布娃娃 / 载具
-    G.items.update(dt, t);         // 搜刮容器标记旋转 + 最近容器检测 + 单人容器刷新
-    if (G.trade) G.trade.update(dt);   // v4.13：NPC 货摊补货 + 交易面板按钮状态刷新
-    if (G.services) G.services.update(dt);   // v2.8：功能区最近柜台检测
-    if (G.citylife) G.citylife.update(dt, t);
-    if (G.roofpro) G.roofpro.update(dt, t);   // v4.8：屋顶电梯 / 防空炮操控   // v4.6：城市道具交互 / 消防栓水柱 / 洒水器 / 水洼 / 信号灯 / 水声
-    if (G.map.shapes) G.map.shapes.update(dt, t);   // v4.17：异形建筑航标灯闪烁
-    if (G.cyber) G.cyber.update(dt, t, G.engine.camera);
-    if (G.coast) G.coast.update(dt, t, G.engine.camera);   // v4.11：周边地标 2.0 动画（光束 / 旗帜 / 风机 / 浮标 / 货轮）   // v4.9：赛博朋克层（天轨车流 / 霓虹雨 / LED 巨幕 / 障碍灯 / 光柱）
-    G.interiorLights.update(dt, t);           // v2.9：室内灯光池随玩家进入的楼栋切换
-    if (G.map.subway) G.map.subway.update(dt);   // v2.9：地铁列车运行（1 号线 / 2 号线 往返停靠）
+    if (G.npcs && cad2) G.npcs.update(dt2, t, G.player.pos);   // v1.7：NPC（职员坐姿打字 / 行人绕街区步行 / 被击杀后布娃娃 + 重生）；v2.5 传入玩家坐标做距离 LOD
+    if (G.terror && cad2) G.terror.update(dt2, t);   // v4.14：T 组织产业经济 / 守卫 / 援军 / 空投 / 炮火覆盖
+    if (G.copbuddy && cad2) G.copbuddy.update(dt2, t);   // v4.15：警察局派遣亭动画 / 值班警长 / 警员跟班跟随与交火
+    if (G.vehdmg && cad2) G.vehdmg.update(dt2, t);       // v4.16：载具耐久 / 起火 / 残骸 / 尾迹浪花 / 载具 HUD
+    if (cad2) G.physics.update(dt2);          // Rapier 固定步长 1/60 求解：动态道具 / 投掷物 / 弹壳 / 碎屑 / 布娃娃 / 载具
+    if (cad2) G.items.update(dt2, t);         // 搜刮容器标记旋转 + 最近容器检测 + 单人容器刷新
+    if (G.trade && cad3) G.trade.update(dt3);   // v4.13：NPC 货摊补货 + 交易面板按钮状态刷新
+    if (G.services && cad3) G.services.update(dt3);   // v2.8：功能区最近柜台检测
+    if (G.citylife && cad2) G.citylife.update(dt2, t);
+    if (G.roofpro && cad2) G.roofpro.update(dt2, t);   // v4.8：屋顶电梯 / 防空炮操控   // v4.6：城市道具交互 / 消防栓水柱 / 洒水器 / 水洼 / 信号灯 / 水声
+    if (G.map.shapes && cad3) G.map.shapes.update(dt3, t);   // v4.17：异形建筑航标灯闪烁
+    if (G.cyber && cad2) G.cyber.update(dt2, t, G.engine.camera);
+    if (G.coast && cad3) G.coast.update(dt3, t, G.engine.camera);   // v4.11：周边地标 2.0 动画（光束 / 旗帜 / 风机 / 浮标 / 货轮）   // v4.9：赛博朋克层（天轨车流 / 霓虹雨 / LED 巨幕 / 障碍灯 / 光柱）
+    if (cad3) G.interiorLights.update(dt3, t);           // v2.9：室内灯光池随玩家进入的楼栋切换
+    if (G.map.subway && cad2) G.map.subway.update(dt2);   // v2.9：地铁列车运行（1 号线 / 2 号线 往返停靠）
     if (G.map.lockedDoors) for (const d of G.map.lockedDoors) {          // v2.3：门禁门滑开动画
       if (d.open && d.k < 1) { d.k = Math.min(1, d.k + dt * 1.7); const e = d.k * d.k * (3 - 2 * d.k); d.panel.position.x = d.x + d.slide * e; }
     }
-    if (G.destruct) G.destruct.update(dt);
-    if (G.build) G.build.update(dt);   // v2.0：建造模式预览 / 施工进度
-    if (G.tomb) G.tomb.update(dt);     // v2.6：寻墓模式圣物动画 / 拾取交付进度
-    if (G.trench) G.trench.update(dt); // v2.6：阵地战建筑动画 / 受击上送 / HP 面板
-    if (G.c4) G.c4.update(dt, t);       // v3.7：C4 倒计时 / 蜂鸣 / 拆弹进度 / 爆炸
-    if (!G.spec) updatePrompt();
-    G.effects.update(dt, t, G.engine.camera.position);   // v3.9：浮尘粒子跟随镜头
-    G.hud.update(dt, t);
+    if (G.destruct && cad3) G.destruct.update(dt3);
+    if (G.build && cad3) G.build.update(dt3);   // v2.0：建造模式预览 / 施工进度
+    if (G.tomb && cad3) G.tomb.update(dt3);     // v2.6：寻墓模式圣物动画 / 拾取交付进度
+    if (G.trench && cad3) G.trench.update(dt3); // v2.6：阵地战建筑动画 / 受击上送 / HP 面板
+    if (G.c4 && cad2) G.c4.update(dt2, t);       // v3.7：C4 倒计时 / 蜂鸣 / 拆弹进度 / 爆炸
+    if (!G.spec && cad3) updatePrompt();
+    if (cad2) G.effects.update(dt2, t, G.engine.camera.position);   // v3.9：浮尘粒子跟随镜头
+    if (cad2) G.hud.update(dt2, t);
     if (G.p2p) G.p2p.tick(now);   // v3.2：P2P 保活 / 对等端 RTT / 失败重试
     if (now - G.netHudT > 250) { G.netHudT = now; updateNetHud(now); }   // v3.2：网络 HUD 4Hz 刷新
     if (G.spec && G.spectator) {
@@ -1291,6 +1309,8 @@ function frame(now) {
       if (G._spaceT > 0.12) { G._spaceT = 0; G.sfx.setSpace(G.map.spaceAt(lp.x, ly, lp.z)); }
     }
   }
+  if (G.cpu) G.cpu.frame();                        // v4.22：CPU 档材质同步 / 点光限流 / 新物体自动降级
+  if (G.fast) G.fast.frame(dt);                    // v4.22：角色 LOD / 可破坏件与小物件视距剔除
   if (G.cull) G.cull.frame(G.engine.camera, dt);   // v4.20：视锥 + 距离剔除（只渲染可能可见的）
   G.engine.render();
   if (G.cull) { G.cull.afterRender(); updateCullHud(now); }

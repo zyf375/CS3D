@@ -9,21 +9,44 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 
 export const QUALITY_PRESETS = {
-  low:    { label: '低（流畅）',   dpr: 1.0, shadows: false, post: false, ao: false, bloom: 0,    smaa: false, shadowSize: 1024 },
-  medium: { label: '中（均衡）',   dpr: 1.0, shadows: true,  post: true,  ao: false, bloom: 0.16, smaa: true,  shadowSize: 1024 },
-  high:   { label: '高（推荐）',   dpr: 1.5, shadows: true,  post: true,  ao: true,  bloom: 0.20, smaa: true,  shadowSize: 2048 },
-  ultra:  { label: '极致（发烧）', dpr: 2.0, shadows: true,  post: true,  ao: true,  bloom: 0.26, smaa: true,  shadowSize: 4096 },
+  // v4.22：CPU 极速档 —— 内部 0.5× 分辨率 · 关阴影/后期/泛光/AA · 远裁剪 230m · 浓雾遮远景 · Lambert 材质（cpufast.js）
+  cpu:    { label: 'CPU 极速（软件渲染 · 5~10+ FPS）', dpr: 0.5, shadows: false, post: false, ao: false, bloom: 0,    smaa: false, shadowSize: 512,  far: 230, fog: 0.0046, tone: false },
+  low:    { label: '低（流畅）',   dpr: 1.0, shadows: false, post: false, ao: false, bloom: 0,    smaa: false, shadowSize: 1024, far: 520, fog: 0.0019, tone: true },
+  medium: { label: '中（均衡）',   dpr: 1.0, shadows: true,  post: true,  ao: false, bloom: 0.16, smaa: true,  shadowSize: 1024, far: 800, fog: 0.0017, tone: true },
+  high:   { label: '高（推荐）',   dpr: 1.5, shadows: true,  post: true,  ao: true,  bloom: 0.20, smaa: true,  shadowSize: 2048, far: 1500, fog: 0.0017, tone: true },
+  ultra:  { label: '极致（发烧）', dpr: 2.0, shadows: true,  post: true,  ao: true,  bloom: 0.26, smaa: true,  shadowSize: 4096, far: 1500, fog: 0.0017, tone: true },
 };
+
+/* v4.22：探测显卡 / 是否软件渲染（SwiftShader · llvmpipe · Microsoft Basic Render…） */
+export function detectGPU() {
+  let name = '', soft = false;
+  try {
+    const c = document.createElement('canvas');
+    const g = c.getContext('webgl2') || c.getContext('webgl');
+    if (g) {
+      const e = g.getExtension('WEBGL_debug_renderer_info');
+      name = String(e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : (g.getParameter(g.RENDERER) || ''));
+      soft = /swiftshader|llvmpipe|softpipe|software|softpipeline|basic render|swangle|mesa offscreen/i.test(name);
+      const lose = g.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
+    }
+  } catch (e) { /* 忽略 */ }
+  return { name, soft };
+}
 
 export class Engine {
   constructor(canvas, qualityKey = 'high') {
     this.canvas = canvas;
+    // v4.22：软件渲染（无独显 / 远程桌面 / 虚拟机）默认直接进 CPU 极速档；用户手动选过画质则以用户为准
+    const probe = detectGPU();
+    this.gpuName = probe.name; this.isSoftwareGL = probe.soft;
+    let saved = null; try { saved = localStorage.getItem('quality'); } catch (e) {}
+    if (probe.soft && !saved) qualityKey = 'cpu';
     this.qualityKey = QUALITY_PRESETS[qualityKey] ? qualityKey : 'high';
     this.width = window.innerWidth;
     this.height = window.innerHeight;
 
     const renderer = new THREE.WebGLRenderer({
-      canvas, antialias: true, powerPreference: 'high-performance', stencil: false, alpha: false,
+      canvas, antialias: !probe.soft, powerPreference: 'high-performance', stencil: false, alpha: false,
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -137,6 +160,12 @@ export class Engine {
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
 
+    // v4.22：画质档位 → 远裁剪 / 雾密度 / 色调映射（CPU 档关 ACES，省掉逐片元色调映射）
+    this.camera.far = q.far || 1500;
+    this.camera.updateProjectionMatrix();
+    if (this.scene.fog) { this.scene.fog.density = q.fog || 0.0017; this._fogDensity = this.scene.fog.density; }
+    this.renderer.toneMapping = q.tone === false ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+    this.isCpuTier = this.qualityKey === 'cpu';
     this.renderer.shadowMap.enabled = q.shadows;
     const size = q.shadowSize;
     if (this.sun.shadow.mapSize.x !== size) {

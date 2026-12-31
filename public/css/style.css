@@ -846,3 +846,10 @@ body.spec-mode #notify-list { top: 96px; }
 #veh-hud .vw { font-style: normal; font-size: 9.5px; padding: 1px 4px; border-radius: 4px; border: 1px solid rgba(110, 220, 255, .45); color: #a9e6ff; background: rgba(60, 170, 230, .12); }
 #veh-hud .vw.crk { border-color: rgba(255, 205, 100, .7); color: #ffe09a; background: rgba(255, 190, 70, .16); }
 #veh-hud .vw.brk { border-color: rgba(255, 120, 100, .35); color: #8a8f96; background: rgba(40, 40, 45, .5); text-decoration: line-through; }
+
+/* v4.22：CPU 极速档 —— 关闭模糊/滤镜/阴影等软件光栅化极慢的效果 */
+body.cpu-mode #hud *, body.cpu-mode #hud, body.cpu-mode .panel, body.cpu-mode .hud-panel {
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+  filter: none !important; box-shadow: none !important; text-shadow: none !important;
+}
+body.cpu-mode #hud * { transition: none !important; }

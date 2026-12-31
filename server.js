@@ -8,6 +8,9 @@
  *  - v3.1：功能道具大全 —— 商店 10 种功能道具 + 隐身 fx 联机同步
  *  - v3.2：P2P 网络层 —— 按 IP 记席位（命数 / 金钱 / 击杀，断线重进续接原命数，同 IP 顶号）；WebRTC 房间信令中转（rtc）；服务器改房间（/room /move · HTTP /api/move · roomchange）
  *  - v4.20：渲染剔除 + 全枪械独立建模 + 载具内饰 + 更多人物/道具 —— 新建 public/js/culling.js（CullSystem：InstancedMesh 按 96m 分块拆成独立 chunk 各自做视锥剔除、其余关闭了 frustumCulled 的静态网格恢复视锥剔除、按距离+视锥逐帧决定 visible、自适应分辨率 0.62~1.0、F10 实时统计面板）· 新建 public/js/gunmodels.js（42 把枪 42 套独立真枪建模：滑套/套筒/枪管/弹匣/握把/枪托/瞄具/消音器逐枪不同，18~129 个零件）；vehicles.js 全部道路载具新增座舱内饰套件（座椅/头枕/仪表台/中控屏/方向盘/雨刮/雾灯/挡泥板/行李架/排气/天线）；remote.js 人物造型 T 5→8 / CT 4→8 / NPC 16→24 套；citylife.js 新增可踢翻的回收垃圾桶（翻盖飞出 + 垃圾散落 + 扶正）
+ *  - v4.21：T 组织产业楼 —— 新建 public/js/indbuilding.js（8 种产业据点改为真正可进入的楼房：地坪 / 墙 / 玻璃门 / 窗 / 屋顶造型 / 招牌 / 旗帜 / 光柱 / 室外道具 / 室内陈设 / 核心终端 + 碰撞盒），terror.js 接入
+ *  - v4.22：CPU 极速渲染 —— engine.js detectGPU() 自动识别软件渲染并默认切到 cpu 画质档；新建 public/js/cpufast.js（Standard/Phong → Lambert 降级、点光限流 3 盏、扫描跳过不可见子树）；新建 public/js/fastworld.js（静态合批按 40m 格子烘成顶点色大网格 + 大地图三角按格拆块 + 角色远近 LOD 替身（远景单网格、原模型移出场景图）+ 动态刚体道具融成单网格 + 可破坏墙件碎后重烘 + 小物件组/可破坏件/上层楼体距离与视锥剔除）；main.js 主循环在 cpu 档对重逻辑分频（2/3 帧一次，累加 dt）；culling.js cpu 档关闭自适应分辨率**
+
  *  - v4.8：屋顶系统 3.0 —— 14 套屋面贴图；16 部外挂钢结构楼梯 + 10 部观光电梯直达屋顶；42 根屋顶避雷针；5 座可操控双联 37mm 屋顶防空炮
  *  - v4.19：任务交互 2.0 —— quest.js 新增 6 类任务目标与对应 3D 交互道具（terminal 终端 / valve 阀门 / rune 符石 / beacon 祭坛灯 / pedestal 基座 / battery 电池 / lantern 提灯 / generator 发电机）：interact 按住 F / mash 连按 F（0.55s 回落）/ multi 多点任意顺序 / seq 多点按序（错序全灭重来，带 Ⅰ~Ⅴ 标签）/ carry 搬运（F 抱起 → 按住 F 放置）/ zone 区域坚守 T 秒（可触发增援）；第 12~18 章全部改为多类型目标组合；HUD 进度条 + 进度文字
  *  - v4.16：载具耐久 · 破碎 · 车窗可碎 · 车内乘员可击杀 + 水上载具 —— 新建 public/js/vehdmg.js（VehicleDamageSystem）：全部 11 种载具独立耐久（轿车 115 / SUV 195 / 皮卡 185 / 面包 170 / 出租 140 / 大巴 340 / 卡车 280 / 警车 170 / 直升机 210 / 快艇 120 / 游艇 210）；「完好 → 受损（冒灰烟）→ 起火（低于 34% 自动点燃 · 自燃烧车 2.4/s · 车内乘员被熏烧）→ 爆炸报废（焦黑残骸 + 掀飞 · 快艇沉没）」四态；每辆车玻璃拆成 6 块独立窗片（左前/右前/左后/右后/前挡/后窗，每块 52 HP）：子弹先打裂（裂纹贴图 + 星屑）再打碎（玻璃爆裂 + 飞溅），碎窗后子弹穿进座舱按射线击中座位上乘员（胸部 / 头部 ×2.35）→ 掉血、流血、可当场击毙并甩出布娃娃（击杀 +$300）；车身每发按武器类型扣耐久（狙击 / 步枪 / 霰弹 / 手枪 / 微冲 / 穿甲不同倍率），爆炸（手雷 / 破片 / C4）与燃烧瓶火区范围伤车并震碎玻璃、可连环殉爆，高速撞击（速度骤降）掉耐久 + 震窗；驾驶时新增底部「载具耐久 HUD」（车名 / 完好·受损·起火·报废 / HP 条 / 6 窗 ok·crack·brk 状态）。水上载具（vehicles.js）：新增快艇「浪尖」（27 m/s · 4 座）与游艇「海风」（17 m/s · 6 座），自动在岛屿外海 3 处下水点生成，W/S 油门倒车 · A/D 转向 · 空格刹停 + 浮力起伏 / 尾迹浪花，靠岸按 F 自动上岸；被毁后船身倾斜沉没。
@@ -35,7 +38,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { LanDiscovery } = require('./lan-discovery');
 
-const VERSION = '4.20';
+const VERSION = '4.22';
 const PORT = parseInt(process.env.PORT || '8090', 10);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const TICK_MS = 50;               // 20Hz 逻辑帧
