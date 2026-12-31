@@ -10,6 +10,7 @@
  *  - v4.20：渲染剔除 + 全枪械独立建模 + 载具内饰 + 更多人物/道具 —— 新建 public/js/culling.js（CullSystem：InstancedMesh 按 96m 分块拆成独立 chunk 各自做视锥剔除、其余关闭了 frustumCulled 的静态网格恢复视锥剔除、按距离+视锥逐帧决定 visible、自适应分辨率 0.62~1.0、F10 实时统计面板）· 新建 public/js/gunmodels.js（42 把枪 42 套独立真枪建模：滑套/套筒/枪管/弹匣/握把/枪托/瞄具/消音器逐枪不同，18~129 个零件）；vehicles.js 全部道路载具新增座舱内饰套件（座椅/头枕/仪表台/中控屏/方向盘/雨刮/雾灯/挡泥板/行李架/排气/天线）；remote.js 人物造型 T 5→8 / CT 4→8 / NPC 16→24 套；citylife.js 新增可踢翻的回收垃圾桶（翻盖飞出 + 垃圾散落 + 扶正）
  *  - v4.21：T 组织产业楼 —— 新建 public/js/indbuilding.js（8 种产业据点改为真正可进入的楼房：地坪 / 墙 / 玻璃门 / 窗 / 屋顶造型 / 招牌 / 旗帜 / 光柱 / 室外道具 / 室内陈设 / 核心终端 + 碰撞盒），terror.js 接入
  *  - v4.22：CPU 极速渲染 —— engine.js detectGPU() 自动识别软件渲染并默认切到 cpu 画质档；新建 public/js/cpufast.js（Standard/Phong → Lambert 降级、点光限流 3 盏、扫描跳过不可见子树）；新建 public/js/fastworld.js（静态合批按 40m 格子烘成顶点色大网格 + 大地图三角按格拆块 + 角色远近 LOD 替身（远景单网格、原模型移出场景图）+ 动态刚体道具融成单网格 + 可破坏墙件碎后重烘 + 小物件组/可破坏件/上层楼体距离与视锥剔除）；main.js 主循环在 cpu 档对重逻辑分频（2/3 帧一次，累加 dt）；culling.js cpu 档关闭自适应分辨率**
+ *  - v4.23：毒品 / 戒断系统 + 掺毒假药 + CT 补偿 —— status.js 新增 high_coke / high_meth / high_heroin / withdraw / nausea 与 DRUGS 表；items.js 新增可卡因 / 冰毒 / 海洛因 / 纳洛酮 / 掺毒止痛药（按阵营显示：T 识破 ⚠，CT 伪装成普通止痛药），T 产业楼室内加黑帮补给柜；player.js 毒瘾窗口 / 戒断到期（恶心 · 眩晕 · 掉血）· 复吸缓解 · CT 制式火力（伤害 +15% / 射速 +10% / 备弹 +40%）；copbuddy.js CT 城内警力支援（按 J 呼叫巡警跟班，最多 4 名）
 
  *  - v4.8：屋顶系统 3.0 —— 14 套屋面贴图；16 部外挂钢结构楼梯 + 10 部观光电梯直达屋顶；42 根屋顶避雷针；5 座可操控双联 37mm 屋顶防空炮
  *  - v4.19：任务交互 2.0 —— quest.js 新增 6 类任务目标与对应 3D 交互道具（terminal 终端 / valve 阀门 / rune 符石 / beacon 祭坛灯 / pedestal 基座 / battery 电池 / lantern 提灯 / generator 发电机）：interact 按住 F / mash 连按 F（0.55s 回落）/ multi 多点任意顺序 / seq 多点按序（错序全灭重来，带 Ⅰ~Ⅴ 标签）/ carry 搬运（F 抱起 → 按住 F 放置）/ zone 区域坚守 T 秒（可触发增援）；第 12~18 章全部改为多类型目标组合；HUD 进度条 + 进度文字
@@ -38,7 +39,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { LanDiscovery } = require('./lan-discovery');
 
-const VERSION = '4.22';
+const VERSION = '4.23';
 const PORT = parseInt(process.env.PORT || '8090', 10);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const TICK_MS = 50;               // 20Hz 逻辑帧

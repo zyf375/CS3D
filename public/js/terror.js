@@ -248,6 +248,19 @@ export class TerrorIndustry {
     if (typeof window !== 'undefined' && window.G && window.G.fast && window.G.fast.addSmallGroup) window.G.fast.addSmallGroup(built.group, true);   // v4.22：单栋产业楼接入极速世界距离剔除
     ind.group = built.group; ind.refs = built.refs; ind.coreL = built.refs.coreL || IND_CORE_L;
     ind.cols = this._curCols; this._curCols = [];
+    // v4.23：产业楼室内的「黑帮补给柜」—— 固定预设掉落：掺毒假药（T 自产）+ 违禁药品，是岛上毒品的主要来源
+    try {
+      const G = (typeof window !== 'undefined') ? window.G : null;
+      const it = G && G.items;
+      if (it && it.addSpot) {
+        const TB = { arms: ['drug_meth'], chem: ['drug_coke', 'drug_heroin'], bank: ['taint_pill'], intel: ['drug_coke'], garage: ['drug_meth'], camp: ['drug_meth'], forge: ['taint_pill'], smuggle: ['taint_pill', 'drug_coke'] };
+        const extra = TB[ind.kind] || ['taint_pill'];
+        const items = [{ id: 'taint_pill', n: 2 }].concat(extra.map((id) => ({ id, n: 1 })));
+        if (ind.kind === 'arms' || ind.kind === 'camp') items.push({ id: 'ammo_556', n: 30 });
+        const [lx, lz] = this._loc(ind.x, ind.z, ind.yaw, -3.4, -3.3);   // 室内左后角（避开核心终端与前台）
+        it.addSpot({ id: 'tind_' + ind.kind, kind: 'medcab', name: `T ${ind.name} · 黑帮补给柜`, x: lx, y: ind.y + 0.18, z: lz, yaw: ind.yaw + 0.5, region: 'sewer', preset: true, items });
+      }
+    } catch (e) {}
   }
 
   // 据点局部位移 → 世界坐标（three 绕 Y 旋转：x' = x cos + z sin，z' = -x sin + z cos）

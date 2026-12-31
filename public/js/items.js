@@ -34,6 +34,16 @@ export const ITEMS = {
   painkiller: { name: '止痛药', rarity: 'uncommon', cat: 'med', price: 120, value: 60, stack: 3, heal: 15, buff: 'pain', buffT: 10, ico: '✜', desc: '恢复 15 生命；10 秒内受到的伤害 -30%' },
   adrenaline: { name: '肾上腺素', rarity: 'rare', cat: 'med', price: 180, value: 90, stack: 3, buff: 'adrenaline', buffT: 12, cure: ['stun', 'concuss', 'knockdown', 'frost'], ico: '⚡', desc: '12 秒内移动速度 +25%；强效兴奋解除眩晕 / 脑震荡 / 倒地 / 冻伤' },
   armor_plate:{ name: '防弹插板', rarity: 'rare', cat: 'med', price: 300, value: 150, stack: 3, armor: 50, ico: '⛨', desc: '修复 50 点护甲（上限 100）' },
+  // ── v4.23：违禁药品（毒品）· 解毒针 · 黑帮掺毒假药 ──
+  naloxone:   { name: '纳洛酮注射液', rarity: 'rare', cat: 'med', price: 260, value: 130, stack: 2, heal: 10, antiDrug: true, ico: '💉', desc: '恢复 10 生命；立刻清除「上头 / 戒断 / 恶心 / 眩晕」并重置毒瘾计时（警局医院专供）' },
+  drug_coke:  { name: '可卡因', rarity: 'epic', cat: 'drug', price: 480, value: 240, stack: 2, ico: '❄', drug: 'coke', dur: 30,
+    desc: '吸食后 30 秒「上头」：移速 +22% · 射速 +15% · 扩散 -15% · 后坐力 -20%；30 秒内必须再吸一支，否则进入 30 秒「戒断」（恶心 · 眩晕 · 移速 -40% · 掉血）' },
+  drug_meth:  { name: '冰毒', rarity: 'epic', cat: 'drug', price: 560, value: 280, stack: 2, ico: '⚡', drug: 'meth', dur: 45,
+    desc: '吸食后 45 秒「上头」：移速 +15% · 射速 +20% · 减伤 15%；45 秒内必须再吸一支，否则进入 35 秒「戒断」' },
+  drug_heroin:{ name: '海洛因', rarity: 'legendary', cat: 'drug', price: 760, value: 380, stack: 2, ico: '☁', drug: 'heroin', dur: 60,
+    desc: '吸食后 60 秒「上头」：减伤 35% · 痛觉屏蔽 · 缓慢回血；60 秒内必须再吸一支，否则进入 45 秒重度「戒断」（戒断 + 恶心 + 中毒 16 秒）' },
+  taint_pill: { name: '止痛药（散装）', rarity: 'uncommon', cat: 'med', value: 60, stack: 3, ico: '✜', taint: true, heal: 15, buff: 'pain', buffT: 10,
+    desc: '恢复 15 生命；10 秒内受到的伤害 -30%' },
   // ── 弹药盒 ──
   ammo_556:   { name: '5.56 弹药盒', rarity: 'common', cat: 'ammo', price: 60, value: 30, stack: 5, ammoType: 'rifle556', ammoN: 30, ico: '▮', desc: '为加利尔 / FAMAS / M4A4 / 机枪补充 30 发备弹' },
   ammo_762:   { name: '7.62 弹药盒', rarity: 'common', cat: 'ammo', price: 80, value: 40, stack: 5, ammoType: 'rifle762', ammoN: 25, ico: '▮', desc: '为 AK-47 / SSG 08 / AWP 补充 25 发备弹' },
@@ -92,6 +102,16 @@ export const ITEMS = {
     desc: '立刻展开能量护盾：+70 护甲，且 6 秒内受到的伤害 -35%' },
 };
 
+// v4.23：按阵营显示道具（掺毒假药 taint：CT / 其他人看不出来，被伪装成普通「止痛药（散装）」；T 阵营一眼识破）
+export function itemView(id, team) {
+  const d = ITEMS[id]; if (!d) return { name: id, ico: '•', desc: '', taintShown: false };
+  if (d.taint) {
+    if (team === 'T') return { name: '⚠ 掺毒止痛药（T 自产）', ico: '☠', desc: '【T 自产 · 掺毒】掺了神经毒素的假药：吸食必中毒（中毒 16 秒 + 戒断 25 秒 + 恶心 25 秒 + 眩晕）—— 自己人认得出，别碰', taintShown: true };
+    return { name: d.name, ico: d.ico, desc: d.desc || '', taintShown: false };
+  }
+  return { name: d.name, ico: d.ico, desc: d.desc || '', taintShown: false };
+}
+
 // ── v3.5：徽章（Charm）—— 技能即徽章、徽章即护符；「主动技能」按住槽位键（槽1=G / 槽2=T）蓄力松开释放，「被动属性」装上即生效；v4.7 每人 2 个徽章槽（装卸式）──
 //    只能从「重要武器箱」（全图一局固定 6 个）里摸到，不能购买、不可出售
 for (const c of CHARM_LIST) {
@@ -128,11 +148,11 @@ export const REGION_BONUS = {
   town:  [['bandage', 8, 1, 2], ['medkit', 6, 1, 1], ['painkiller', 7, 1, 2], ['adrenaline', 4, 1, 1], ['sdoc', 5, 1, 1], ['doc_folder', 7, 1, 2], ['ssd', 5, 1, 1], ['coffee', 6, 1, 2], ['wine', 4, 1, 1], ['laptop', 3, 1, 1], ['gold_pen', 3, 1, 1], ['keycard', 5, 1, 1], ['armor_plate', 3, 1, 1]],
   farm:  [['sandwich', 9, 1, 2], ['coffee', 7, 1, 2], ['wood_plank', 8, 1, 3], ['sandbag', 6, 1, 3], ['energy_drink', 5, 1, 1], ['bandage', 5, 1, 2], ['battery', 4, 1, 1]],
   power: [['battery', 10, 1, 2], ['cpu', 7, 1, 2], ['gpu', 4, 1, 1], ['ssd', 6, 1, 2], ['camera', 4, 1, 1], ['steel_plate', 5, 1, 2], ['keycard', 3, 1, 1]],
-  ruin:  [['vase', 7, 1, 1], ['gold_pen', 5, 1, 1], ['camera', 4, 1, 1], ['doc_folder', 5, 1, 1], ['ring', 4, 1, 1], ['wood_plank', 5, 1, 2], ['wine', 4, 1, 1]],
+  ruin:  [['vase', 7, 1, 1], ['gold_pen', 5, 1, 1], ['camera', 4, 1, 1], ['doc_folder', 5, 1, 1], ['ring', 4, 1, 1], ['wood_plank', 5, 1, 2], ['wine', 4, 1, 1], ['taint_pill', 3, 1, 2], ['drug_coke', 1.2, 1, 1]],
   // ── v2.5 地下五区（B1 商业街 / B2 地铁 / B3 下水道 / B3 研究所 / B4 遗迹）──
   mall:   [['sandwich', 6, 1, 2], ['coffee', 6, 1, 2], ['doc_folder', 4, 1, 1], ['ssd', 4, 1, 2], ['keycard', 4, 1, 1], ['gold_pen', 3, 1, 1], ['energy_drink', 4, 1, 1], ['ammo_9mm', 4, 1, 2]],
   subway: [['keycard', 6, 1, 1], ['burner_phone', 5, 1, 1], ['battery', 5, 1, 2], ['coffee', 5, 1, 2], ['bandage', 5, 1, 2], ['ammo_9mm', 4, 1, 2], ['sandwich', 4, 1, 1], ['laptop', 2, 1, 1]],
-  sewer:  [['wood_plank', 7, 1, 3], ['sandbag', 6, 1, 3], ['battery', 6, 1, 2], ['burner_phone', 4, 1, 1], ['bandage', 5, 1, 2], ['keycard', 4, 1, 1], ['camera', 3, 1, 1], ['coffee', 5, 1, 2]],
+  sewer:  [['wood_plank', 7, 1, 3], ['sandbag', 6, 1, 3], ['battery', 6, 1, 2], ['burner_phone', 4, 1, 1], ['bandage', 5, 1, 2], ['keycard', 4, 1, 1], ['camera', 3, 1, 1], ['coffee', 5, 1, 2], ['taint_pill', 3.5, 1, 2], ['drug_meth', 1.2, 1, 1]],
   lab:    [['cpu', 7, 1, 2], ['ssd', 7, 1, 2], ['gpu', 4, 1, 1], ['sdoc', 5, 1, 1], ['intel_usb', 5, 1, 1], ['keycard', 5, 1, 1], ['armor_plate', 4, 1, 1], ['medkit', 4, 1, 1], ['laptop', 4, 1, 1]],
   relic:  [['gold_bar', 5, 1, 2], ['vase', 6, 1, 1], ['ring', 5, 1, 1], ['rolex', 4, 1, 1], ['gold_pen', 5, 1, 1], ['intel_usb', 4, 1, 1], ['sdoc', 4, 1, 1], ['keycard', 4, 1, 1]],
   // ── v2.7 外环新城区（临空经济区 / 东岸金融新城 / 南湾滨海度假区 / 奥体新城 / 四角）──
@@ -171,10 +191,10 @@ const ROLE_TABLES = {
   '研究员':     [['cpu', 7, 1, 1], ['ssd', 7, 1, 1], ['sdoc', 5, 1, 1], ['intel_usb', 5, 1, 1], ['laptop', 4, 1, 1], ['coffee', 6, 1, 1], ['keycard', 6, 1, 1], ['gold_pen', 3, 1, 1]],
   '守墓人':     [['vase', 6, 1, 1], ['gold_pen', 5, 1, 1], ['ring', 5, 1, 1], ['gold_bar', 3, 1, 1], ['keycard', 4, 1, 1], ['bandage', 5, 1, 1], ['camera', 4, 1, 1]],
   '盗墓贼':     [['gold_pen', 6, 1, 1], ['vase', 5, 1, 1], ['bandage', 6, 1, 1], ['sandwich', 5, 1, 1], ['keycard', 4, 1, 1], ['burner_phone', 4, 1, 1]],
-  '地下拳手':   [['bandage', 8, 1, 2], ['energy_drink', 7, 1, 1], ['painkiller', 5, 1, 1], ['ammo_9mm', 6, 1, 2], ['burner_phone', 4, 1, 1], ['keycard', 4, 1, 1]],
+  '地下拳手':   [['bandage', 8, 1, 2], ['energy_drink', 7, 1, 1], ['painkiller', 5, 1, 1], ['ammo_9mm', 6, 1, 2], ['burner_phone', 4, 1, 1], ['keycard', 4, 1, 1], ['taint_pill', 4, 1, 1], ['drug_meth', 2.5, 1, 1]],
   '下水道工人': [['wood_plank', 7, 1, 2], ['battery', 6, 1, 2], ['sandwich', 5, 1, 1], ['coffee', 5, 1, 1], ['bandage', 5, 1, 1], ['keycard', 4, 1, 1], ['burner_phone', 4, 1, 1]],
   '游客':       [['coffee', 6, 1, 1], ['sandwich', 6, 1, 1], ['camera', 4, 1, 1], ['burner_phone', 4, 1, 1], ['keycard', 4, 1, 1]],
-  '地下商贩':   [['sandwich', 6, 1, 2], ['coffee', 6, 1, 2], ['gold_pen', 4, 1, 1], ['keycard', 5, 1, 1], ['burner_phone', 4, 1, 1], ['doc_folder', 4, 1, 1]],
+  '地下商贩':   [['sandwich', 6, 1, 2], ['coffee', 6, 1, 2], ['gold_pen', 4, 1, 1], ['keycard', 5, 1, 1], ['burner_phone', 4, 1, 1], ['doc_folder', 4, 1, 1], ['taint_pill', 6, 1, 2], ['drug_coke', 3, 1, 1], ['drug_heroin', 2, 1, 1]],
   // ── v2.7 外环新城区身份 ──
   '机场地勤':   [['coffee', 6, 1, 1], ['sandwich', 5, 1, 1], ['keycard', 7, 1, 1], ['doc_folder', 5, 1, 1], ['burner_phone', 4, 1, 1], ['battery', 5, 1, 1]],
   '空管员':     [['sdoc', 5, 1, 1], ['cpu', 6, 1, 1], ['ssd', 5, 1, 1], ['coffee', 7, 1, 1], ['keycard', 7, 1, 1], ['laptop', 3, 1, 1]],
@@ -361,20 +381,32 @@ export class ItemSystem {
 
   /* ───────────── 初始化：根据地图生成搜刮容器 ───────────── */
   init() {
-    for (const sp of (this.map.lootSpots || [])) {
-      const meta = CONTAINER_META[sp.kind] || CONTAINER_META.military;
-      let items = null;
-      const c = { ...sp, region: sp.region || 'inner', meta, items: sp.items ? sp.items.map(x => ({ ...x })) : null, opened: false, respawnAt: 0, mesh: null, marker: null, rad: 0, phase: Math.random() * 6.28, anim: { open: 0, target: 0 } };
-      // 预设物品的容器（如商店样品柜）不刷新；随机容器首次打开时再摇物品
-      c.mesh = this._buildContainerMesh(sp.kind);
-      c.mesh.position.set(sp.x, sp.y || 0, sp.z); c.mesh.rotation.y = sp.yaw || 0;
-      this.scene.add(c.mesh);
-      const mk = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 0), new THREE.MeshBasicMaterial({ color: meta.mark, transparent: true, opacity: 0.85 }));
-      mk.position.set(sp.x, (sp.y || 0) + (sp.kind === 'vaultsafe' ? 1.62 : sp.kind === 'filecab' ? 1.55 : sp.kind === 'drawer' ? 0.95 : sp.kind === 'corpse' ? 0.72 : 1.15), sp.z); this.scene.add(mk);
-      c.marker = mk;
-      this.containers.push(c);
-    }
+    for (const sp of (this.map.lootSpots || [])) this._mkContainer(sp);
   }
+  // v4.23：把一个搜刮点造成容器（init 与 addSpot 共用）
+  _mkContainer(sp) {
+    const meta = CONTAINER_META[sp.kind] || CONTAINER_META.military;
+    const c = { ...sp, region: sp.region || 'inner', meta, items: sp.items ? sp.items.map(x => ({ ...x })) : null, opened: false, respawnAt: 0, mesh: null, marker: null, rad: 0, phase: Math.random() * 6.28, anim: { open: 0, target: 0 } };
+    // 预设物品的容器（如商店样品柜）不刷新；随机容器首次打开时再摇物品
+    c.mesh = this._buildContainerMesh(sp.kind);
+    c.mesh.position.set(sp.x, sp.y || 0, sp.z); c.mesh.rotation.y = sp.yaw || 0;
+    this.scene.add(c.mesh);
+    const mk = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 0), new THREE.MeshBasicMaterial({ color: meta.mark, transparent: true, opacity: 0.85 }));
+    mk.position.set(sp.x, (sp.y || 0) + (sp.kind === 'vaultsafe' ? 1.62 : sp.kind === 'filecab' ? 1.55 : sp.kind === 'drawer' ? 0.95 : sp.kind === 'corpse' ? 0.72 : 1.15), sp.z); this.scene.add(mk);
+    c.marker = mk;
+    this.containers.push(c);
+    return c;
+  }
+  // v4.23：运行期追加一个搜刮点（T 产业楼里的黑帮补给柜等；同 id 已存在则跳过）
+  addSpot(sp) {
+    if (!sp || !sp.id) return null;
+    const ex = this.containers.find(c => c.id === sp.id); if (ex) return ex;
+    const c = this._mkContainer(sp);
+    if (sp.kind === 'medcab' || sp.kind === 'toolbox' || sp.kind === 'safe') c.meta = { ...c.meta, name: sp.name || c.meta.name };
+    if (sp.name) c.meta = { ...c.meta, name: sp.name };
+    return c;
+  }
+  _pv(id) { return itemView(id, this.player && this.player.team); }
 
   /* ───────────── v2.2：NPC 尸体容器（击杀 → 可搜刮；90 秒后消失） ───────────── */
   addCorpse(r, role = '路人', region = 'inner') {
@@ -958,11 +990,11 @@ _buildContainerMesh(kind) {
     const arr = c.items || [];
     if (!arr.length) { this.elLootItems.innerHTML = '<div class="loot-empty">已经空空如也…</div>'; return; }
     this.elLootItems.innerHTML = arr.map((it, i) => {
-      const d = ITEMS[it.id]; const r = RARITY[d.rarity];
+      const d = ITEMS[it.id]; const r = RARITY[d.rarity]; const pv = this._pv(it.id);
       const picking = this.pick && this.pick.id === it.id;
-      return `<div class="loot-row${picking ? ' picking' : ''}" style="--rc:${r.color}">
-        <span class="lr-ico">${d.ico}</span>
-        <span class="lr-name">${esc(d.name)}<em>${esc(d.desc || '')}</em></span>
+      return `<div class="loot-row${picking ? ' picking' : ''}${pv.taintShown ? ' taint-t' : ''}" style="--rc:${pv.taintShown ? '#ff5a6e' : r.color}">
+        <span class="lr-ico">${pv.ico}</span>
+        <span class="lr-name">${esc(pv.name)}<em>${esc(pv.desc || '')}</em></span>
         <span class="lr-tag" style="color:${r.color}">${r.name}</span>
         <span class="lr-n">×${it.n}</span>
         <span class="lr-v">${d.cat === 'badge' ? `<b style="color:#ffd27a">${esc(d.kindLabel || '徽章')}</b>` : '$' + (d.value || 0) * it.n}</span>
@@ -995,7 +1027,7 @@ _buildContainerMesh(kind) {
     if (!it) { this.pick = null; return; }
     pk.t += dt;
     const pct = Math.round(Math.min(1, pk.t / pk.dur) * 100);
-    if (this.elLootPick) this.elLootPick.textContent = `正在拿取 ${ITEMS[pk.id].name}… ${pct}%`;
+    if (this.elLootPick) this.elLootPick.textContent = `正在拿取 ${this._pv(pk.id).name}… ${pct}%`;
     const idx = c.items.indexOf(it); const btn = this.elLootItems.querySelector(`.btn-take[data-i="${idx}"]`); if (btn) btn.textContent = pct + '%';
     if (pk.t < pk.dur) return;
     this.pick = null; if (this.elLootPick) this.elLootPick.textContent = '';
@@ -1075,10 +1107,10 @@ _buildContainerMesh(kind) {
     const html = this._charmBarHtml() + this.inv.containers().map(c => {
       const tiles = c.arr.map((s, i) => {
         if (!s) return '<span class="inv-tile empty"></span>';
-        const d = ITEMS[s.id]; const r = RARITY[d.rarity];
+        const d = ITEMS[s.id]; const r = RARITY[d.rarity]; const pv = this._pv(s.id);
         const badge = d.cat === 'badge';
-        return `<button type="button" class="inv-tile${badge ? ' charm-tile' : ''}" data-c="${c.key}" data-i="${i}" style="--rc:${badge ? (CHARM_MAP[s.id] || {}).color || r.color : r.color}" title="${esc(d.name)}：${esc(d.desc || '')}">
-          <span class="it-ico">${d.ico}</span><span class="it-n">${esc(d.name)}</span>${s.n > 1 ? `<span class="it-c">×${s.n}</span>` : ''}<span class="it-v">${badge ? '点击装上' : '$' + (d.value || 0) * s.n}</span>
+        return `<button type="button" class="inv-tile${badge ? ' charm-tile' : ''}${pv.taintShown ? ' taint-t' : ''}" data-c="${c.key}" data-i="${i}" style="--rc:${pv.taintShown ? '#ff5a6e' : (badge ? (CHARM_MAP[s.id] || {}).color || r.color : r.color)}" title="${esc(pv.name)}：${esc(pv.desc || '')}">
+          <span class="it-ico">${pv.ico}</span><span class="it-n">${esc(pv.name)}</span>${s.n > 1 ? `<span class="it-c">×${s.n}</span>` : ''}<span class="it-v">${badge ? '点击装上' : '$' + (d.value || 0) * s.n}</span>
         </button>`;
       }).join('');
       return `<div class="inv-sec"><h6>${c.name} <small>${c.arr.filter(Boolean).length}/${c.arr.length}</small></h6><div class="inv-grid">${tiles}</div></div>`;
@@ -1185,6 +1217,35 @@ _buildContainerMesh(kind) {
       return;
     }
 
+    // v4.23：毒品（违禁药品）—— 吸食 → 上头窗口，窗口结束前必须续吸，否则戒断
+    if (d.cat === 'drug') {
+      const r = (p.useDrug ? p.useDrug(d.drug) : { ok: false, why: '现在无法使用' });
+      if (!r.ok) { this.hud.notify(r.why || '现在无法使用', 'warn'); this.sfx.play('deny', { vol: 0.6 }); return; }
+      s.n -= 1; if (s.n <= 0) c.arr[idx] = null;
+      this.inv.emit();
+      this.hud.notify(r.wasW ? `💉 ${d.name}：压下了戒断反应，重新上头 ${d.dur} 秒 —— 记得在倒计时内续下一支` : (r.same ? `💉 ${d.name}：续上了，上头窗口重置为 ${d.dur} 秒` : `💉 ${d.name}：上头 ${d.dur} 秒 —— 窗口结束前必须再吸一支，否则戒断`), r.wasW ? 'kill' : 'warn');
+      if (this.invOpen) this.renderInv(); if (this.lootOpen) this.renderLoot();
+      return;
+    }
+    // v4.23：掺毒假药 —— 伪装成止痛药（散装）：CT 看不出来，吸下去必中毒 + 戒断；T 阵营显示 ⚠ 标识
+    if (d.taint) {
+      s.n -= 1; if (s.n <= 0) c.arr[idx] = null;
+      this.inv.emit();
+      if (p.useDrug) p.useDrug('taint');
+      if (p.addStatus) { p.addStatus('poison', 16); p.addStatus('nausea', 25); p.addStatus('withdraw', 25); p.addStatus('stun', 3.2); }
+      p.drugW = 25; p.drugWmax = 25; p._wdT = 4;
+      if (p.team === 'T') this.hud.notify('☠ 这是 T 自产的掺毒品 —— 明知有毒还是吸了：中毒 + 戒断！', 'warn');
+      else this.hud.notify('💊 止痛药（散装）… 味道不对！☠ 中毒 + 戒断（恶心 / 眩晕）', 'warn');
+      this.sfx.play('status_bad', { vol: 0.6 });
+      if (this.invOpen) this.renderInv(); if (this.lootOpen) this.renderLoot();
+      return;
+    }
+    // v4.23：纳洛酮 —— 清除毒瘾计时与戒断 / 恶心 / 眩晕
+    if (d.antiDrug && p.purgeDrug) {
+      const had = p.drugT > 0 || p.drugW > 0 || p.hasStatus('withdraw') || p.hasStatus('nausea') || p.hasStatus('stun');
+      p.purgeDrug();
+      if (had) this.hud.notify('💉 纳洛酮注射液：毒瘾计时与戒断 / 恶心 / 眩晕全部清除', 'kill');
+    }
     // 医疗 / 护甲 / 增益
     // v4.0：需要解毒 / 止痛 / 解控时即使满血也能使用
     const needCure = !!(d.cure && p.hasStatus && d.cure.some(id => p.hasStatus(id)));

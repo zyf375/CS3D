@@ -450,6 +450,13 @@ function bindWorldInput() {
       if (dr) { tryUseLockedDoor(dr); return; }
       return;
     }
+    // v4.23：J = CT 城内警力支援（呼叫巡警跟班赶来支援 T 突袭 / 突发交火；非 CT 提示按 K）
+    if (e.code === 'KeyJ' && !e.repeat) {
+      if (G.hud.buyOpen || G.items.anyOpen() || (G.trade && G.trade.isOpen) || (G.terror && G.terror.isOpen) || (G.copbuddy && G.copbuddy.isOpen)) return;
+      e.preventDefault();
+      if (G.copbuddy && G.copbuddy.ctBackup) G.copbuddy.ctBackup();
+      return;
+    }
     if (e.code === 'KeyR' && G.items.lootOpen) { e.preventDefault(); G.items.takeAll(); return; }
     if (e.code === 'Escape') {
       if (G.items.search) { G.items.cancelSearch('已取消搜索'); return; }
@@ -618,6 +625,11 @@ async function enterGame(solo) {
     G.player.spawnAt(0, 0, 23.5, 0, true);
     G.player.setMoney(1000);
     G.player.setVital(100, 0, false);
+    // v4.23：CT 警用配发 —— 防弹衣 50 + 头盔；制式火力（伤害 +15% / 射速 +10% / 备弹 +40% 在 player.js 内结算）+ 按 J 呼叫城内警力支援
+    if (team === 'CT') {
+      G.player.armor = 50; G.player.helmet = true; G.player.setVital(G.player.hp, 50, true);
+      G.hud.notify('🚔 CT 警用配发：防弹衣 50 + 头盔 · 制式火力（伤害 +15% · 射速 +10% · 备弹 +40%）· 按 J 呼叫城内警力支援（巡警跟班最多 4 名）', 'info');
+    }
     G.hud.handleRound({ phase: 'live', timer: 0, round: 0, score: { T: 0, CT: 0 }, lastWin: null });
     $('round-no').textContent = `训练场 · ${ROLES[roleSel].name} · 初始 $1000`;
     $('round-phase').textContent = '自由训练';

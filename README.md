@@ -3585,3 +3585,61 @@ v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 Capsu
 - 全程 **0 pageerror / 0 console error**。
 - 实拍截图：`v422-screenshots/01_CPU档_出生点街景.png`。
 - 版本号 5 处：`server.js` `VERSION = '4.22'` + 顶注释 v4.21 / v4.22 两行、`package.json` `4.22.0` + description、`start.js` 头注释 + 兜底版本、`public/index.html` tagline + footer。
+
+---
+
+## 五十一、v4.23 毒品 / 戒断系统 + 掺毒假药（T 识破 / CT 伪装）+ CT 补偿
+
+> 用户要求：①加入毒品效果：有些物品吃了会「上头」，必须在一定时间内吸第二支，否则会恶心、眩晕等；②黑帮地带摸出的药剂会隐藏中毒效果（看不出来，一吸肯定中毒），但 T 能看出来（本来就是 T 产业的东西）；③CT 因此不公平 → 给 CT 更强的火力配置与城内警力支援。
+
+### 1. 状态系统 `public/js/status.js`
+
+| 新状态 | 类型 | 效果 |
+|---|---|---|
+| `high_coke` 可卡因·上头 | buff 30 s | 移速 +22% · 射速 +15% · 扩散 -15% · 后坐力 -20% |
+| `high_meth` 冰毒·上头 | buff 45 s | 移速 +15% · 射速 +20% · 减伤 15% |
+| `high_heroin` 海洛因·上头 | buff 60 s | 减伤 35% · 缓慢回血（+1.2/s）· 射速 -5% |
+| `nausea` 恶心 | debuff | 移速 -18% · 扩散 +25% · 禁冲刺 · 视野晃动 / 黄绿翻涌（`#fx-nausea`） |
+| `withdraw` 戒断 | debuff | 移速 -40% · 扩散 +45% · 射速 -15% · 禁冲刺 · 每秒 1.2 掉血 · 视野模糊 + 紫边翻涌（`#fx-withdraw`）· 每 6.5~10 秒发作一次眩晕 2~3.2 秒 |
+
+- 新增 `DRUGS` 表（coke 30 s / 戒断 30 s；meth 45 s / 35 s；heroin 60 s / 45 s 附带中毒 16 s）与 `DRUG_HIGH_IDS`；`DEBUFF_IDS`、`SCREEN_IDS` 同步登记。
+- `index.html` 增加 `#fx-withdraw / #fx-nausea / #fx-high` 三层，`hud.js` 的 `_updateStatusFx` 按状态剩余比例驱动透明度 + canvas 滤镜（模糊 / hue-rotate / 饱和度），状态栏 chip 自动显示「戒断 mm:ss / 恶心 mm:ss / 上头 mm:ss」。
+
+### 2. 道具 `public/js/items.js`
+
+| 道具 | 类别 | 说明 |
+|---|---|---|
+| `drug_coke` 可卡因 | drug · epic | 吸食 → 30 秒上头；窗口到期不续吸 → 30 秒戒断 |
+| `drug_meth` 冰毒 | drug · epic | 45 秒上头（减伤 15%）；到期 → 35 秒戒断 |
+| `drug_heroin` 海洛因 | drug · legendary | 60 秒上头（减伤 35% + 缓回）；到期 → 45 秒戒断 + 中毒 16 秒 |
+| `naloxone` 纳洛酮注射液 | med · rare | 立刻清除上头 / 戒断 / 恶心 / 眩晕并重置毒瘾计时（`player.purgeDrug()`） |
+| `taint_pill` 止痛药（散装） | med · **taint** | 掺毒假药：CT / 其他人看到的是普通「止痛药（散装）」；T 阵营显示 `☠ ⚠ 掺毒止痛药（T 自产）` 红框警示（`itemView(id, team)`）；吸食后必中：中毒 16 s + 戒断 25 s + 恶心 25 s + 眩晕 3.2 s |
+
+- 掉落来源（黑帮地带）：8 栋 T 产业楼室内新增「**黑帮补给柜**」（`terror.js` 调 `G.items.addSpot`，`tind_<kind>` 预设容器：掺毒假药 ×3 + 该产业特产毒品：化工厂可卡因 + 海洛因、军火厂 / 车行 / 兵营冰毒、钱庄 / 伪造工坊 / 走私码头掺毒假药…）；下水道 / 荒原遗迹区域表、`地下拳手` / `地下商贩` 尸体表也加入掺毒假药与毒品。
+- `ItemSystem` 新增 `_mkContainer / addSpot / _pv`；背包格子、搜刮列表、拿取读条都按当前阵营显示（T 视角见 `taint-t` 红框样式）。
+
+### 3. 玩家逻辑 `public/js/player.js`
+
+- `useDrug(kind)`：进入 / 重置「上头」窗口；换药会清掉上一种上头；戒断期内再吸一支 → 立刻清掉 withdraw / nausea 并重新计时（提示「压下了戒断反应」）。
+- `_tickDrug(dt)`（在步行 / 载具 / 列车三条路径都调用）：窗口倒计时 + 海洛因缓回；**窗口归零 → `_drugWithdraw()`**（清上头、加 withdraw + nausea +（海洛因）poison、进入戒断期，戒断期内周期发作眩晕）；`_stSwayAmp` 加入 withdraw / nausea 的方向晃动。
+- 开火：射速 `× _stFireMul()`（上头 / 戒断）；扩散乘 `_stSpreadMul()`（与实际准星一致）；后坐力 `× _stRecoilMul()`；受伤 `onHurt` 按毒品 `dmgTaken` 减伤。
+- 解除：`naloxone` → `purgeDrug()`；`cureStatus('withdraw')` / `cureDebuffs()` 同时清空 `drugW`。
+
+### 4. CT 补偿
+
+| 项 | 实现 |
+|---|---|
+| 制式火力 | 伤害 +15%（开火 `base` 系数）、射速 +10%（`_teamFireMul`）、备弹上限 +40%（`maxReserve`） |
+| 警用配发 | 单机选 CT 开局：防弹衣 50 + 头盔（开局提示文案） |
+| 城内警力支援 | 任意地点按 **J** → `copbuddy.ctBackup()`：警察局派 2 名巡警跟班赶来（自动向 T 据点守卫 / 暴徒开火），45 秒冷却，累计上限 4 名（`copbuddy.js` 新增 `_ctCd` 计时；HUD 跟班小卡显示 n/4） |
+
+### 5. 验证（无头 Chromium + SwiftShader，1280×720）
+
+- 阶段 1（T 阵营）：`tind_*` 补给柜 **8/8** 生成（如 `tind_arms → taint_pill×2 + drug_meth×1 + ammo_556×30`、`tind_chem → taint_pill×2 + drug_coke + drug_heroin`）；`_pv('taint_pill')` 在 T 下为 `⚠ 掺毒止痛药（T 自产）`（`taintShown:true`），CT 下为 `止痛药（散装）`（`taintShown:false`）。
+- 吸可卡因 → `statuses:[high_coke] moveMul 1.22 fire 1.15 recoil 0.8 spread 0.85 drugT 30`；窗口到期 → `statuses:[withdraw, nausea] drugW 30 moveMul 0.49 spread 1.81 fire 0.85`；再吸海洛因 → `statuses:[high_heroin] drugT 60`（戒断解除）。
+- CT 误服掺毒假药 → `statuses:[poison, nausea, withdraw, stun] drugW 25 moveMul 0.21 teamFire 1.1`；打纳洛酮 → withdraw / nausea / stun 清除，`drugW 0`。
+- CT 警力支援：第 1 次 `spawned 2 total 2`，冷却中再次呼叫被拒（`冷却中`），冷却清零后再呼 `total 4`。
+- 阶段 2（菜单选 CT 开局）：`team CT · armor 50 · helmet true · famas reserve 126（90×1.4）· teamFire 1.1`。
+- 全程 **0 pageerror / 0 console error**。
+- 实拍截图：`v423-screenshots/01_背包_T视角_识破掺毒品.png`、`02_背包_CT视角_掺毒品被伪装.png`、`03_戒断发作_恶心眩晕画面.png`、`04_CT误服掺毒假药_中毒戒断.png`、`05_CT警力支援_巡警跟班.png`、`06_CT开局_警用配发与提示.png`。
+- 版本号 5 处：`server.js` `VERSION = '4.23'` + 顶注释 v4.23 行、`package.json` `4.23.0` + description、`start.js` 头注释 + 兜底版本、`public/index.html` tagline + footer。

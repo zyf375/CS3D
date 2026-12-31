@@ -297,6 +297,23 @@ export class CopBuddySystem {
     return { ok: true, spawned: made, total: this.followers.length };
   }
 
+  // v4.23：CT 城内警力支援（任意地点按 J 呼叫）—— 45 秒冷却，一次把跟班补满到 4 名（2 名常规 + 2 名支援）
+  ctBackup() {
+    if (!this.enabled) return { ok: false, why: '警务系统未启用' };
+    const p = this.player; if (!p || !p.alive) return { ok: false, why: '你已阵亡，无法呼叫警力支援' };
+    if ((p.team || 'T') !== 'CT') { this.hud.notify('🚔 仅 CT 阵营可呼叫城内警力支援（T 按 K 是组织支援）', 'warn'); return { ok: false, why: '仅 CT 阵营' }; }
+    if ((this._ctCd || 0) > 0) { this.hud.notify(`🚔 警力支援冷却中（${Math.ceil(this._ctCd)} 秒）`, 'warn'); return { ok: false, why: '冷却中' }; }
+    const max = 4;   // CT 支援上限：4 名（2 常规 + 2 支援）
+    let made = 0;
+    while (this.followers.length < max && made < 2) { this._spawnFollower(this.followers.length); made++; }   // 每次 2 名，最多累计 4 名
+    this._ctCd = 45; this._ctCdMax = 45;
+    if (made === 0) { this.hud.notify(`🚔 警员跟班已满（${this.followers.length}/${max} 名）`, 'info'); return { ok: true, spawned: 0, total: this.followers.length, cd: this._ctCd }; }
+    this.hud.notify(`🚔 城内警力支援：警察局已派出 ${made} 名巡警赶来支援（共 ${this.followers.length}/${max} 名 · 自动向 T 据点守卫 / 暴徒开火 · 45 秒后再可呼叫）`, 'info');
+    if (this.sfx) this.sfx.play('pickup', { vol: 0.65 });
+    this._renderHud(); if (this.isOpen) this.render();
+    return { ok: true, spawned: made, total: this.followers.length, cd: this._ctCd };
+  }
+
   recallAll(silent = false) {
     const n = this.followers.length;
     if (!n) return 0;
@@ -451,6 +468,7 @@ export class CopBuddySystem {
   update(dt, t) {
     if (!this.enabled) return;
     this.t = t;
+    if (this._ctCd > 0) this._ctCd = Math.max(0, this._ctCd - dt);   // v4.23：CT 警力支援冷却
     // 派遣亭动画（光环呼吸 / 顶灯闪烁 / 光柱 / 终端屏）
     const rf = this._refs;
     if (rf) {

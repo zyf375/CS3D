@@ -34,7 +34,7 @@
   <div class="menu-wrap">
     <header class="menu-head">
       <div class="logo">CS<span>3D</span><em>// LAN</em></div>
-      <div class="tagline">v4.22 CPU 极速渲染 + T 组织产业楼 —— 软件渲染 / 弱 CPU 自动切「CPU 极速档」（画质下拉可选）：静态几何按 40m 格子合批成顶点色大网格，人物远景 LOD 替身，可破坏件 / 小物件 / 产业楼按距离 + 视锥剔除，重逻辑分频更新；T 组织 8 处产业据点改为真正可进入的楼房（墙 / 门 / 窗 / 屋顶造型 / 室内陈设 / 核心终端）</div></div></div>
+      <div class="tagline">v4.23 毒品 / 戒断系统 + 掺毒假药 + CT 补偿 —— 可卡因 / 冰毒 / 海洛因吸了会「上头」，窗口内必须再吸一支，否则戒断（恶心 · 眩晕 · 移速 -40% · 掉血）；黑帮地带（T 产业楼补给柜 / 下水道 / 地下拳手）摸出的「止痛药（散装）」CT 看不出掺毒、T 一眼识破；CT 制式火力（伤害 +15% / 射速 +10% / 备弹 +40% / 开局防弹衣 + 头盔）+ 按 J 呼叫城内警力支援</div></div></div></div>
     </header>
 
     <div class="menu-grid">
@@ -147,7 +147,7 @@
         <div class="tips" style="margin-top:10px">按 <kbd>F</kbd> 搜索发光的箱子 / 柜子（军需箱 / 医疗柜 / 工具箱 / 保险箱 / 金库大保险柜 / 办公桌抽屉 / 文件柜）——<b>搜索需要时间</b>，搜索时双手会伸进去翻找，移动或再按 F 会打断；搜完后箱盖 / 柜门 / 抽屉会真实打开，拿物品也有伸手抓取动作（越稀有越慢）；贵重品到商店「回收出售」换现金；办公室职员 / 前台 / 街头行人等 23 个 NPC 可在全城遇见；公寓楼外挂楼梯可上屋顶；所有可进入建筑的窗户玻璃都能打碎（枪 / 刀 / 爆炸），碎掉后朝窗跑就能翻窗穿过；楼内 / 地下 / 楼梯 / 高架脚步声与混响会自动切换。</div>
       </section>
     </div>
-    <footer class="menu-foot"><b>v4.22 CPU 极速渲染 + T 组织产业楼</b> —— 「让 CPU 也能跑起来」：静态合批 + 角色 LOD + 视锥/距离剔除 + 材质降级 + 重逻辑分频；T 组织 8 处产业（军火厂 / 化工厂 / 走私仓 / 地下钱庄 / 情报站 / 汽修厂 / 训练营 / 印刷厂）全部进楼房，有门有窗有室内陈设与核心终端</footer></footer></footer>
+    <footer class="menu-foot"><b>v4.23 毒品 / 戒断系统 + 掺毒假药 + CT 补偿</b> —— 三种毒品（可卡因 / 冰毒 / 海洛因）· 戒断症状（恶心 · 眩晕 · 视野模糊 · 掉血）· 纳洛酮解毒针 · T 自产掺毒假药（T 识破 / CT 伪装）· 8 栋 T 产业楼内「黑帮补给柜」· CT 警用配发 + J 呼叫警力支援</footer></footer></footer></footer>
   </div>
 </div>
 
@@ -169,6 +169,10 @@
   <div id="fx-adrenaline" class="fx-layer"></div>
   <div id="fx-regen" class="fx-layer"></div>
   <div id="fx-aegis" class="fx-layer"></div>
+  <!-- v4.23：毒品上头 / 戒断 / 恶心 -->
+  <div id="fx-withdraw" class="fx-layer"></div>
+  <div id="fx-nausea" class="fx-layer"></div>
+  <div id="fx-high" class="fx-layer"></div>
   <div id="status-bar"></div>
 
   <div id="hud-top">

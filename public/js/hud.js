@@ -23,6 +23,7 @@ export class Hud {
       statusBar: $('status-bar'),
       fx_bleed: $('fx-bleed'), fx_burn: $('fx-burn'), fx_frost: $('fx-frost'), fx_poison: $('fx-poison'), fx_choke: $('fx-choke'),
       fx_concuss: $('fx-concuss'), fx_stun: $('fx-stun'), fx_knockdown: $('fx-knockdown'), fx_adrenaline: $('fx-adrenaline'), fx_regen: $('fx-regen'), fx_aegis: $('fx-aegis'),
+      fx_withdraw: $('fx-withdraw'), fx_nausea: $('fx-nausea'), fx_high: $('fx-high'),   // v4.23：戒断 / 恶心 / 毒品上头
       killfeed: $('killfeed'), notify: $('notify-list'), chatLog: $('chat-log'), chatWrap: $('chat-input-wrap'), chatInput: $('chat-input'),
       hint: $('hint-bar'), banner: $('banner'), bannerMain: $('banner-main'), bannerSub: $('banner-sub'),
       death: $('death-screen'), deathInfo: $('death-info'), deathRespawn: $('death-respawn'),
@@ -224,11 +225,15 @@ export class Hud {
     set('adrenaline', a('adrenaline') * (0.48 + 0.14 * Math.sin(t * 3.2)));
     set('regen', a('regen') * (0.42 + 0.14 * Math.sin(t * 2.6)));
     set('aegis', p.guardT > 0 ? 0.55 + 0.2 * Math.sin(t * 4.2) : 0);
+    // v4.23：毒品 —— 戒断（紫边翻涌）/ 恶心（黄绿边）/ 上头（青粉速度边）
+    set('withdraw', a('withdraw') * (0.66 + 0.16 * Math.sin(t * 2.7) + 0.08 * Math.sin(t * 6.1)));
+    set('nausea', Math.max(a('nausea'), a('withdraw') * 0.8) * (0.50 + 0.18 * Math.sin(t * 4.3)));
+    set('high', Math.max(a('high_coke'), a('high_meth'), a('high_heroin')) * (0.42 + 0.14 * Math.sin(t * 5.5)));
     // canvas 滤镜（模糊 / 去饱和 / 增艳）
     const cv = document.getElementById('game');
     if (cv) {
       const f = [];
-      const blur = Math.max(a('concuss') * 2.2, a('knockdown') * 2.4, a('poison') * 0.9, a('stun') * 0.7, a('choked') * 1.0, (this.bloodOp || 0) > 0.55 ? 0.6 : 0);
+      const blur = Math.max(a('concuss') * 2.2, a('knockdown') * 2.4, a('poison') * 0.9, a('stun') * 0.7, a('choked') * 1.0, a('withdraw') * 2.6, a('nausea') * 0.8, (this.bloodOp || 0) > 0.55 ? 0.6 : 0);
       if (blur > 0.06) f.push(`blur(${blur.toFixed(2)}px)`);
       if (a('concuss') > 0.02) f.push(`grayscale(${(a('concuss') * 0.42).toFixed(2)})`);
       if (a('frost') > 0.02) f.push(`brightness(${(1 + a('frost') * 0.12).toFixed(2)}) contrast(${(1 + a('frost') * 0.10).toFixed(2)})`);
@@ -236,6 +241,9 @@ export class Hud {
       if (a('burn') > 0.02) f.push(`saturate(${(1 + a('burn') * 0.35).toFixed(2)})`);
       if (a('knockdown') > 0.02) f.push(`sepia(${(a('knockdown') * 0.22).toFixed(2)})`);
       if (a('poison') > 0.02) f.push(`hue-rotate(${(a('poison') * -12).toFixed(1)}deg)`);
+      if (a('withdraw') > 0.02) f.push(`hue-rotate(${(a('withdraw') * 28).toFixed(1)}deg) saturate(${(1 - a('withdraw') * 0.3).toFixed(2)})`);
+      if (a('nausea') > 0.02) f.push(`hue-rotate(${(a('nausea') * -18).toFixed(1)}deg) contrast(${(1 + a('nausea') * 0.08).toFixed(2)})`);
+      if (Math.max(a('high_coke'), a('high_meth'), a('high_heroin')) > 0.02) f.push(`saturate(${(1 + Math.max(a('high_coke'), a('high_meth'), a('high_heroin')) * 0.35).toFixed(2)})`);
       if ((this.bloodOp || 0) > 0.25 && !has.bleed) f.push(`saturate(${(1 - Math.min(0.3, this.bloodOp * 0.28)).toFixed(2)})`);
       const fs = f.join(' ');
       if (fs !== (this._stFilter || '')) { cv.style.filter = fs; this._stFilter = fs; }

@@ -688,6 +688,19 @@ body.spec-mode #notify-list { top: 96px; }
 #fx-adrenaline { background: radial-gradient(ellipse at center, transparent 42%, rgba(255, 60, 100, .50) 100%); }
 #fx-regen { background: radial-gradient(ellipse at center, transparent 40%, rgba(80, 255, 150, .46) 100%); }
 #fx-aegis { background: radial-gradient(ellipse at center, transparent 44%, rgba(80, 180, 255, .55) 100%); }
+/* v4.23：毒瘾戒断（紫绿翻涌 + 边缘压暗）/ 恶心（黄绿波浪边）/ 毒品上头（青粉速度线） */
+#fx-withdraw { background:
+  radial-gradient(ellipse at center, transparent 26%, rgba(120, 40, 160, .42) 72%, rgba(40, 8, 60, .82) 100%),
+  radial-gradient(circle at 30% 30%, rgba(150, 255, 90, .18) 0%, transparent 45%),
+  radial-gradient(circle at 70% 70%, rgba(200, 100, 255, .22) 0%, transparent 50%); }
+#fx-nausea { background:
+  radial-gradient(ellipse at 50% 45%, transparent 30%, rgba(190, 255, 70, .30) 78%, rgba(110, 160, 20, .62) 100%),
+  linear-gradient(180deg, rgba(180, 230, 60, .10) 0%, transparent 22%, transparent 78%, rgba(180, 230, 60, .14) 100%); }
+#fx-high { background:
+  radial-gradient(ellipse at center, transparent 46%, rgba(80, 240, 255, .34) 88%, rgba(255, 90, 220, .46) 100%); }
+/* 掺毒假药：T 阵营在背包 / 搜刮面板里一眼识破（红框 + 警示色） */
+.inv-tile.taint-t, .loot-row.taint-t { border-color: #ff5a6e !important; box-shadow: 0 0 10px rgba(255, 60, 90, .55) inset; }
+.inv-tile.taint-t .it-n, .loot-row.taint-t .lr-name { color: #ff8f9c; }
 
 #status-bar { position: absolute; left: 50%; top: 92px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 76vw; }
 .st-chip { position: relative; display: flex; align-items: center; gap: 5px; padding: 3px 9px 6px; background: rgba(8, 10, 16, .82); border: 1px solid rgba(255, 255, 255, .16); border-radius: 8px; font-family: var(--mono); font-size: 12px; color: #e8f0ff; overflow: hidden; backdrop-filter: blur(3px); }

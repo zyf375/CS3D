@@ -1,7 +1,7 @@
 // 本地玩家：第一人称控制、物理、全部武器 / 弹药逻辑（弹匣-备弹-换弹-后坐力-扩散-穿墙-开镜-霰弹-近战-投掷物-购买）
 import * as THREE from 'three';
 import { WEAPONS, DEFAULT_PISTOL, NADE_ORDER, createViewModel } from './weapons.js';
-import { STATUS, DOT_IDS, DEBUFF_IDS, statusName, statusIcon } from './status.js';   // v4.0：状态系统（运动 / 画面 / 持续伤害）
+import { STATUS, DOT_IDS, DEBUFF_IDS, DRUGS, DRUG_HIGH_IDS, statusName, statusIcon } from './status.js';   // v4.0：状态系统（运动 / 画面 / 持续伤害）
 
 // v3.7：投掷物背包（8 种手雷）+ C4
 const NEW_NADES = () => ({ he: 0, frag: 0, flash: 0, stun: 0, smoke: 0, molotov: 0, incendiary: 0, decoy: 0, gas: 0, cryo: 0 });
@@ -50,6 +50,8 @@ export class Player {
     this.destruct = null; this.build = null; this.buildActive = false;   // v2.0：可破坏场景 / 搭建掩体（由 main 注入）
     this.painT = 0; this.adrenT = 0;              // 止痛药（减伤 30%）/ 肾上腺素（移速 +25%）剩余秒数
     this.coffeeT = 0;                             // v1.7：罐装咖啡（移速 +12%）剩余秒数
+    // v4.23：毒瘾系统 —— drugKind/drugT = 当前毒品与「上头」窗口剩余秒数（到期不续吸 → 戒断 withdraw + nausea）；drugW = 戒断剩余秒数
+    this.drugKind = ''; this.drugT = 0; this.drugDur = 0; this.drugW = 0; this.drugWmax = 0; this._wdT = 0; this._drugRegenAcc = 0;
     // v3.1：功能道具状态 —— 指南针 / 御空锁 / 滑翔翼 / 抓钩 / 光学迷彩 / 脉冲雷达 / 开锁器 / 弹簧靴 / 护盾
     this.compassT = 0; this.compassMax = 30; this.compassTarget = null;
     this.hoverT = 0; this.gliderT = 0; this.cloakT = 0; this.scanT = 0; this.scanR = 50;
@@ -314,7 +316,7 @@ export class Player {
   }
 
   /* ══════════════════════════ v3.5：徽章系统（技能即徽章） ══════════════════════════ */
-  maxReserve(def) { return Math.round((def.reserve || 0) * ((this.chPass && this.chPass.reserveMul) || 1)); }   // 弹药徽章：备弹上限 +40%
+  maxReserve(def) { return Math.round((def.reserve || 0) * ((this.chPass && this.chPass.reserveMul) || 1) * (this.team === 'CT' ? 1.4 : 1)); }   // v4.23：CT 制式备弹 +40%   // 弹药徽章：备弹上限 +40%
 
   syncCharms() { if (this.netSend) this.netSend({ t: 'charms', list: this.charms.slice(0, MAX_CHARMS) }); }
 
@@ -853,6 +855,11 @@ export class Player {
       m = { ...m, hp: Math.min(100, m.hp + Math.round(dmgIn * 0.3)) };
       this.hud.notify('止痛药生效：本次伤害 -30%', '');
     }
+    // v4.23 毒品上头：冰毒减伤 15% / 海洛因减伤 35%
+    if (this.drugT > 0 && dmgIn > 0 && m.hp > 0) {
+      const DD = DRUGS[this.drugKind];
+      if (DD && DD.dmgTaken < 1) { m = { ...m, hp: Math.min(100, m.hp + Math.round(dmgIn * (1 - DD.dmgTaken))) }; }
+    }
     // v3.1 应急护盾发生器：6 秒内受到的伤害 -35%
     if (this.guardT > 0 && dmgIn > 0 && m.hp > 0) {
       m = { ...m, hp: Math.min(100, m.hp + Math.round(dmgIn * 0.35)) };
@@ -928,17 +935,82 @@ export class Player {
   cureStatus(id, silent = false) {
     const s = this.st[id]; if (!s) return false;
     delete this.st[id];
+    if (id === 'withdraw') { this.drugW = 0; this._wdT = 0; }   // v4.23：解戒断 = 毒瘾计时清空
     if (this.netSend) this.netSend({ t: 'cure', id });   // v4.0 联机：通知服务器同步解除
     if (!silent) { const d = STATUS[id]; this.hud.notify(`✔ ${d ? d.name : id} 已解除`, 'kill'); if (this.hud.statusPulse) this.hud.statusPulse('cure'); }
     return true;
   }
   cureDebuffs(list) {
     let n = 0; const ids = list || DEBUFF_IDS;
-    for (const id of ids) { if (this.st[id]) { delete this.st[id]; n++; } }
+    for (const id of ids) { if (this.st[id]) { delete this.st[id]; if (id === 'withdraw') { this.drugW = 0; this._wdT = 0; } n++; } }
     if (n && this.netSend) this.netSend({ t: 'cure', all: 1 });   // v4.0 联机：通知服务器清空全部负面状态
     if (n) { this.hud.notify(`✔ 清除了 ${n} 项负面状态`, 'kill'); this.sfx.play('pickup', { vol: 0.6 }); if (this.hud.statusPulse) this.hud.statusPulse('cure'); }
     return n;
   }
+  /* ══════════════ v4.23：毒品 / 戒断 ══════════════ */
+  // 吸食毒品：进入「上头」窗口并重置戒断；戒断期内再吸一支 → 立刻缓解并重新计时
+  useDrug(kind) {
+    const D = DRUGS[kind]; if (!D || !this.alive) return { ok: false, why: '无法使用' };
+    const wasW = this.drugW > 0 || this.hasStatus('withdraw') || this.hasStatus('nausea');
+    const same = this.drugKind === kind && this.drugT > 0;
+    // 换药 / 首吸：清掉其它毒品的上头状态
+    for (const id of DRUG_HIGH_IDS) if (id !== D.high && this.st[id]) { delete this.st[id]; }
+    if (this.st.withdraw) delete this.st.withdraw;
+    if (this.st.nausea) delete this.st.nausea;
+    this.drugW = 0; this._wdT = 0;
+    if (D.high) {
+      this.drugKind = kind; this.drugT = D.dur; this.drugDur = D.dur;
+      this.addStatus(D.high, D.dur, { silent: !!same });
+      if (same) this.hud.notify(`${STATUS[D.high].ico} ${D.name}：续上了 —— 上头窗口重置为 ${D.dur} 秒`, 'kill');
+    } else {
+      this.drugKind = ''; this.drugT = 0;   // 掺毒假药：没有上头，只有毒
+    }
+    return { ok: true, wasW, same };
+  }
+  // 「上头」窗口倒计时 + 海洛因缓回 + 戒断期内周期性眩晕 / 干呕
+  _tickDrug(dt) {
+    if (!this.alive) return;
+    if (this.drugT > 0) {
+      this.drugT = Math.max(0, this.drugT - dt);
+      const D = DRUGS[this.drugKind];
+      if (D && D.regen > 0 && this.hp > 0 && this.hp < 100) {
+        this._drugRegenAcc += D.regen * dt;
+        if (this._drugRegenAcc >= 1) { const h = Math.floor(this._drugRegenAcc); this._drugRegenAcc -= h; if (this.solo || !this.netSend) { this.hp = Math.min(100, this.hp + h); this.hud.setVital(this.hp, this.armor, this.helmet); } else this.netSend({ t: 'heal', hp: h, armor: 0 }); }
+      }
+      if (this.drugT <= 0 && this.alive) this._drugWithdraw();
+    } else if (this.drugW > 0) {
+      this.drugW = Math.max(0, this.drugW - dt);
+      this._wdT -= dt;
+      if (this._wdT <= 0) {
+        this._wdT = 6.5 + Math.random() * 3.5;
+        if (this.hasStatus('withdraw')) { this.addStatus('stun', 2.0 + Math.random() * 1.2, { silent: true }); this.sfx.play('pain_breath', { vol: 0.45, rate: 0.75 }); this.hud.notify('🥀 戒断发作：一阵天旋地转（眩晕）', 'warn'); }
+      }
+    }
+  }
+  // 上头窗口到期 —— 进入戒断（恶心 + 戒断 + 海洛因附带中毒掉血）
+  _drugWithdraw() {
+    const kind = this.drugKind; const D = DRUGS[kind] || DRUGS.coke;
+    this.drugKind = ''; this.drugT = 0;
+    for (const id of DRUG_HIGH_IDS) if (this.st[id]) delete this.st[id];
+    const w = D.wdur || 30;
+    this.drugW = w; this.drugWmax = w; this._wdT = 3.5;
+    this.addStatus('withdraw', w, { silent: true });
+    this.addStatus('nausea', w, { silent: true });
+    if (D.purge) this.addStatus('poison', D.purge, { silent: true });
+    this.hud.notify(`🥀 ${D.name} 药效过了 → 毒瘾戒断发作（${w} 秒）：恶心 · 眩晕 · 移速 -40% · 掉血${D.purge ? ' · 中毒' : ''}！快再吸一支，或打「纳洛酮」`, 'warn');
+    this.sfx.play('status_bad', { vol: 0.7 });
+    if (this.hud.statusPulse) this.hud.statusPulse('withdraw');
+  }
+  // 纳洛酮：清掉毒瘾计时 + 上头 / 戒断 / 恶心
+  purgeDrug() {
+    for (const id of [...DRUG_HIGH_IDS, 'withdraw', 'nausea', 'stun']) if (this.st[id]) delete this.st[id];
+    this.drugKind = ''; this.drugT = 0; this.drugW = 0; this._wdT = 0;
+  }
+  // 射速倍率：血怒 +30%；毒品上头（可卡因 +15% / 冰毒 +20%）；戒断 -15%
+  _stFireMul() { let m = 1; for (const id in this.st) { const s = this.st[id], d = STATUS[id]; if (s && s.t > 0 && d && d.fireMul) m *= d.fireMul; } return m; }
+  _stRecoilMul() { let m = 1; for (const id in this.st) { const s = this.st[id], d = STATUS[id]; if (s && s.t > 0 && d && d.recoilMul) m *= d.recoilMul; } return m; }
+  // CT 制式强化：伤害 +15% / 射速 +10% / 备弹 +40%
+  _teamFireMul() { return this.team === 'CT' ? 1.10 : 1; }
   addRegen(dur) { this.regenT = Math.max(this.regenT || 0, dur); const d = STATUS.regen; this.hud.notify(`${d.ico} 再生：${dur} 秒内每秒回复 2 点生命`, 'kill'); }
   _stMoveMul() { let m = 1; for (const id in this.st) { const s = this.st[id], d = STATUS[id]; if (s && s.t > 0 && d && d.move) m *= d.move; } return m; }
   _stSpreadMul() { let m = 1; for (const id in this.st) { const s = this.st[id], d = STATUS[id]; if (s && s.t > 0 && d && d.spread) m *= d.spread; } return m; }
@@ -951,6 +1023,8 @@ export class Player {
     if (this.st.stun) { k = clamp(this.st.stun.t / Math.max(0.2, this.st.stun.max || 1), 0, 1); a += Math.sin(time * 3.7) * 0.55 * k; }
     if (this.st.concuss) { k = clamp(this.st.concuss.t / Math.max(0.2, this.st.concuss.max || 1), 0, 1); a += Math.sin(time * 1.9) * 0.16 * k; }
     if (this.st.poison) { k = clamp(this.st.poison.t / Math.max(0.2, this.st.poison.max || 1), 0, 1); a += Math.sin(time * 2.3) * 0.14 * k; }
+    if (this.st.withdraw) { k = clamp(this.st.withdraw.t / Math.max(0.2, this.st.withdraw.max || 1), 0, 1); a += Math.sin(time * 2.9) * 0.34 * k + Math.sin(time * 7.1) * 0.08 * k; }
+    if (this.st.nausea) { k = clamp(this.st.nausea.t / Math.max(0.2, this.st.nausea.max || 1), 0, 1); a += Math.sin(time * 3.3) * 0.16 * k; }
     return a;
   }
   // HUD 状态栏数据：新负面状态 st + 旧 buff 计时字段统一成列表
@@ -959,6 +1033,8 @@ export class Player {
     const add = (id, t, extra) => { const d = STATUS[id]; if (!d || !(t > 0)) return; out.push({ id, t, max: (extra && extra.max) || Math.max(t, d.max || t), pow: (extra && extra.pow) || 1, def: d }); };
     add('adrenaline', this.adrenT); add('painkiller', this.painT); add('coffee', this.coffeeT);
     add('aegis', this.guardT); add('cloak', this.cloakT); add('regen', this.regenT); add('fury', this.furyT); add('ward', this.wardT);
+    // v4.23：毒瘾戒断倒计时（无 withdraw 状态时也显示在状态栏）
+    if (this.drugW > 0 && !this.st.withdraw) add('withdraw', this.drugW, { max: this.drugWmax || this.drugW });
     for (const id in this.st) { const s = this.st[id]; if (s && s.t > 0 && STATUS[id]) add(id, s.t, { max: s.max, pow: s.pow }); }
     // 服务端把 choke 等写成 % 计时
     return out;
@@ -1025,7 +1101,7 @@ export class Player {
     if (!(this.solo || !this.netSend)) return;   // 联机由服务器结算
     this.hp = Math.max(0, this.hp - amt);
     this.hud.setVital(this.hp, this.armor, this.helmet);
-    const nm = { bleed: '流血', burn: '燃烧', poison: '中毒', frost: '冻伤' }[kind] || '持续伤害';
+    const nm = { bleed: '流血', burn: '燃烧', poison: '中毒', frost: '冻伤', withdraw: '戒断' }[kind] || '持续伤害';
     const nowT = performance.now() / 1000;
     if (!this._dotSndT || nowT - this._dotSndT > 0.35) {
       this._dotSndT = nowT;
@@ -1105,7 +1181,7 @@ export class Player {
     st.ammo.mag -= 1;
     if (time - st.lastShot > 0.45) { st.spray = 0; this.recoilDir = Math.random() < 0.5 ? 1 : -1; }
     st.spray += 1; st.lastShot = time;
-    st.nextShot = time + 60 / (def.rpm * (this.furyT > 0 ? 1.3 : 1));       // v3.5 血怒：射速 +30%
+    st.nextShot = time + 60 / (def.rpm * (this.furyT > 0 ? 1.3 : 1) * this._stFireMul() * this._teamFireMul());       // v3.5 血怒 +30%；v4.23 毒品上头 / 戒断；CT 制式射速 +10%
 
     const camPos = this.camera.position;
     const origin = new THREE.Vector3(camPos.x, camPos.y, camPos.z);
@@ -1124,6 +1200,7 @@ export class Player {
     if (this.role === 'sniper' && this.skillT > 0) spread *= 0.3;    // v1.9 屏息凝神：扩散 -70%
     spread *= (this.chPass.spread || 1);                              // v3.5 鹰眼徽章：扩散 -25%
     if (this.wounds.armL || this.wounds.armR) spread *= this.severedLocal.armL || this.severedLocal.armR ? 1.55 : 1.22;   // v3.9：手臂受伤 / 断臂 → 扩散变大
+    spread *= this._stSpreadMul();   // v4.23：状态扩散倍率（含毒品 / 戒断）与准星一致
     st.spreadGrow = Math.min(4.2, st.spreadGrow + (def.shotSpread || 0));
 
     const pellets = def.pellets || 1;
@@ -1157,7 +1234,7 @@ export class Player {
         else if (res.dyn && res.dyn.kind === 'vehicle' && this.vehdmg) this.vehdmg.bulletHit(res.dyn.ref, res.hit.point, dir, def, res.dist);
       } else if (res.kind === 'player') {
         const falloff = Math.pow(def.rangeMod, res.dist / 12);
-        const base = def.damage * falloff * res.penFactor;
+        const base = def.damage * falloff * res.penFactor * (this.team === 'CT' ? 1.15 : 1);   // v4.23：CT 制式火力 +15%
         let agg = hitsAgg.get(res.id);
         if (!agg) { agg = { dmg: 0, part: res.part, id: res.id, point: res.point, remote: res.remote, hs: false }; hitsAgg.set(res.id, agg); }
         if (pellets > 1) {
@@ -1201,7 +1278,7 @@ export class Player {
       this.physics.ejectCasing(ep, right, fwd, false, { x: this.vel.x, z: this.vel.z });
     }
 
-    let kickMul = (this.crouch ? 0.82 : 1) * (this.role === 'sniper' && this.skillT > 0 ? 0.3 : 1);   // v1.9 屏息凝神：后坐力 -70%
+    let kickMul = (this.crouch ? 0.82 : 1) * (this.role === 'sniper' && this.skillT > 0 ? 0.3 : 1) * this._stRecoilMul();   // v4.23：毒品后坐力倍率   // v1.9 屏息凝神：后坐力 -70%
     if (this.wounds.armL || this.wounds.armR) kickMul *= this.severedLocal.armL || this.severedLocal.armR ? 1.65 : 1.3;   // v3.9：手臂受伤 / 断臂 → 后坐力更大
     const kickV = def.recoilV * (0.82 + Math.random() * 0.36) * kickMul;
     const hp = H_PATTERN[Math.min(st.spray, H_PATTERN.length - 1)] * this.recoilDir;
@@ -1688,7 +1765,7 @@ export class Player {
       if (this.adrenT > 0) this.adrenT = Math.max(0, this.adrenT - dt);
       if (this.coffeeT > 0) this.coffeeT = Math.max(0, this.coffeeT - dt);
       if (this.cloakT > 0) { this.cloakT = Math.max(0, this.cloakT - dt); if (!this.cloakT && this.netSend) this.netSend({ t: 'fx', kind: 'cloak', dur: 0 }); }
-      this._tickStatuses(dt, time);
+      this._tickDrug(dt); this._tickStatuses(dt, time);
       this.crouch = false;
       if (this.vm) this.vm.visible = false;
       for (let i = this.fireZones.length - 1; i >= 0; i--) { if (time > this.fireZones[i].until) this.fireZones.splice(i, 1); }
@@ -1713,7 +1790,7 @@ export class Player {
       if (this.bootsT > 0) this.bootsT = Math.max(0, this.bootsT - dt);
       if (this.lootBoostT > 0) this.lootBoostT = Math.max(0, this.lootBoostT - dt);
       if (this.cloakT > 0) { this.cloakT = Math.max(0, this.cloakT - dt); if (!this.cloakT && this.netSend) this.netSend({ t: 'fx', kind: 'cloak', dur: 0 }); }
-      this._tickStatuses(dt, time);   // v4.0：载具中同样结算状态 / 持续伤害
+      this._tickDrug(dt); this._tickStatuses(dt, time);   // v4.0：载具中同样结算状态 / 持续伤害
       const stV = this.wstate;
       if (stV.drawing > 0) stV.drawing = Math.max(0, stV.drawing - dt);
       if (stV.reloading > 0) {
@@ -1734,6 +1811,7 @@ export class Player {
     if (this.painT > 0) this.painT = Math.max(0, this.painT - dt);
     if (this.adrenT > 0) this.adrenT = Math.max(0, this.adrenT - dt);
     if (this.coffeeT > 0) this.coffeeT = Math.max(0, this.coffeeT - dt);
+    this._tickDrug(dt);   // v4.23：毒瘾窗口 / 戒断
     // v3.1：功能道具计时
     if (this.compassT > 0) {
       this.compassT = Math.max(0, this.compassT - dt);

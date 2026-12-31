@@ -22,6 +22,11 @@ export const STATUS = {
     desc: '身处烟雾中：视野灰蒙、移速 -12%、扩散 +15%、不停咳嗽' },
   flash:     { name: '致盲',     ico: '✦',  color: '#ffffff', debuff: true, max: 5,  dps: 0,   move: 0.80, screen: 'flash', blocksDash: true,
     desc: '闪光弹致盲：白屏期间移速 -20%、无法冲刺' },
+  // ── v4.23：毒品 / 戒断 ──
+  nausea:    { name: '恶心',     ico: '🤢', color: '#b6ff6a', debuff: true, max: 30, dps: 0,   move: 0.82, screen: 'nausea', blocksDash: true, spread: 1.25, wobble: 0.12, sway: 0.05,
+    desc: '恶心反胃：移速 -18%、扩散 +25%、无法冲刺、视野阵阵翻涌；再吸一支毒品可缓解，或打「纳洛酮」' },
+  withdraw:  { name: '戒断',     ico: '🥀', color: '#d08cff', debuff: true, max: 45, dps: 1.2, move: 0.60, screen: 'withdraw', blocksDash: true, spread: 1.45, fireMul: 0.85, wobble: 0.26, sway: 0.08, blur: 2.6,
+    desc: '毒瘾戒断发作：移速 -40%、扩散 +45%、无法冲刺、视野模糊晃动、持续掉血并间歇眩晕；再吸一支可缓解，或打「纳洛酮」解毒' },
   // ── 正面状态（buff）──
   adrenaline:{ name: '兴奋',     ico: '⚡', color: '#ffb23d', buff: true, max: 14, screen: 'adrenaline', move: 1.25,
     desc: '肾上腺素生效：移速 +25%、视野边缘速度线；服用瞬间解除眩晕 / 脑震荡 / 冻伤 / 倒地' },
@@ -39,14 +44,30 @@ export const STATUS = {
     desc: '血怒：移速 +22%、射速 +30%' },
   ward:      { name: '圣盾',     ico: '🛡',  color: '#ffe27a', buff: true, max: 8,  screen: 'ward',
     desc: '圣盾护罩：受到的伤害 -25%' },
+  // ── v4.23：毒品「上头」（窗口内很强，到期不续吸 → 戒断）──
+  high_coke:  { name: '可卡因·上头', ico: '❄', color: '#7ff3ff', buff: true, max: 30, screen: 'high_coke', move: 1.22, spread: 0.85, fireMul: 1.15, recoilMul: 0.80,
+    desc: '可卡因上头：移速 +22% · 射速 +15% · 扩散 -15% · 后坐力 -20%；30 秒内必须再吸一支，否则进入「戒断」' },
+  high_meth:  { name: '冰毒·上头', ico: '⚡', color: '#ff9df0', buff: true, max: 45, screen: 'high_meth', move: 1.15, fireMul: 1.20,
+    desc: '冰毒上头：移速 +15% · 射速 +20% · 减伤 15%；45 秒内必须再吸一支，否则进入「戒断」' },
+  high_heroin:{ name: '海洛因·上头', ico: '☁', color: '#c8a2ff', buff: true, max: 60, screen: 'high_heroin', fireMul: 0.95, recoilMul: 1.10,
+    desc: '海洛因上头：减伤 35% · 痛觉屏蔽 · 缓慢回血；60 秒内必须再吸一支，否则进入重度「戒断」' },
 };
+
+// v4.23：毒品表（kind → 上头状态 / 窗口时长 / 戒断时长 / 减伤 / 回血）
+export const DRUGS = {
+  coke:   { name: '可卡因', high: 'high_coke',   dur: 30, wdur: 30, dmgTaken: 1.00, regen: 0,   fireMul: 1.15, recoilMul: 0.80 },
+  meth:   { name: '冰毒',   high: 'high_meth',   dur: 45, wdur: 35, dmgTaken: 0.85, regen: 0,   fireMul: 1.20, recoilMul: 1.00 },
+  heroin: { name: '海洛因', high: 'high_heroin', dur: 60, wdur: 45, dmgTaken: 0.65, regen: 1.2, fireMul: 0.95, recoilMul: 1.10, purge: 16 },
+  taint:  { name: '掺毒假药', high: null,         dur: 0,  wdur: 25, dmgTaken: 1.00, regen: 0,   fireMul: 1.00, recoilMul: 1.00 },
+};
+export const DRUG_HIGH_IDS = ['high_coke', 'high_meth', 'high_heroin'];
 
 // 会产生持续伤害（DoT）的状态
 export const DOT_IDS = ['bleed', 'burn', 'poison', 'frost'];
 // 可被治疗道具清除的负面状态总表
-export const DEBUFF_IDS = ['bleed', 'burn', 'poison', 'frost', 'stun', 'concuss', 'knockdown', 'choked', 'flash'];
+export const DEBUFF_IDS = ['bleed', 'burn', 'poison', 'frost', 'stun', 'concuss', 'knockdown', 'choked', 'flash', 'withdraw', 'nausea'];
 // 会写进 HUD 屏幕层的 id（与 index.html #fx-<id> 对应）
-export const SCREEN_IDS = ['bleed', 'burn', 'poison', 'frost', 'stun', 'concuss', 'knockdown', 'choked', 'adrenaline', 'painkiller', 'coffee', 'aegis', 'cloak', 'regen', 'fury', 'ward'];
+export const SCREEN_IDS = ['bleed', 'burn', 'poison', 'frost', 'stun', 'concuss', 'knockdown', 'choked', 'adrenaline', 'painkiller', 'coffee', 'aegis', 'cloak', 'regen', 'fury', 'ward', 'withdraw', 'nausea', 'high_coke', 'high_meth', 'high_heroin'];
 
 export function statusDef(id) { return STATUS[id] || null; }
 export function statusName(id) { const d = STATUS[id]; return d ? d.name : id; }
