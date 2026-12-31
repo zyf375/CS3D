@@ -1,0 +1,21 @@
+name: import-delta
+on: push
+permissions:
+  contents: write
+jobs:
+  imp:
+    if: contains(github.event.head_commit.message, '[import]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: fetch delta
+        run: |
+          curl -sSL -o /tmp/d.zip "https://aka.doubaocdn.com/s/0yxvbb5Kfy"
+          unzip -o /tmp/d.zip -d .
+      - name: commit
+        run: |
+          git config user.name import-bot
+          git config user.email bot@users.noreply.github.com
+          git add -A
+          git commit -m 'v4.24 网络层 3.0' || true
+          git push
