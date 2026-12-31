@@ -40,10 +40,10 @@ export class NpcSystem {
       const id = 'npc' + (++this.seq);
       // v2.5：地下 / 新增点位可直接指定身份（roleName：研究员 / 守墓人 / 地铁职员 / 地下拳手 / 下水道工人 …）
       const role = sp.roleName || (sp.role === 'reception' ? '前台接待' : (sp.kind === 'sit' ? '办公职员' : (sp.role === 'staff' ? '安保人员' : (REGION_ROLE[sp.region] || '访客'))));
-      const styleIdx = (this.seq * 3 + 1) % 16;
+      const styleIdx = (this.seq * 3 + 1) % 24;
       const y0 = (sp.y !== undefined) ? sp.y : (this.map.floorHeight ? (this.map.floorHeight(sp.x, sp.z, 0.25, 0.3) || 0) : 0);   // 室内地面 0.15 / 室外 0
       let styleStr = sp.style || null;
-      if (!styleStr) { const uni = roleUniform(role); if (uni) { let h2 = 2166136261; for (let i = 0; i < (role + id).length; i++) { h2 ^= (role + id).charCodeAt(i); h2 = Math.imul(h2, 16777619); } styleStr = npcStyleFor((h2 >>> 0) % 16, uni, role); } }
+      if (!styleStr) { const uni = roleUniform(role); if (uni) { let h2 = 2166136261; for (let i = 0; i < (role + id).length; i++) { h2 ^= (role + id).charCodeAt(i); h2 = Math.imul(h2, 16777619); } styleStr = npcStyleFor((h2 >>> 0) % 24, uni, role); } }
       const r = this._add(id, role, sp.x, y0, sp.z, sp.yaw || 0, styleIdx, styleStr);   // v4.1：每店专属造型/制服色
       const n = { id, r, kind: sp.kind === 'sit' ? 'sit' : 'stand', x: sp.x, z: sp.z, y: y0, yaw: sp.yaw || 0, home: [sp.x, sp.z, sp.yaw || 0], phase: Math.random() * 6.28, desk: sp.desk || null, respawnT: 0, region: sp.region || 'inner', role };
       r.npcData = n;
@@ -88,7 +88,7 @@ export class NpcSystem {
 
   _add(id, name, x, y, z, yaw, styleIdx, styleStr) {
     // v4.2：补上职业分类后缀（-r chef/clerk/guard/worker…），决定服装层 / 道具 / 姿态 / 帽饰
-    let ss = styleStr || npcStyleFor(styleIdx % 16, null, name);
+    let ss = styleStr || npcStyleFor(styleIdx % 24, null, name);
     if (ss.indexOf('-r') < 0) { const rc = roleCat(name); if (rc) ss += '-r' + rc; }
     const r = this.remote.upsert(id, { name, team: 'CT', npc: true, npcStyle: ss });
     r.fixed = true; r.npc = true; r.cop = false; r.dummyHome = null;

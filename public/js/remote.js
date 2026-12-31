@@ -154,7 +154,7 @@ export const NPC_PALETTES = [
 
 /* v4.1：解析 NPC 造型串 'civilian{idx}' 或 'civilian{idx}-u{HEX}'（制服色） */
 function _npcInfo(style) {
-  const idx = (parseInt(style.slice(8), 10) || 0) % 16;
+  const idx = (parseInt(style.slice(8), 10) || 0) % 24;   // v4.20：NPC 造型扩到 24 套
   const m = /-u([0-9a-fA-F]{6})/.exec(style);
   const c = /-r([a-z]+)/.exec(style);
   return { idx, uni: m ? parseInt(m[1], 16) : null, cat: c ? c[1] : null };
@@ -164,9 +164,10 @@ function _npcInfo(style) {
 // T（恐怖分子）5 套：t_hair / t_cap / t_beanie 三套「不戴头盔」（只露头发 / 棒球帽 / 冷帽），t_band 红头巾+面罩，t_shemagh 格纹头巾+墨镜
 // CT（反恐精英）4 套：ct_helmet 战术头盔，ct_balaclava 头盔+巴拉克拉法面罩，ct_cap 棒球帽+耳机（不戴头盔），ct_beanie 冷帽+护目镜（不戴头盔）
 // 警员 2 套：cop_hat 大檐帽+墨镜，cop_bare 大檐帽+胡须
+// v4.20：T 8 套 / CT 8 套（原 5 / 4），NPC 平民 24 套（原 16）
 export const CHAR_VARIANTS = {
-  T:  ['t_hair', 't_cap', 't_band', 't_beanie', 't_shemagh'],
-  CT: ['ct_helmet', 'ct_balaclava', 'ct_cap', 'ct_beanie'],
+  T:  ['t_hair', 't_cap', 't_band', 't_beanie', 't_shemagh', 't_buzz', 't_glasses', 't_cap_green'],
+  CT: ['ct_helmet', 'ct_balaclava', 'ct_cap', 'ct_beanie', 'ct_helmet_v', 'ct_shemagh', 'ct_bandana', 'ct_beanie_d'],
 };
 export const VARIANT_DEFS = {
   t_hair:    { label: '红头带·短乱发（不戴头盔）', head: 'none',    hair: 'messy', hairCol: 0x19130f, beard: 'full', headband: 0xb23a2c, skin: 0xc08a62, shirt: 0xa9845a, pants: 0x56483a, shortSleeve: true, build: 1.0 },
@@ -180,6 +181,14 @@ export const VARIANT_DEFS = {
   ct_beanie:    { label: '冷帽 + 护目镜（不戴头盔）', head: 'beanie', beanieCol: 0x1c242f, goggles: true, scarf: 0x232d3a, hair: 'short', skin: 0xe2b48c, build: 1.0 },
   cop_hat:  { label: '警员 · 大檐帽 + 墨镜', head: 'pcap', sunglasses: true, hair: 'short', skin: 0xe2b48c, build: 1.0 },
   cop_bare: { label: '警员 · 大檐帽 + 胡须', head: 'pcap', mustache: true, beard: 'stubble', hair: 'short', skin: 0xd9a67f, build: 1.0 },
+  // v4.20 新增 3 套 T + 4 套 CT
+  t_buzz:      { label: '寸头 · 墨镜 · 短袖背心', head: 'none', hair: 'buzz', hairCol: 0x120e0b, beard: 'stubble', sunglasses: true, skin: 0xa8734b, shirt: 0x4b5a3c, pants: 0x4a4034, shortSleeve: true, build: 1.04 },
+  t_glasses:   { label: '短发 · 眼镜 · 格纹衬衫', head: 'none', hair: 'short', hairCol: 0x241a12, glasses: true, beard: 'short', skin: 0xd0a078, shirt: 0x8a5a3a, pants: 0x3c3a40, build: 1.0 },
+  t_cap_green: { label: '军绿棒球帽 · 络腮胡', head: 'cap', capCol: 0x3c4a2c, hair: 'short', hairCol: 0x1a1410, beard: 'full', skin: 0xbb855c, shirt: 0x6e6248, pants: 0x4a4234, build: 1.03 },
+  ct_helmet_v:  { label: '战术头盔 · 护目镜翻起 · 胡须', head: 'helmet', gogglesUp: true, headset: true, beard: 'short', hair: 'short', skin: 0xd8a67c, build: 1.02 },
+  ct_shemagh:   { label: '沙色头巾 · 战术耳机', head: 'shemagh', headset: true, scarf: 0x7a6a4a, hair: 'short', hairCol: 0x201812, skin: 0xdcae84, shirt: 0x5a5f4a, pants: 0x3a3d34, build: 0.99 },
+  ct_bandana:   { label: '战术头巾 + 面罩 · 耳机', head: 'bandana', mask: true, headset: true, hair: 'short', hairCol: 0x1c1612, skin: 0xdcb088, shirt: 0x4c5342, pants: 0x34372f, build: 1.01 },
+  ct_beanie_d:  { label: '冷帽 · 墨镜 · 耳机（不戴头盔）', head: 'beanie', beanieCol: 0x3a2f26, sunglasses: true, headset: true, hair: 'short', hairCol: 0x1a1512, skin: 0xd9a87e, shirt: 0x2c3440, pants: 0x2a2d33, build: 1.03 },
 };
 const _NPC_STYLES = [
   { hair: 'short', glasses: true, build: 0.98 },
@@ -199,6 +208,15 @@ const _NPC_STYLES = [
   { hair: 'buzz', build: 1.05 },
   { hair: 'messy', capCol: 0x2a4a6a, build: 0.94 },
   { hair: 'short', beard: 'full', glasses: true, build: 1.01 },
+  // v4.20：再补 8 套（体型 / 长发 / 胡型 / 帽子颜色各异）
+  { hair: 'long', build: 1.02, beard: 'stubble' },
+  { hair: 'bun', capCol: 0x8a3d4a, glasses: true, build: 0.92 },
+  { hair: 'buzz', mustache: true, build: 1.06 },
+  { hair: 'messy', glasses: true, build: 0.96 },
+  { hair: 'ponytail', capCol: 0x3b5a7a, build: 0.94 },
+  { hair: 'short', beard: 'full', build: 1.03 },
+  { hair: 'long', glasses: true, mustache: true, build: 0.9 },
+  { hair: 'bun', build: 1.0, beard: 'short' },
 ];
 function _hashStr(s) { let h = 2166136261 >>> 0; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h; }
 // 按「名字」哈希选造型：同一名字在所有客户端看到的造型一致；换名字就换一套

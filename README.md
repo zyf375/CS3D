@@ -3439,3 +3439,60 @@ v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 Capsu
   - 7 章全通：`normalEnd=true, trueEnd=true, unlocked=19, abil={dbl:true,dash:true}`，`sheal=true`（深渊闸门开启）。
 - 全程 **0 pageerror / 0 console error**；版本号 5 处（`server.js` VERSION=4.19 + 顶注释、`package.json` 4.19.0 + description、`start.js` 注释 + fallback、`index.html` tagline + footer）+ 本节 README。
 - 实拍截图：`v419-screenshots/01~07`（01 桥面封锁终端 A「按住 F 破解封锁终端 A」、02 哨所发电机放置点「按住 F 把潮汐电池放到哨所发电机」、03 修道院屋顶 3 座祭坛灯、04 影步铭文坚守圈（增援已刷出 + 进度条）、05 观星台三环星图 Ⅰ~Ⅲ、06 深渊之门封印阀门「连按 F 推开封印」、07 无面者五座碎片石台 Ⅰ~Ⅴ）。
+
+---
+
+## 四十八、v4.20 渲染剔除 + 全枪械独立建模 + 载具内饰 + 更多人物与道具
+
+> 用户要求：①继续提高渲染效率，但枪械、载具建模要更好，枪械不能千篇一律；加入更多人类模型、更多道具模型；②**每一帧不用渲染全部的东西，只渲染一定能看得到的**，不然太卡。
+
+### 1. 渲染剔除系统 `public/js/culling.js`（新建，被 `main.js` / `map.js` 引用）
+
+| 能力 | 做法 |
+|---|---|
+| InstancedMesh 空间分块 | `chunkAll(96)`：对场景里 **count ≥ 24** 的 InstancedMesh（建筑构件 / 窗框 / 玻璃 / 霓虹灯带 / 海滨护栏 / 远桥 / 招牌…）按局部坐标 `(x, y/72, z)` 以 96 m 为格拆成多个独立 chunk，每块复制矩阵与 instanceColor、`frustumCulled = true`、`computeBoundingSphere()`；原网格 `count = 0; visible = false; userData.chunked = true`（保留对象与下标映射，旧代码按原下标隐藏实例仍可用）。实测 15 个巨型 InstancedMesh → **562 个块 / 25 495 个实例**（其中窗框 83 块、玻璃 98 块、霓虹灯带 84 块）。 |
+| 单块 / 普通网格 | 未拆分的小 InstancedMesh 直接打开视锥剔除并登记包围球；二次扫描把 53 个原先 `frustumCulled = false` 的静态 Mesh 恢复视锥剔除（相机子节点、粒子 Points / Line 不动）。 |
+| 每帧剔除 `frame(cam, dt)` | 对全部条目（默认距离上限 `baseDist 560 m × 画质系数`，low 0.55 / medium 0.75 / high 1.0 / ultra 1.25）做「距离球测 + 视锥球测」，只对可见块 `visible = true`。**实测在城中朝不同方向只保留 11 ~ 148 块可见（73 % ~ 98 % 被剔除）**。 |
+| 自适应分辨率 | 1.6 s 评估一次平均帧时间：> 27 ms 降 10 % 像素比（下限 0.62×），< 14.5 ms 连续 4 次升 5 %（上限 1×），同步 `renderer.setPixelRatio` + composer。 |
+| 统计面板 | `renderer.info.autoReset = false` 逐帧累计全部 pass 的 draw call / 三角形数；**F10** 开关左上角 `#cull-hud`：`剔除：块 562 · 条目 562（隐藏 413）· draw … · 三角 …k · FPS … · 分辨率 1×`。 |
+| 玻璃联动 | `map.js` 的 `hideGlassInstance(idx)` 在分块后改为 `cullHideInstance(im, idx, matrix)`，把对应 chunk 里那一个实例的矩阵清零（打碎窗户后不再出现）。 |
+| 画质切换 | 下拉框切换画质时 `cull.setQuality(key)` 改变视距系数并重置分辨率系数；`map.js` 的 `windowGlass` 等分块对象随 `G.cull` 一起剔除。 |
+
+### 2. 全枪械独立建模 `public/js/gunmodels.js`（新建，被 `weapons.js` 的 `createViewModel` 引用）
+
+- 42 把枪 **逐把单独写 builder**（不再共用 `buildRifle / buildSniper` 模板）：每把枪的滑套/套筒长度、枪管粗细、弹匣形状（直 / 弯 / 肋条 / 倾角）、握把、枪托（固定 / 伸缩缓冲管 / 骨架折叠 / 狙击拇指孔 / 钢丝 / 无托）、护木与导轨、瞄具（机械照门 / 全息 / 红点 / 高倍镜）、枪口装置（消焰 / 制退 / 补偿 / 斜切 / 喇叭 / 巴雷特双室）、消音器、两脚架、弹链箱等均按真实原型特征分别建模。
+- 零件库：`rail / fsight / rsight / holo / reddot / scope / suppressor / muzzle / magazine / grip / foregrip / trigger / stock / furniture`，家族函数 `_akFamily / _arFamily / _berettaPair`；材质 `STEEL / DARK / POLY / WOOD / WOOD_D / TAN / OLIVE / SILVER / CHROME / GLASS / LENS / EM / BRASS`。
+- 覆盖 42 把：glock usp p250 deagle tec9 cz75 fiveseven r8 p92 dualberettas · mp9 mac10 mp5 mp5sd p90 ump45 mp7 bizon vector · nova mag7 xm1014 aa12 sawedoff spas12 · ak47 ak74m galil famas m4a4 m4a1s hk416 sg553 aug · ssg08 awp g3sg1 scar20 m82 · m249 negev pkm。
+- 每把枪写 `g.userData.muzzleZ / muzzleY`，`weapons.js` 的枪口焰、抛壳点、弹道起点改用精确枪口位置。
+- 无头实测（浏览器内逐一 `createViewModel`）：**42/42 构建成功，合计 2 098 个 Mesh（单枪 18 ~ 129 个）**，全长 0.21 m（P250）~ 1.42 m（M82）。
+
+### 3. 载具建模精修 —— 全部道路载具加装座舱内饰套件（`vehicles.js`）
+
+在 `buildModel` 末尾按车身**实际包围盒自动贴合**（不写死坐标，11 种载具都不会穿模 / 悬空）：
+
+- 座椅排：按车长自动排 1 ~ 8 排（跑车 1 排桶椅，SUV / 面包 4 排，公交 8 排且中间留过道），每座「坐垫 + 后仰靠背 + 头枕 + 头枕支杆 + 扶手」；公交蓝绒、警车藏青、其余深棕皮革。
+- 驾驶区：整条仪表台 + 发光中控屏 + 转向柱 + **圆环方向盘（TorusGeometry + 辐条）**。
+- 外饰细节：两根雨刮、前雾灯、四轮挡泥板、SUV / 面包 / 警车车顶行李轨 + 三根横杆、面包 / 皮卡 / 公交 / 卡车排气管 + 尾喉、后窗除雾天线。
+- 无头实测：sports 36 / suv 36 / pickup 41 / van 37 / taxi 39 / bus 39 / truck 39 / police 41 个合并网格，构型全部无报错。
+
+### 4. 更多人物模型（`remote.js` + `npc.js` + `shop_theme.js` + `services.js`）
+
+- T 阵营 5 → **8 套**：新增 `t_buzz`（寸头 · 墨镜 · 短袖背心 · 体型 1.04）、`t_glasses`（短发 · 眼镜 · 格纹衬衫）、`t_cap_green`（军绿棒球帽 · 络腮胡）。
+- CT 阵营 4 → **8 套**：新增 `ct_helmet_v`（战术头盔 · 护目镜翻起 · 胡须）、`ct_shemagh`（沙色头巾 · 战术耳机）、`ct_bandana`（战术头巾 + 面罩 · 耳机）、`ct_beanie_d`（冷帽 · 墨镜 · 耳机）。
+- 平民 NPC 16 → **24 套**（`_NPC_STYLES` 追加 8 套：长发 / 丸子头 + 眼镜 / 寸头 + 胡须 / 乱发 + 眼镜 / 马尾 + 帽子 / 络腮胡 / 长发 + 眼镜 + 胡须 / 丸子头 + 短须，体型 0.90 ~ 1.06）。
+- `_npcInfo`、`npcStyleFor`、`npc.js` 的 `styleIdx`、`services.js` 的 `hash % 16` 全部由 16 改为 24，NPC 下标不再回卷。
+
+### 5. 更多道具模型（`citylife.js`）
+
+- 新增可交互街头道具 **回收垃圾桶 `trashcan`**（全城 16 个，沿人行道按路网均匀分布）：圆桶身 + 桶口加厚圈 + 中部两道箍 + 12 根竖向加强筋 + 正面黄黑分类标识 + 白色铭牌 + 可分离翻盖（提手 / 铰链）。
+- 按 F 踢翻：**绕桶底外沿翻倒 1.44 rad 躺平**，翻盖飞出旋转落地，5 件垃圾（两只易拉罐、两团纸、黑色塑料袋）散落在桶口；再按 F 扶正还原。配套 HUD 提示与音效、每帧动画状态机 `animT` 平滑插值。
+
+### 6. 版本号与验证
+
+- 版本号 5 处：`server.js` `VERSION = '4.20'` + 顶注释新增 v4.20 行、`package.json` `4.20.0` + description、`start.js` 头注释 + 兜底版本、`public/index.html` tagline + footer。
+- 无头 Chromium（SwiftShader）`/tmp/mv/v420_test.py`、`/tmp/mv/v420_test2.py`：
+  - 剔除：`chunks 562 / splitMeshes 15 / splitInstances 25495 / entries 562`，转向 0° / 90° / 180° / 270° 时隐藏 **532 / 414 / 488 / 551**（可见 30 / 148 / 74 / 11），二次扫描恢复 53 个视锥剔除；F10 面板 `#cull-hud` 显示正常；真实渲染 9 帧无异常。
+  - 枪械 42 把全部构建成功、2 098 个 Mesh；载具 11 种全部构建成功；人物 T 8 / CT 8 / NPC 24 套全部构建 0 报错。
+  - 垃圾桶：16 个，`promptText()` =「按 F 踢翻垃圾桶 🗑」，踢翻后 `rotation.x = 1.44`、垃圾 5 件可见，再交互后复位 `rotation.x = 0`、`tipped = false`。
+  - 全程 **0 pageerror / 0 console error**。
+- 实拍截图：`v420-screenshots/01_全枪械独立建模.png`（AK-47 / M4A4 / HK416 / P90 / AWP / M82 / 沙漠之鹰 / M249 同框陈列）、`02_载具座舱内饰.png`（SUV + 皮卡）、`03_街头可踢翻垃圾桶.png`（踢翻瞬间 + 提示）、`04_F10剔除面板.png`（城中俯瞰 + 剔除统计面板）。

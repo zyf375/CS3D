@@ -218,7 +218,7 @@ export function roleCat(role) {
 }
 
 export function npcStyleFor(idx, uniformHex, roleOrCat) {
-  const i = ((idx | 0) % 16 + 16) % 16;
+  const i = ((idx | 0) % 24 + 24) % 24;   // v4.20：NPC 造型 24 套
   let cat = null;
   if (roleOrCat) cat = ROLE_CATS.includes(roleOrCat) ? roleOrCat : roleCat(roleOrCat);
   let str = 'civilian' + i;

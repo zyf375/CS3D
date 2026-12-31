@@ -3,6 +3,7 @@
 // 建筑：程序化立面贴图（窗格 + 亮灯窗户）、底商橱窗、霓虹招牌、屋顶空调/水箱/天线/女儿墙。
 // 碰撞：所有建筑/家具/台阶/女儿墙/路障 → this.colliders（AABB）；动态木箱/油桶 → this.dynamicProps（Rapier 刚体）
 import * as THREE from 'three';
+import { cullHideInstance } from './culling.js';   // v4.20：分块后的实例隐藏重定向
 import { coastColliders } from './coastpro.js';   // v4.11：周边地标 2.0 碰撞盒（与 coastpro.js 外观一一对应）
 import { ModelLib } from './models.js';
 import { buildOuterWorld } from './districts.js';
@@ -179,8 +180,10 @@ export class GameMap {
 
   // v3.8：把某块玻璃的实例矩阵缩放清零（已碎 → 不可见）
   hideGlassInstance(idx) {
-    const im = this._winGlassInst; if (!im || idx === undefined || idx < 0 || idx >= im.count) return;
+    const im = this._winGlassInst; if (!im || idx === undefined || idx < 0) return;
     const z = new THREE.Matrix4().makeScale(0, 0, 0);
+    if (im.userData.chunked) { cullHideInstance(im, idx, z); return; }   // v4.20：玻璃实例已按空间分块 → 隐藏分块里的对应实例
+    if (idx >= im.count) return;
     im.setMatrixAt(idx, z); im.instanceMatrix.needsUpdate = true;
   }
 

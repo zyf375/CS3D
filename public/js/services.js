@@ -141,7 +141,7 @@ export function buildServices(m, H) {
       if (!active) return;
       // 店员放柜台后，顾客放营业区（避免落进两侧货架/陈设里）
       const [wx, wz] = M(ax, bz);
-      const style = npcStyleFor(hash(id + role) % 16, uni);
+      const style = npcStyleFor(hash(id + role) % 24, uni);
       m.npcSpots.push({ x: wx, z: wz, yaw: yw, kind: 'stand', y: 0.15, roleName: role, style, shop: id });
     });
 

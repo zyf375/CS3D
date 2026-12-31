@@ -495,6 +495,65 @@ export function buildModel(spec, kind) {
     rb(0.045, 0.06, 0.16, 0.025, paint, 0, B + 1.06, -0.82);
     plate(hz * 0.99, B + 0.2); plate(-hz * 1.0, B + 0.25);
   }
+  // ───────────── v4.20 载具内饰 / 细节套件（按车身实际包围盒自动贴合）─────────────
+  {
+    const bb = new THREE.Box3().setFromObject(g);
+    const botY = bb.min.y, topY = bb.max.y, H = topY - botY, Wd = Math.min(bb.max.x, -bb.min.x);
+    const beltY = botY + H * 0.50;                       // 腰线（座椅坐垫高度）
+    const seatM = new THREE.MeshStandardMaterial({ color: kind === 'bus' ? 0x24406b : (kind === 'police' ? 0x1a2740 : 0x241c18), roughness: 0.78, metalness: 0.06 });
+    dressMaterial(seatM, 'weave', { normalScale: 0.2, map: false });
+    const seatM2 = new THREE.MeshStandardMaterial({ color: kind === 'bus' ? 0x2b4c80 : 0x2f2620, roughness: 0.75, metalness: 0.06 });
+    const dashM = new THREE.MeshStandardMaterial({ color: 0x16181c, roughness: 0.62, metalness: 0.2 });
+    const wheelM = new THREE.MeshStandardMaterial({ color: 0x0e0f11, roughness: 0.6, metalness: 0.25 });
+    const metalM = new THREE.MeshStandardMaterial({ color: 0xb9c1cc, roughness: 0.22, metalness: 0.95 });
+    const seatW = kind === 'bus' ? 0.42 : 0.46;
+    const rows = [];                                     // 座椅排（司机排 + 后排，按车长自动排）
+    const zStart = hz * (kind === 'sports' ? 0.12 : 0.30);
+    const zEnd = -hz * 0.80;
+    const step = kind === 'bus' ? 0.86 : 0.9;
+    let zz = zStart; let nRows = 0;
+    while (zz > zEnd && nRows < (kind === 'bus' ? 8 : 4)) { rows.push(zz); zz -= step; nRows++; }
+    if (kind === 'sports') rows.length = 1;
+    // ① 座椅（坐垫 + 靠背 + 头枕）左右各一（公交 / 面包车中间留过道）
+    for (let ri = 0; ri < rows.length; ri++) {
+      const rz = rows[ri];
+      const xs = kind === 'bus' ? [Wd * 0.58, -Wd * 0.58] : [Wd * 0.42, -Wd * 0.42];
+      for (const sx of xs) {
+        rb(seatW, 0.10, 0.46, 0.04, seatM, sx, beltY - 0.02, rz);                       // 坐垫
+        rb(seatW, 0.50, 0.11, 0.05, seatM2, sx, beltY + 0.24, rz - 0.2, -0.16);        // 靠背（后仰）
+        rb(0.2, 0.15, 0.1, 0.04, seatM, sx, beltY + 0.54, rz - 0.24, -0.16);            // 头枕
+        rb(0.03, 0.2, 0.03, 0.01, metalM, sx, beltY + 0.4, rz - 0.215, -0.16);          // 头枕支杆
+        if (kind === 'bus' || kind === 'suv' || kind === 'van') rb(0.06, 0.03, 0.42, 0.02, seatM2, sx, beltY + 0.34, rz + 0.03, 1.35);  // 扶手
+      }
+    }
+    // ② 仪表台 + 方向盘 + 中控屏 + 内后视镜 + 遮阳板
+    {
+      const dz = hz * 0.48, dy = beltY + 0.16;
+      rb(Wd * 1.62, 0.16, 0.24, 0.05, dashM, 0, dy, dz - 0.04);
+      rb(Wd * 0.42, 0.14, 0.03, 0.015, new THREE.MeshStandardMaterial({ color: 0x0a1626, emissive: 0x2b6fb8, emissiveIntensity: 0.9, roughness: 0.2 }), 0, dy + 0.05, dz - 0.16);
+      const swZ = hz * 0.26, swY = beltY + 0.16;
+      rb(0.06, 0.06, 0.14, 0.02, wheelM, Wd * 0.42, swY - 0.04, swZ + 0.08, 0.5);       // 转向柱
+      { const tw = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.024, 8, 22), wheelM); tw.position.set(Wd * 0.42, swY, swZ); tw.rotation.x = Math.PI / 2 - 0.42; tw.castShadow = true; g.add(tw); }   // 方向盘圈
+      rb(0.26, 0.035, 0.03, 0.012, metalM, Wd * 0.42, swY - 0.005, swZ - 0.01, -0.42);  // 辐条
+      rb(0.06, 0.06, 0.04, 0.02, seatM2, Wd * 0.42, swY - 0.005, swZ - 0.012, -0.42);
+    }
+    // ③ 雨刮（挡风玻璃下沿）+ 雾灯（前保险杠）+ 挡泥板（四轮后）+ 排气管 + 车顶天线 / 行李架
+    for (const sx of [-1, 1]) {
+      addBox(g, 0.44, 0.014, 0.014, wheelM, sx * Wd * 0.36, beltY + 0.14, hz * 0.58, 0, 0, sx * 0.35);
+      rb(0.16, 0.08, 0.04, 0.02, headMat, sx * Wd * 0.68, botY + 0.24, hz * 0.955);
+      addBox(g, 0.025, 0.24, 0.02, rubber, sx * (hx + 0.005), botY + 0.2, spec.wbF - r * 1.14 - 0.06);
+      addBox(g, 0.025, 0.22, 0.02, rubber, sx * (hx + 0.005), botY + 0.2, -spec.wbR + r * 1.14 + 0.06);
+      if (kind === 'suv' || kind === 'van' || kind === 'police') { rb(0.035, 0.04, hz * 1.1, 0.015, metalM, sx * hx * 0.56, topY + 0.05, -0.25); }
+    }
+    if (kind === 'suv' || kind === 'van' || kind === 'pickup') {
+      for (let i = 0; i < 3; i++) addBox(g, Wd * 1.12, 0.03, 0.045, metalM, 0, topY + 0.085, hz * 0.06 - i * (hz * 0.34));
+    }
+    if (kind === 'van' || kind === 'pickup' || kind === 'bus' || kind === 'truck') {
+      cy(0.05, 0.05, 0.22, chrome, Wd * 0.4, botY + 0.1, -hz * 0.98, Math.PI / 2, 0, 0);
+      cy(0.036, 0.036, 0.012, dark, Wd * 0.4, botY + 0.1, -hz * 0.98 - 0.11, Math.PI / 2, 0, 0);
+    }
+    rb(0.012, 0.014, 0.5, 0.005, wheelM, -Wd * 0.7, topY + 0.2, -hz * 0.55);            // 后窗除雾天线
+  }
   _mergeByMat(g);
   // 车轮
   const wheels = [];

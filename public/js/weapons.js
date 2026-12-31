@@ -1,6 +1,7 @@
 // 全部武器数据表 + 第一人称武器模型（程序化几何体拼装）
 // 数值参考 CS 系列手感：伤害 / 穿甲 / 射速 / 弹匣 / 备弹 / 换弹 / 后坐力 / 扩散 / 穿墙 / 切枪 / 移速
 import * as THREE from 'three';
+import { hasGunModel, buildGunModel } from './gunmodels.js';   // v4.20：全枪械独立建模
 import { dressMaterial } from './surfmaps.js';
 
 const R = Math.PI / 180;
@@ -1160,7 +1161,8 @@ export function createViewModel(id) {
   const g = new THREE.Group();
   const m = def.model || {};
   const style = m.style || 'rifle';
-  if (style === 'rifle') buildRifle(g, m, def);
+  if (hasGunModel(id)) buildGunModel(g, id, def);   // v4.20：42 把枪全部改用独立真枪建模（gunmodels.js），每把外形/零件各不相同
+  else if (style === 'rifle') buildRifle(g, m, def);
   else if (style === 'sniper') buildSniper(g, m);
   else if (style === 'shotgun') buildShotgun(g, m);
   else if (style === 'smg') buildSmg(g, m);
@@ -1181,7 +1183,8 @@ export function createViewModel(id) {
   else if (style === 'nade') mz = -0.1;
   else if (style === 'rifle' || style === 'smg') mz = -(m.len || 0.5) * 0.6 - (m.barrel || 0.3) * 0.95 - (m.silencer ? 0.1 : 0.02);
   else if (style === 'sniper' || style === 'shotgun' || style === 'mg') mz = -(m.len || 0.6) * 0.5 - (m.barrel || 0.4) * 0.95 - (m.kind === 'm82' ? 0.12 : 0.04);
-  muzzle.position.set(0, style === 'pistol' ? 0.048 : 0.034, mz);
+  if (typeof g.userData.muzzleZ === 'number') mz = g.userData.muzzleZ;   // v4.20：独立枪模精确枪口位置（枪口焰 / 弹壳抛出点）
+  muzzle.position.set(0, g.userData.muzzleY !== undefined ? g.userData.muzzleY : (style === 'pistol' ? 0.048 : 0.034), mz);
   g.add(muzzle);
   g.userData.muzzle = muzzle;
   g.userData.id = id;

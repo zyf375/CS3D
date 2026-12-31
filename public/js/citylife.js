@@ -315,6 +315,39 @@ export class CityLife {
     this._cy(g, 0.28, 0.30, 0.05, M.iron, 0, 0.02, 0, 16);
     return g;
   }
+  // v4.20：可踢翻的「回收垃圾桶」（圆桶 + 翻盖 + 分类标识 + 隐藏垃圾）
+  mkTrashcan() {
+    const g = new THREE.Group(), M = this.M;
+    this._cy(g, 0.31, 0.27, 0.86, M.trashBody, 0, 0.43, 0, 20);                 // 桶身（下窄上宽）
+    this._cy(g, 0.33, 0.33, 0.035, M.darkSteel, 0, 0.86, 0, 20);                // 桶口加厚圈
+    this._cy(g, 0.29, 0.29, 0.04, M.black, 0, 0.02, 0, 20);                     // 底座
+    this._tor(g, 0.30, 0.022, M.darkSteel, 0, 0.30, 0, Math.PI / 2, 0, 0, 20);  // 中部箍
+    this._tor(g, 0.295, 0.022, M.darkSteel, 0, 0.62, 0, Math.PI / 2, 0, 0, 20);
+    for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; this._bx(g, 0.028, 0.8, 0.03, M.darkSteel, Math.cos(a) * 0.30, 0.43, Math.sin(a) * 0.30, 0, -a + Math.PI / 2, 0); }
+    // 正面分类标识（黄牌 + 可回收三角标）
+    this._bx(g, 0.30, 0.20, 0.02, M.yellow, 0, 0.56, -0.305);
+    this._bx(g, 0.16, 0.12, 0.012, M.black, 0, 0.56, -0.318);
+    this._bx(g, 0.10, 0.05, 0.012, M.yellow, 0, 0.56, -0.326);
+    this._bx(g, 0.22, 0.07, 0.012, M.white, 0, 0.34, -0.30);
+    // 翻盖（单独子节点，踢翻时飞出）
+    const lid = new THREE.Group(); lid.position.set(0, 0.92, 0); g.add(lid);
+    this._cy(lid, 0.34, 0.33, 0.07, M.trashBody, 0, 0.02, 0, 20);
+    this._tor(lid, 0.335, 0.025, M.darkSteel, 0, -0.01, 0, Math.PI / 2, 0, 0, 20);
+    this._bx(lid, 0.26, 0.035, 0.05, M.steel, 0, 0.085, 0);                     // 提手
+    for (const sx of [-1, 1]) this._bx(lid, 0.05, 0.06, 0.07, M.darkSteel, sx * 0.30, -0.02, 0);
+    g.userData.lid = lid;
+    // 隐藏垃圾（易拉罐 / 纸团 / 塑料袋 / 瓶子）
+    const lit = [];
+    const can = new THREE.Group(); this._cy(can, 0.033, 0.033, 0.12, M.steel, 0, 0, 0, 10, Math.PI / 2, 0, 0); lit.push(can);
+    const can2 = new THREE.Group(); this._cy(can2, 0.033, 0.033, 0.12, M.trashBody, 0, 0, 0, 10, Math.PI / 2, 0, 0); lit.push(can2);
+    const paper = new THREE.Group(); const pm = new THREE.Mesh(new THREE.IcosahedronGeometry(0.075, 0), M.white); paper.add(pm); lit.push(paper);
+    const paper2 = new THREE.Group(); paper2.add(new THREE.Mesh(new THREE.IcosahedronGeometry(0.06, 0), M.yellow)); lit.push(paper2);
+    const bag = new THREE.Group(); bag.add(new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.12, 0.16), M.black)); lit.push(bag);
+    const offs = [[-0.28, 0.03, 0.52], [0.24, 0.03, 0.68], [-0.05, 0.06, 0.78], [0.36, 0.05, 0.42], [-0.42, 0.07, 0.30]];
+    for (let i = 0; i < lit.length; i++) { const l = lit[i]; l.position.set(offs[i][0], 0.06, offs[i][2]); l.visible = false; g.add(l); }
+    g.userData.litter = lit;
+    return g;
+  }
   mkBikes() {
     const g = new THREE.Group(), M = this.M, r = this._rand;
     // 倒 U 形停放架 ×2
@@ -516,6 +549,7 @@ export class CityLife {
     const plan = [
       ['hydrant', 46, 1.0], ['bench', 40, 1.7], ['trash', 34, 0.7], ['planter', 36, 1.4], ['lounge', 26, 1.4],
       ['vending', 22, 1.1], ['mailbox', 20, 0.7], ['bikes', 22, 1.2], ['cafe', 20, 2.2], ['busstop', 10, 2.6],
+      ['trashcan', 16, 0.9],   // v4.20：可踢翻的回收垃圾桶
       ['traffic', 18, 0.6], ['meter', 22, 0.6], ['cone', 30, 0.6], ['phone', 5, 1.0], ['manhole', 26, 0.5], ['sprinkler', 16, 0.6],
     ];
     const need = {}; for (const [t, n] of plan) need[t] = n;
@@ -539,7 +573,7 @@ export class CityLife {
         if (this._blocked(c.x, c.z, r + 0.5)) continue;
         if (this._occ(c.x, c.z, r + 1.0)) continue;
         if (type === 'manhole') { /* 井盖可在路面上，不受阻塞影响 */ }
-        const g = this['mk' + ({ hydrant: 'Hydrant', bench: 'Bench', lounge: 'Lounge', vending: 'Vending', mailbox: 'Mailbox', trash: 'Trash', bikes: 'Bikes', planter: 'Planter', cafe: 'CafeSet', busstop: 'BusStop', traffic: 'TrafficLight', meter: 'Meter', cone: 'Cone', phone: 'PhoneBooth', manhole: 'Manhole', sprinkler: 'Sprinkler' }[type])]();
+        const g = this['mk' + ({ hydrant: 'Hydrant', bench: 'Bench', lounge: 'Lounge', vending: 'Vending', mailbox: 'Mailbox', trash: 'Trash', trashcan: 'Trashcan', bikes: 'Bikes', planter: 'Planter', cafe: 'CafeSet', busstop: 'BusStop', traffic: 'TrafficLight', meter: 'Meter', cone: 'Cone', phone: 'PhoneBooth', manhole: 'Manhole', sprinkler: 'Sprinkler' }[type])]();
         const inter = { type };
         if (type === 'hydrant') { inter.radius = 2.4; inter.open = false; inter.emitAcc = 0; }
         else if (type === 'bench') { inter.radius = 2.2; inter.seatY = 0.52; inter.eyeH = 1.10; inter.kind = 'sit'; inter.lead = 0.12; }
@@ -549,13 +583,14 @@ export class CityLife {
         else if (type === 'vending') { inter.radius = 2.1; inter.cool = 0; }
         else if (type === 'mailbox') { inter.radius = 2.0; inter.anim = 0; }
         else if (type === 'phone') { inter.radius = 1.9; inter.anim = 0; }
+        else if (type === 'trashcan') { inter.radius = 2.0; inter.anim = 0; inter.tipped = false; inter.animT = 0; }
         else if (type === 'traffic') { inter.radius = 0; }
         else if (type === 'sprinkler') { inter.radius = 0; inter.phase = rnd() * 6; inter.on = false; }
         else if (type === 'manhole') { inter.radius = 0; }
         else inter.radius = 0;
         const p = this._add(type, g, c.x, c.z, c.yaw, r, inter.radius > 0 ? inter : null);
         // 碰撞盒（小物件不挡路/井盖/锥桶/信号灯不挡）
-        if (!['manhole', 'cone', 'traffic', 'sprinkler', 'meter', 'hydrant', 'mailbox', 'trash', 'planter'].includes(type)) {
+        if (!['manhole', 'cone', 'traffic', 'sprinkler', 'meter', 'hydrant', 'mailbox', 'trash', 'trashcan', 'planter'].includes(type)) {
           if (type === 'bench') this._colBox(c.x, c.z, 1.0, 0.4, 0.95, c.yaw, 'metal');
           else if (type === 'lounge') this._colBox(c.x, c.z, 0.5, 1.0, 0.6, c.yaw, 'metal');
           else if (type === 'vending') this._colBox(c.x, c.z, 0.62, 0.45, 2.0, c.yaw, 'metal');
@@ -593,6 +628,7 @@ export class CityLife {
       case 'vending': return it.cool > 0 ? `自动售货机（补货中 ${Math.ceil(it.cool)}s）` : '按 F 买一罐冰镇饮料（+15 生命）';
       case 'mailbox': return '按 F 投递一封信';
       case 'phone': return '按 F 拿起电话听筒';
+      case 'trashcan': return it.tipped ? '按 F 把垃圾桶扶正' : '按 F 踢翻垃圾桶 🗑';
       default: return '';
     }
   }
@@ -663,6 +699,14 @@ export class CityLife {
         this.sfx.play && this.sfx.play('pickup', { vol: 0.4 });
         return true;
       }
+      case 'trashcan': {
+        it.tipped = !it.tipped; it.anim = 1;
+        const tips = ['🗑 哐当——垃圾桶被踢翻了，易拉罐和纸团滚了一地', '🗑 哗啦——垃圾撒了出来，一只流浪猫被吓得窜进巷子', '🗑 咣！桶盖飞出去转了三圈才停下'];
+        if (it.tipped && this.hud) this.hud.notify(tips[Math.floor(Math.random() * tips.length)] + '（再按 F 扶正）', 'kill');
+        if (!it.tipped && this.hud) this.hud.notify('🗑 垃圾桶扶正了', '');
+        if (this.sfx && this.sfx.play) this.sfx.play(it.tipped ? 'explosion' : 'pickup', { vol: it.tipped ? 0.25 : 0.4 });
+        return true;
+      }
       case 'phone': {
         it.anim = 1;
         const lines = ['☎ 「……喂？是港务区调度中心吗？」', '☎ 「北岬起雾了，灯塔记得开灯。」', '☎ 「……你听见海的声音了吗？」', '☎ 听筒里只有嗡嗡的忙音。'];
@@ -701,6 +745,21 @@ export class CityLife {
       if (it.type === 'vending' && it.cool > 0) it.cool = Math.max(0, it.cool - dt);
       if (it.type === 'mailbox' && it.anim > 0) { it.anim = Math.max(0, it.anim - dt); const f = it.p.g.userData.flap; if (f) f.rotation.x = Math.sin(Math.min(1, (0.6 - it.anim) / 0.3) * Math.PI) * 1.1; }
       if (it.type === 'phone' && it.anim > 0) { it.anim = Math.max(0, it.anim - dt * 0.35); const h = it.p.g.userData.hand; if (h) h.rotation.x = -Math.sin(Math.min(1, it.anim) * Math.PI) * 0.8; }
+      if (it.type === 'trashcan') {
+        const g = it.p.g, ud = g.userData, tgt = it.tipped ? 1 : 0;
+        if (it.animT !== tgt) {
+          it.animT += Math.sign(tgt - it.animT) * Math.min(0.08, dt * 3.2); if ((tgt - it.animT) * Math.sign(tgt - it.animT) <= 0) it.animT = tgt;
+          const k = it.animT;
+          const th = k * 1.50, rr = 0.30;                                  // 绕桶底外沿翻倒（倒地后躺平）
+          g.rotation.x = th;
+          g.position.y = 0.02 + rr * Math.sin(th);
+          g.position.x = it.p.x + Math.sin(it.p.yaw) * rr * (1 - Math.cos(th));
+          g.position.z = it.p.z + Math.cos(it.p.yaw) * rr * (1 - Math.cos(th));
+          if (ud.lid) { ud.lid.position.y = 0.92 + Math.sin(k * Math.PI) * 0.5 - k * 0.78; ud.lid.position.z = k * 0.55; ud.lid.rotation.x = k * 2.6; }
+          if (ud.lid) ud.lid.visible = k < 0.98 || true;
+          if (ud.litter) for (let i = 0; i < ud.litter.length; i++) { const l = ud.litter[i]; l.visible = k > 0.45; l.position.y = 0.05 + Math.max(0, 1 - (k - 0.45) * 4) * 0.25; l.rotation.z = i * 1.3 + k * 3; }
+        }
+      }
       if (it.type === 'traffic') {
         const d2 = (pos.x - it.p.x) ** 2 + (pos.z - it.p.z) ** 2;
         if (d2 < 90 * 90) {

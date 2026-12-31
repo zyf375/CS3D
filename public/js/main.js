@@ -20,7 +20,8 @@ import { TradeSystem } from './trade.js';   // v4.13：NPC 交易（随身摊 / 
 import { TerrorIndustry } from './terror.js';   // v4.14：T 组织产业网络（8 处据点）+ 支援呼叫（援军 / 补给 / 空投 / 火力覆盖）
 import { CopBuddySystem } from './copbuddy.js';   // v4.15：警察局 · 警员跟班派遣（山脊新城警察局东门外派遣亭 · F 申请 · 持枪跟班）
 import { VehicleDamageSystem } from './vehdmg.js';   // v4.16：载具耐久 / 破碎 / 车窗可碎 / 车内乘员可击杀（+ 水上载具快艇 / 游艇）
-import { RailsSystem } from './rails.js';   // v4.17：列车乘坐（地铁 1/2 号线 + 有轨电车 T1 + 复古蒸汽观光火车 S1）
+import { RailsSystem } from './rails.js';
+import { CullSystem, setActiveCull } from './culling.js';   // v4.20：渲染剔除（InstancedMesh 空间分块 + 视锥/距离剔除 + 自适应分辨率）   // v4.17：列车乘坐（地铁 1/2 号线 + 有轨电车 T1 + 复古蒸汽观光火车 S1）
 import { DestructSystem } from './destruct.js';   // v2.0：可破坏场景
 import { BuildSystem } from './build.js';        // v2.0：搭建掩体
 import { StorySystem } from './story.js';         // v2.6：故事模式《黑箱档案》
@@ -185,6 +186,9 @@ async function boot() {
   // —— v3.7：C4 爆破系统（按住左键埋设 3.2s → 35s 倒计时 → 爆炸；CT 按住 F 拆弹 5s）——
   G.c4 = new C4System(G);
   G.player.onPlantC4 = (pos) => { if (G.c4) G.c4.requestPlant(pos); };
+  // —— v4.20：渲染剔除系统（每帧只渲染视锥内 + 视距内的物体；大 InstancedMesh 按 96m 格分块后逐块剔除）——
+  G.cull = new CullSystem(G); setActiveCull(G.cull); G.cull.setQuality(quality);
+  G.cull.chunkAll(96);
   G.hud.c4 = G.c4;
   G.vehicles.police = G.police;      // 撞人 → reportCrime('runover')
   // v1.6：联机时本地通缉等级变化 → 上报服务器（服务器再广播给全房间，所有客户端的警察都会追捕被通缉的玩家）
@@ -319,6 +323,7 @@ function bindMenu() {
   $('quality-select').addEventListener('change', (e) => {
     LS.set('quality', e.target.value);
     G.engine.setQuality(e.target.value);
+    if (G.cull) { G.cull.setQuality(e.target.value); G.cull._resScale = 1; G.cull._applyRes(); }   // v4.20：剔除视距 + 自适应分辨率随画质档位
   });
   $('sens-input').addEventListener('input', (e) => {
     const v = parseFloat(e.target.value);
@@ -381,6 +386,7 @@ function bindWorldInput() {
   window.addEventListener('keydown', (e) => {
     if (!G.active || !G.player) return;
     if (e.code === 'F9') { e.preventDefault(); G.netPanelOpen = !G.netPanelOpen; G.netHudT = 0; return; }   // v3.2：F9 开关网络状态面板
+    if (e.code === 'F10') { e.preventDefault(); toggleCullHud(); return; }   // v4.20：F10 开关渲染剔除/帧率面板
     const inInput = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
     if (inInput) return;
     if (G.hud.chatOpen) return;
@@ -490,9 +496,9 @@ function updatePrompt() {
   else if (G.quest && G.quest.active && G.quest.promptText()) txt = G.quest.promptText();   // v4.18：《潮汐之钥》交互提示
   else if (G.story && G.story.active && G.story.promptText()) txt = G.story.promptText();
   else if (G.tomb && G.tomb.active && G.tomb.prompt()) txt = G.tomb.prompt();
-  else if (G.items.nearContainer) { const mc = G.items.nearContainer; txt = `搜索 ${mc.meta.name}（约 ${(mc.meta.searchT || 1.4).toFixed(1)} 秒）`; }
   else if (G.roofpro && G.roofpro.promptText && G.roofpro.promptText()) txt = G.roofpro.promptText();   // v4.8：电梯 / 防空炮提示
-  else if (G.citylife && G.citylife.promptText && G.citylife.promptText()) txt = G.citylife.promptText();   // v4.6：城市可交互物提示
+  else if (G.citylife && G.citylife.promptText && G.citylife.promptText()) txt = G.citylife.promptText();   // v4.6：城市可交互物提示（v4.20：优先于搜刮容器提示，避免「踢翻垃圾桶」被同位置容器盖住）
+  else if (G.items.nearContainer) { const mc = G.items.nearContainer; txt = `搜索 ${mc.meta.name}（约 ${(mc.meta.searchT || 1.4).toFixed(1)} 秒）`; }
   else if (G.terror && G.terror.promptText && G.terror.promptText()) txt = G.terror.promptText();   // v4.14：军火空投 / 产业核心突袭提示
   else if (G.copbuddy && G.copbuddy.promptText && G.copbuddy.promptText()) txt = G.copbuddy.promptText();   // v4.15：警察局派遣亭 —— 申请警员跟班
   else if (G.quest && G.quest.freePrompt && G.quest.freePrompt()) txt = G.quest.freePrompt();   // v4.18：回廊入口 / 守桥人 / 深渊之门
@@ -1285,7 +1291,25 @@ function frame(now) {
       if (G._spaceT > 0.12) { G._spaceT = 0; G.sfx.setSpace(G.map.spaceAt(lp.x, ly, lp.z)); }
     }
   }
+  if (G.cull) G.cull.frame(G.engine.camera, dt);   // v4.20：视锥 + 距离剔除（只渲染可能可见的）
   G.engine.render();
+  if (G.cull) { G.cull.afterRender(); updateCullHud(now); }
+}
+// v4.20：F10 渲染面板（剔除块数 / 隐藏条目 / draw call / 三角面 / FPS / 自适应分辨率）
+let _cullHudEl = null, _cullHudT = 0, _cullHudOn = false;
+function toggleCullHud() {
+  _cullHudOn = !_cullHudOn;
+  if (!_cullHudEl) {
+    _cullHudEl = document.createElement('div'); _cullHudEl.id = 'cull-hud';
+    _cullHudEl.style.cssText = 'position:fixed;left:10px;top:64px;z-index:60;padding:6px 10px;border-radius:8px;background:rgba(8,14,24,.78);color:#9fe8ff;font:12px/1.5 ui-monospace,Consolas,monospace;border:1px solid rgba(99,240,255,.35);pointer-events:none;white-space:pre';
+    document.body.appendChild(_cullHudEl);
+  }
+  _cullHudEl.style.display = _cullHudOn ? 'block' : 'none';
+}
+function updateCullHud(now) {
+  if (!_cullHudOn || !_cullHudEl || !G.cull || now - _cullHudT < 250) return;
+  _cullHudT = now;
+  _cullHudEl.textContent = G.cull.text() + '\nGPU 剔除：' + (G.cull.enabled ? '开' : '关');
 }
 // 调试/自动化测试钩子：手动推进一帧（无头浏览器里 rAF 可能不触发）
 G._tick = () => { try { frame(performance.now()); } catch (e) { console.error(e); } };
