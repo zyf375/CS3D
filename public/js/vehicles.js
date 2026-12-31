@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { dressMaterial } from './surfmaps.js';
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const { sin, cos } = Math;
@@ -25,7 +26,7 @@ export const VEHICLE_SPECS = {
 };
 
 /* ───────────── 车轮模型 v1.5（胎纹轮胎 + 胎肩 + 铝合金 10 辐轮毂 + 刹车盘 + 中心盖/螺钉） ───────────── */
-let _tireMat, _rimMat, _rimDark, _discMat, _spokeGeo, _hubGeo, _lugGeo;
+let _tireMat, _rimMat, _rimDark, _discMat, _caliperMat, _spokeGeo, _hubGeo, _lugGeo;
 function _wheelMats() {
   if (_tireMat) return;
   // 胎纹贴图：贴在轮胎圆柱侧面上（u 绕圆周），横向块状花纹 + 两条纵向排水槽
@@ -40,6 +41,8 @@ function _wheelMats() {
   _rimMat = new THREE.MeshStandardMaterial({ color: 0xc2cad4, roughness: 0.22, metalness: 0.95 });
   _rimDark = new THREE.MeshStandardMaterial({ color: 0x1b1e23, roughness: 0.55, metalness: 0.6 });
   _discMat = new THREE.MeshStandardMaterial({ color: 0x878d95, roughness: 0.32, metalness: 0.95 });
+  _caliperMat = new THREE.MeshStandardMaterial({ color: 0xc6261c, roughness: 0.38, metalness: 0.45 });
+  dressMaterial(_caliperMat, 'polymer', { normalScale: 0.2, map: false });
   _spokeGeo = new THREE.BoxGeometry(1, 1, 1);
   _hubGeo = new THREE.CylinderGeometry(1, 1, 1, 14); _hubGeo.rotateZ(Math.PI / 2);
   _lugGeo = new THREE.CylinderGeometry(1, 1, 1, 6); _lugGeo.rotateZ(Math.PI / 2);
@@ -76,9 +79,13 @@ function wheelParts(r, w) {
       }
       const cap = new THREE.CylinderGeometry(r * 0.165, r * 0.165, 0.05, 16); cap.rotateZ(Math.PI / 2); cap.translate(s * (w * 0.5 + 0.04), 0, 0); rimParts.push(cap);
     }
-    // ④ 刹车盘
+    // ④ 刹车盘 + 红色刹车卡钳（v4.12：卡钳固定在转向节上不随轮辐旋转，透过轮辐可见）
     const disc = new THREE.CylinderGeometry(r * 0.50, r * 0.50, 0.04, 20); disc.rotateZ(Math.PI / 2);
-    geos = { tire: mergeGeometries(tireParts, false), rim: mergeGeometries(rimParts, false), dark: mergeGeometries(darkParts, false), disc };
+    const calA = 2.25, calParts = [];
+    const cb0 = new THREE.BoxGeometry(0.028, r * 0.30, r * 0.20); cb0.translate(0, r * 0.52, 0); cb0.rotateX(calA);
+    for (const s of [-1, 1]) { const c2 = cb0.clone(); c2.translate(s * (w * 0.5 + 0.008), 0, 0); calParts.push(c2); }
+    const caliper = mergeGeometries(calParts, false);
+    geos = { tire: mergeGeometries(tireParts, false), rim: mergeGeometries(rimParts, false), dark: mergeGeometries(darkParts, false), disc, caliper };
     _wheelGeoCache.set(key, geos);
   }
   const pivot = new THREE.Group();
@@ -87,6 +94,7 @@ function wheelParts(r, w) {
   spin.add(new THREE.Mesh(geos.rim, _rimMat));
   spin.add(new THREE.Mesh(geos.dark, _rimDark));
   spin.add(new THREE.Mesh(geos.disc, _discMat));
+  pivot.add(new THREE.Mesh(geos.caliper, _caliperMat));
   return { pivot, spin };
 }
 // 按材质合并车身静态网格（大幅减少 draw call；只合并 buildModel 的直属子网格，轮子之后再加）
@@ -142,10 +150,14 @@ function textSign(txt, bg = '#111', fg = '#fff', w = 256, h = 96, bold = 900) {
 export function buildModel(spec, kind) {
   const g = new THREE.Group();
   const paint = new THREE.MeshPhysicalMaterial({ color: spec.color, metalness: 0.55, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.1 });
+  paint.envMapIntensity = 1.05; dressMaterial(paint, 'flake', { normalScale: 0.10, map: false });
   const dark = new THREE.MeshStandardMaterial({ color: 0x15181d, roughness: 0.6, metalness: 0.5 });
+  dressMaterial(dark, 'polymer', { normalScale: 0.24, map: true });
   const trim = new THREE.MeshStandardMaterial({ color: 0x24282f, roughness: 0.45, metalness: 0.75 });
+  dressMaterial(trim, 'brushed', { normalScale: 0.26, map: true });
   const glass = new THREE.MeshPhysicalMaterial({ color: 0x0a1420, roughness: 0.06, metalness: 0.2, transparent: true, opacity: 0.78, clearcoat: 1 });
   const chrome = new THREE.MeshStandardMaterial({ color: 0xcfd6e0, roughness: 0.15, metalness: 1.0 });
+  dressMaterial(chrome, 'brushed', { normalScale: 0.16, map: false });
   const rubber = new THREE.MeshStandardMaterial({ color: 0x0d0f12, roughness: 0.88, metalness: 0.08 });
   const headMat = new THREE.MeshStandardMaterial({ color: 0xeaf6ff, emissive: 0xd4efff, emissiveIntensity: 1.5, roughness: 0.18 });
   const tailMat = new THREE.MeshStandardMaterial({ color: 0x8f0d12, emissive: 0xff1a1a, emissiveIntensity: 1.3, roughness: 0.3 });

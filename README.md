@@ -3002,3 +3002,34 @@ v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 Capsu
 - 所有 InstancedMesh 设 `frustumCulled=false`（实例分散整圈海岸，不能按单位几何包围球剔除），实例坐标按岬角局部原点加世界偏移。
 - 实测：`G.coast.stats = { capes:5, islets:4, farIsles:8, beams:2, buoys:6, meshes:644, instanced:16 }`，无头全量加载 0 pageerror，`G.coast.update ×30` 正常。
 - 实拍：`v411-screenshots/`（东岬灯塔 / 北岬望海台 / 西岬观海亭 / 西南松林瞭望塔 / 东南礁岬沉船栈桥）。
+
+---
+
+## 四十、v4.12 建模精修 2.0：程序化 PBR 表面细节 + 红色刹车卡钳 + 公交广告灯箱（`public/js/surfmaps.js`）
+
+> 建模"看起来不够真实"的两个根源：① 大量材质是纯色 MeshStandardMaterial（没有微观纹理，近看像塑料积木）；② 缺少该有的小零件。v4.12 用一套零外部资源的程序化表面贴图库，给武器 / 载具 / 城市道具 / 地标建筑四类模型统一补上微观表面，并补上刹车卡钳与广告灯箱两处实体细节。
+
+### 1. 新增 `public/js/surfmaps.js` —— 程序化 PBR 表面贴图库
+- 全部贴图由 Canvas 现场绘制，不加载任何外部图片，按种类缓存共享（同一材质共用一个 Texture，不增加 draw call）。
+- 8 类表面：`brushed`（拉丝金属：横向细纹 + 划痕）、`polymer`（工程塑料：磨砂颗粒 + 划痕）、`wood`（木纹：顺纹年轮 + 木节）、`rubber`（橡胶：细密麻点）、`flake`（车漆/喷漆：金属闪粉）、`concrete`（混凝土：水渍 + 裂纹 + 气孔）、`rock`（岩石/瓦/沙地：粗颗粒 + 裂缝）、`stucco`（白灰墙：雨渍）。
+- 每类输出 **颜色贴图**（浅灰 215~255，只做轻微明暗调制、不改变主色）+ **法线贴图**（由高度场逐像素求导：`nx=-dx, ny=-dy` 归一化写入 RGB），随光照产生真实凹凸。
+- 对外接口：`surfaceSet(kind)` 取共享 `{ map, normalMap }`；`dressMaterial(material, kind, { normalScale, map })` 原位给材质套上贴图并 `needsUpdate`。
+
+### 2. 武器（`weapons.js`）
+- `mat(color, rough, metal, tex)` 新增 `tex` 参数：按材质属性自动选类——高金属度 `metal ≥ 0.78` → `brushed`（envMapIntensity 提到 1.15，金属反射更有层次）；高粗糙度 `rough ≥ 0.86` → `rubber`；其余 → `polymer`；木托/护木/胶木弹匣（`WOOD` / `WOOD_D` / `BAKELITE`）显式用 `wood`。
+- 玻璃/镜片（rough < 0.15）不加贴图，保持通透。
+
+### 3. 载具（`vehicles.js`）
+- 车漆 `MeshPhysicalMaterial` 叠加 `flake` 金属闪粉法线（normalScale 0.10，清漆层下隐约可见闪点）；镀铬件 / 饰条 `brushed` 拉丝；暗部塑料 `polymer`。
+- **车轮新增红色刹车卡钳**：卡钳几何（卡钳体 + 活塞缸）合并后挂在轮轴 `pivot`（不随轮辐 `spin` 旋转），位于盘面 129° 处，透过 10 辐轮毂可见；所有 9 种载具（含公交/货车/警车/直升机起落轮）自动生效。
+
+### 4. 城市生活道具（`citylife.js`）
+- `std(color, { rough, metal, tex, ns })` 支持指定表面种类：消防栓/售货机/邮筒/电话亭/垃圾桶/自行车架/锥桶/长椅金属件用 `flake` / `brushed`，木条 `wood`，混凝土花箱 `concrete`，橡胶 `rubber`，轮胎/绿植按需。
+- **公交候车亭新增 LED 广告灯箱**：背玻璃内侧金属边框灯箱 + 双面发光海报「夜航 · CYBER NIGHT · 12 路直达」+ 底部灯条，夜间可读。
+
+### 5. 周边地标（`coastpro.js`）
+- 石材 / 灰泥墙 / 红漆 / 红瓦 / 木栈桥 / 木材 / 金属栏杆 / 锈铁 / 岩石 / 草地 / 松树 / 沙地 / 远山 共 17 种 `MAT` 与远海岩石/山体全部套上对应微观表面法线（`rock` / `stucco` / `wood` / `brushed` / `concrete`），灯塔白墙带轻微雨渍、木栈桥露出木纹。
+
+### 6. 验证
+- `node --check` 全过；轻量查看页（`_modelview.html`，验证后已删除）渲染武器 / 载具 / 道具 / 灯塔 0 pageerror；整机无头加载单机模式 0 pageerror。
+- 实拍：`v412-screenshots/`（武器木纹 + 拉丝 / 载具车漆与卡钳 / 城市道具 / 灯塔材质）。

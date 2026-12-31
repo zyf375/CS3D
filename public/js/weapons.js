@@ -1,6 +1,7 @@
 // 全部武器数据表 + 第一人称武器模型（程序化几何体拼装）
 // 数值参考 CS 系列手感：伤害 / 穿甲 / 射速 / 弹匣 / 备弹 / 换弹 / 后坐力 / 扩散 / 穿墙 / 切枪 / 移速
 import * as THREE from 'three';
+import { dressMaterial } from './surfmaps.js';
 
 const R = Math.PI / 180;
 
@@ -352,11 +353,19 @@ export const DEFAULT_PISTOL = { T: 'glock', CT: 'usp' };
 // 枪口制退器·消音器 / 战术灯与激光 / 全息瞄具 / 两脚架 / 背带环 / 铭牌螺丝 等细节
 
 const _matCache = {};
-function mat(color, rough = 0.55, metal = 0.8) {
-  const k = color + '_' + rough + '_' + metal;
+function mat(color, rough = 0.55, metal = 0.8, tex) {
+  const k = color + '_' + rough + '_' + metal + (tex ? '_' + tex : '');
   if (!_matCache[k]) {
-    _matCache[k] = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, envMapIntensity: 0.9 });
-    _matCache[k].fog = false;
+    const mm = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, envMapIntensity: 1.0 });
+    mm.fog = false;
+    // v4.12 表面细节：按材质类型自动套用共享程序化 PBR 贴图（拉丝金属 / 聚合物颗粒 / 橡胶 / 木纹）
+    let kind = tex;
+    if (!kind && rough >= 0.15) kind = metal >= 0.78 ? 'brushed' : rough >= 0.86 ? 'rubber' : 'polymer';
+    if (kind) {
+      dressMaterial(mm, kind, { normalScale: kind === 'brushed' ? 0.30 : kind === 'wood' ? 0.42 : 0.26, map: true });
+      if (kind === 'brushed') { mm.envMapIntensity = 1.15; }
+    }
+    _matCache[k] = mm;
   }
   return _matCache[k];
 }
@@ -368,8 +377,8 @@ function emat(color, intensity = 1.6) {
   }
   return _matCache[k];
 }
-const WOOD = () => mat(0x7a4520, 0.72, 0.05);
-const WOOD_D = () => mat(0x4e2b14, 0.75, 0.05);
+const WOOD = () => mat(0x7a4520, 0.72, 0.05, 'wood');
+const WOOD_D = () => mat(0x4e2b14, 0.75, 0.05, 'wood');
 const STEEL = (c = 0x3a3d42) => mat(c, 0.38, 0.92);
 const DARK = (c = 0x1c1e21) => mat(c, 0.62, 0.45);
 const BLK = () => mat(0x111214, 0.5, 0.5);
@@ -378,7 +387,7 @@ const TAN = () => mat(0xb9a27a, 0.78, 0.08);
 const RUBBER = () => mat(0x141518, 0.95, 0.02);
 const GLASS = () => mat(0x1a2c40, 0.06, 0.92);
 const LENS = () => mat(0x16283a, 0.04, 0.95);
-const BAKELITE = () => mat(0x863f16, 0.5, 0.15);
+const BAKELITE = () => mat(0x863f16, 0.5, 0.15, 'wood');
 const RED = () => mat(0xb32222, 0.5, 0.2);
 const YEL = () => mat(0xd9b43a, 0.55, 0.2);
 

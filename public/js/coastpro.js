@@ -1,6 +1,7 @@
 // v4.11 周边地标 2.0 —— 小岛五岬角地标 / 近岸离岛 / 远海岛屿群 / 海上设施（灯塔光束 · 旗帜飘动 · 风力机 · 货轮 · 钻井平台 · 浮标）
 // 纯视觉 + 动画层（buildCoastPro），碰撞盒由 coastColliders() 在 map 构造期注册（保证进入 Rapier 静态世界）
 import * as THREE from 'three';
+import { dressMaterial } from './surfmaps.js';
 
 const D2R = Math.PI / 180;
 const PI = Math.PI;
@@ -115,6 +116,18 @@ export function buildCoastPro(map, scene, engine) {
     buoyRed: new THREE.MeshStandardMaterial({ color: 0xc23a2c, roughness: 0.6, emissive: 0x501008, emissiveIntensity: 0.6 }),
     buoyGreen: new THREE.MeshStandardMaterial({ color: 0x2f8a54, roughness: 0.6, emissive: 0x0a3a1c, emissiveIntensity: 0.6 }),
   };
+  // v4.12 建模精修：给地标材质补上程序化微观表面（拉丝金属 / 木纹 / 灰泥 / 岩石 / 混凝土 / 车漆）
+  { const D = (m, k, ns, map) => dressMaterial(m, k, { normalScale: ns, map });
+    D(MAT.stone, 'concrete', 0.55, false); D(MAT.stoneDark, 'rock', 0.6, false);
+    D(MAT.rock, 'rock', 0.65, true); D(MAT.rockWet, 'rock', 0.5, false);
+    D(MAT.white, 'stucco', 0.3, true); D(MAT.red, 'stucco', 0.3, true); D(MAT.redLacquer, 'flake', 0.18, false);
+    D(MAT.roofTile, 'rock', 0.6, true); D(MAT.roofRust, 'concrete', 0.5, true);
+    D(MAT.wood, 'wood', 0.45, true); D(MAT.woodDark, 'wood', 0.45, true); D(MAT.woodPale, 'wood', 0.45, true);
+    D(MAT.metal, 'brushed', 0.28, true); D(MAT.rust, 'concrete', 0.5, true);
+    D(MAT.grass, 'rock', 0.5, false); D(MAT.grassDark, 'rock', 0.5, false);
+    D(MAT.pine, 'rock', 0.4, false); D(MAT.pine2, 'rock', 0.4, false); D(MAT.trunk, 'wood', 0.4, true);
+    D(MAT.sand, 'rock', 0.45, true);
+  }
   const M = {
     add, G, MAT, root, scene, engine,
     // 高效实例化辅助
@@ -451,8 +464,8 @@ export function buildCoastPro(map, scene, engine) {
     const isles = [[760, -560, 60], [-840, -300, 80], [-720, 700, 50], [860, 600, 66], [200, 960, 76], [-200, -930, 56], [1010, -90, 44], [-1060, 240, 48]];
     const kinds = ['lighthouse', 'volcano', 'ridge', 'industry', 'city', 'windfarm', 'beacon', 'arch'];
     const farG = new THREE.Group(); farG.name = 'far-isles'; root.add(farG);
-    const rockFar = new THREE.MeshStandardMaterial({ color: 0x3a3b40, roughness: 1, flatShading: true });
-    const hillFar = new THREE.MeshStandardMaterial({ color: 0x2e3a34, roughness: 1, flatShading: true });
+    const rockFar = new THREE.MeshStandardMaterial({ color: 0x3a3b40, roughness: 1, flatShading: true }); dressMaterial(rockFar, 'rock', { normalScale: 0.7, map: false });
+    const hillFar = new THREE.MeshStandardMaterial({ color: 0x2e3a34, roughness: 1, flatShading: true }); dressMaterial(hillFar, 'rock', { normalScale: 0.6, map: false });
     const darkFar = new THREE.MeshStandardMaterial({ color: 0x23262e, roughness: 0.85 });
     const winFar = new THREE.MeshStandardMaterial({ color: 0x1a1d24, emissive: 0x7fd8ff, emissiveIntensity: 1.2, roughness: 0.4 });
     const winWarm = new THREE.MeshStandardMaterial({ color: 0x241c14, emissive: 0xffc46a, emissiveIntensity: 1.3, roughness: 0.4 });

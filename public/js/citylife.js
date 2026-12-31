@@ -13,39 +13,45 @@
 //     报箱、垃圾桶、路灯柱挂旗、消火栓箱、公交站牌……
 // ═══════════════════════════════════════════════════════════════════════════
 import * as THREE from 'three';
+import { dressMaterial } from './surfmaps.js';
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const TAU = Math.PI * 2;
 function lcg(seed) { let s = seed >>> 0; return () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296; }
 
 /* ───────────────────────── 共享材质（全部程序化 PBR 参数） ───────────────────────── */
-function buildMats() {
-  const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? 0.62, metalness: o.metal ?? 0.05, emissive: o.emissive ?? 0x000000, emissiveIntensity: o.ei ?? 1 });
+export function buildMats() {
+  // v4.12：std(color, {rough, metal, tex}) —— tex 指定程序化表面贴图种类（brushed/wood/flake/concrete/rock/rubber/polymer）
+  const std = (color, o = {}) => {
+    const m = new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? 0.62, metalness: o.metal ?? 0.05, emissive: o.emissive ?? 0x000000, emissiveIntensity: o.ei ?? 1 });
+    if (o.tex) dressMaterial(m, o.tex, { normalScale: o.ns ?? (o.tex === 'concrete' || o.tex === 'rock' ? 0.5 : o.tex === 'wood' ? 0.38 : o.tex === 'flake' ? 0.12 : 0.24), map: o.tex !== 'brushed' });
+    return m;
+  };
   const canvas = (w, h, fn) => { const c = document.createElement('canvas'); c.width = w; c.height = h; fn(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
   const M = {};
-  M.hydrantRed = std(0xc6281c, { rough: 0.42, metal: 0.35 });
-  M.hydrantCap = std(0xd9b23a, { rough: 0.35, metal: 0.7 });
-  M.iron = std(0x23272c, { rough: 0.52, metal: 0.65 });
-  M.steel = std(0x9aa3ac, { rough: 0.3, metal: 0.85 });
-  M.darkSteel = std(0x3a4048, { rough: 0.45, metal: 0.7 });
-  M.wood = std(0x8a5a32, { rough: 0.82 });
-  M.woodDark = std(0x5e3d22, { rough: 0.85 });
-  M.rubber = std(0x15171a, { rough: 0.92 });
-  M.white = std(0xe9ecef, { rough: 0.5 });
-  M.concrete = std(0x9b9890, { rough: 0.95 });
-  M.soil = std(0x3d2b1d, { rough: 1 });
+  M.hydrantRed = std(0xc6281c, { rough: 0.42, metal: 0.35, tex: 'flake' });
+  M.hydrantCap = std(0xd9b23a, { rough: 0.35, metal: 0.7, tex: 'brushed' });
+  M.iron = std(0x23272c, { rough: 0.52, metal: 0.65, tex: 'brushed' });
+  M.steel = std(0x9aa3ac, { rough: 0.3, metal: 0.85, tex: 'brushed' });
+  M.darkSteel = std(0x3a4048, { rough: 0.45, metal: 0.7, tex: 'brushed' });
+  M.wood = std(0x8a5a32, { rough: 0.82, tex: 'wood' });
+  M.woodDark = std(0x5e3d22, { rough: 0.85, tex: 'wood' });
+  M.rubber = std(0x15171a, { rough: 0.92, tex: 'rubber' });
+  M.white = std(0xe9ecef, { rough: 0.5, tex: 'flake' });
+  M.concrete = std(0x9b9890, { rough: 0.95, tex: 'concrete', ns: 0.55 });
+  M.soil = std(0x3d2b1d, { rough: 1, tex: 'rock' });
   M.leaf = std(0x2f7a40, { rough: 0.85 });
   M.leaf2 = std(0x3f9552, { rough: 0.85 });
-  M.orange = std(0xff6a1a, { rough: 0.6 });
+  M.orange = std(0xff6a1a, { rough: 0.6, tex: 'flake' });
   M.glass = new THREE.MeshStandardMaterial({ color: 0x9fd3e8, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.36, depthWrite: false });
   M.emitWhite = std(0xf4f7ff, { emissive: 0xdfe9ff, ei: 1.4, rough: 0.4 });
-  M.blue = std(0x1f5fa8, { rough: 0.45, metal: 0.25 });
-  M.green = std(0x1f7a4a, { rough: 0.45, metal: 0.3 });
-  M.yellow = std(0xe8b820, { rough: 0.45, metal: 0.2 });
-  M.red = std(0xb3231e, { rough: 0.45, metal: 0.2 });
+  M.blue = std(0x1f5fa8, { rough: 0.45, metal: 0.25, tex: 'flake' });
+  M.green = std(0x1f7a4a, { rough: 0.45, metal: 0.3, tex: 'flake' });
+  M.yellow = std(0xe8b820, { rough: 0.45, metal: 0.2, tex: 'flake' });
+  M.red = std(0xb3231e, { rough: 0.45, metal: 0.2, tex: 'flake' });
   M.cushion = std(0x2f8f8a, { rough: 0.9 });
   M.cushion2 = std(0xe0b24a, { rough: 0.9 });
-  M.black = std(0x111316, { rough: 0.6 });
+  M.black = std(0x111316, { rough: 0.6, tex: 'polymer' });
   // 条纹遮阳伞布
   M.parasol = new THREE.MeshStandardMaterial({ roughness: 0.85, map: canvas(128, 128, (g) => { g.fillStyle = '#f2ede0'; g.fillRect(0, 0, 128, 128); g.fillStyle = '#c8452f'; for (let i = 0; i < 8; i++) g.fillRect(i * 16, 0, 8, 128); }) });
   // 售货机灯箱
@@ -62,11 +68,11 @@ function buildMats() {
     for (let r = 12; r < 64; r += 12) { g.beginPath(); g.arc(64, 64, r, 0, 6.3); g.stroke(); }
     for (let i = 0; i < 16; i++) { const a = i / 16 * 6.283; g.beginPath(); g.moveTo(64 + Math.cos(a) * 14, 64 + Math.sin(a) * 14); g.lineTo(64 + Math.cos(a) * 62, 64 + Math.sin(a) * 62); g.stroke(); }
   }) });
-  M.trashBody = std(0x2c6e49, { rough: 0.7, metal: 0.2 });
-  M.mailBody = std(0x1c4f8f, { rough: 0.45, metal: 0.3 });
-  M.phoneRed = std(0xc2231c, { rough: 0.4, metal: 0.25 });
-  M.bikeFrame = std(0x2b8fbf, { rough: 0.35, metal: 0.55 });
-  M.bikeFrame2 = std(0xd23b2f, { rough: 0.35, metal: 0.55 });
+  M.trashBody = std(0x2c6e49, { rough: 0.7, metal: 0.2, tex: 'flake' });
+  M.mailBody = std(0x1c4f8f, { rough: 0.45, metal: 0.3, tex: 'flake' });
+  M.phoneRed = std(0xc2231c, { rough: 0.4, metal: 0.25, tex: 'flake' });
+  M.bikeFrame = std(0x2b8fbf, { rough: 0.35, metal: 0.55, tex: 'flake' });
+  M.bikeFrame2 = std(0xd23b2f, { rough: 0.35, metal: 0.55, tex: 'flake' });
   M.signalOff = std(0x1a1d20, { rough: 0.5 });
   M.signalR = std(0x330808, { emissive: 0xff2a1a, ei: 0.05 });
   M.signalY = std(0x332a08, { emissive: 0xffc21a, ei: 0.05 });
@@ -390,6 +396,20 @@ export class CityLife {
     this._bx(g, 0.52, 1.30, 0.02, M.emitWhite, 2.25, 1.32, -0.42);
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 1.26), new THREE.MeshStandardMaterial({ map: dc('bus', 128, 320, (g2) => { g2.fillStyle = '#f4f1e6'; g2.fillRect(0, 0, 128, 320); g2.fillStyle = '#1f5fa8'; g2.fillRect(0, 0, 128, 46); g2.fillStyle = '#fff'; g2.font = 'bold 26px sans-serif'; g2.textAlign = 'center'; g2.fillText('公交', 64, 33); g2.fillStyle = '#222'; g2.font = 'bold 18px sans-serif'; for (let i = 0; i < 7; i++) { g2.fillText((i + 1) + ' 路', 40, 82 + i * 32); g2.fillText('2' + i + '分', 94, 82 + i * 32); } }), roughness: 0.6, emissive: 0xffffff, emissiveIntensity: 0.25 }), 2.25, 1.32, -0.435, 0, Math.PI, 0);
     g.add(sign);
+    // v4.12：背玻璃内侧的 LED 广告灯箱（发光海报 + 金属边框 + 底部灯条），夜间也清晰可见
+    const adTex = dc('busad', 192, 288, (g2) => {
+      const bg = g2.createLinearGradient(0, 0, 0, 288); bg.addColorStop(0, '#0b1330'); bg.addColorStop(0.55, '#3a1260'); bg.addColorStop(1, '#c22a6a');
+      g2.fillStyle = bg; g2.fillRect(0, 0, 192, 288);
+      g2.fillStyle = 'rgba(255,255,255,0.12)'; for (let i = 0; i < 9; i++) g2.fillRect(0, 150 + i * 14, 192, 2);
+      g2.fillStyle = '#7fe8ff'; g2.beginPath(); g2.arc(138, 84, 34, 0, 6.3); g2.fill();
+      g2.fillStyle = '#0b1330'; g2.beginPath(); g2.arc(150, 74, 30, 0, 6.3); g2.fill();
+      g2.fillStyle = '#ffffff'; g2.font = 'bold 34px "Microsoft YaHei", sans-serif'; g2.textAlign = 'center'; g2.fillText('夜航', 96, 232);
+      g2.fillStyle = '#ffd76a'; g2.font = 'bold 17px "Microsoft YaHei", sans-serif'; g2.fillText('CYBER NIGHT · 12路直达', 96, 262);
+    });
+    this._bx(g, 0.94, 1.34, 0.06, M.darkSteel, -1.18, 1.42, 0.602);          // 灯箱外框（贴装于背玻璃外侧）
+    const ad = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 1.24), new THREE.MeshStandardMaterial({ map: adTex, roughness: 0.3, metalness: 0.1, emissive: 0xffffff, emissiveMap: adTex, emissiveIntensity: 0.42, side: THREE.DoubleSide }));
+    ad.position.set(-1.18, 1.42, 0.635); g.add(ad);
+    this._bx(g, 0.86, 0.03, 0.02, M.emitWhite, -1.18, 0.77, 0.64);
     return g;
   }
   mkTrafficLight() {
