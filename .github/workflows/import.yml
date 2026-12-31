@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - '.github/workflows/import.yml'
+      - 'docs/SYNC_PING'
 jobs:
   sync:
     if: contains(github.event.head_commit.message, '[import]')
