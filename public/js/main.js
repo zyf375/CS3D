@@ -22,6 +22,7 @@ import { CopBuddySystem } from './copbuddy.js';   // v4.15：警察局 · 警员
 import { VehicleDamageSystem } from './vehdmg.js';   // v4.16：载具耐久 / 破碎 / 车窗可碎 / 车内乘员可击杀（+ 水上载具快艇 / 游艇）
 import { RailsSystem } from './rails.js';
 import { CpuFast } from './cpufast.js';   // v4.22：CPU 极速渲染优化器（PBR→Lambert 材质降级 + 点光源限流）
+import { SaveSystem } from './save.js';   // v4.25：单机 / 故事模式存档（自动 · 快速 F5/F8 · 3 手动槽位）
 import { CullSystem, setActiveCull } from './culling.js';   // v4.20：渲染剔除（InstancedMesh 空间分块 + 视锥/距离剔除 + 自适应分辨率）   // v4.17：列车乘坐（地铁 1/2 号线 + 有轨电车 T1 + 复古蒸汽观光火车 S1）
 import { FastWorld } from './fastworld.js';   // v4.22：极速世界（角色 LOD + 静态合批 + 可破坏件/小物件视距剔除）
 import { DestructSystem } from './destruct.js';   // v2.0：可破坏场景
@@ -268,6 +269,10 @@ async function boot() {
   loadLanInfo();
   bindLanPanel();                    // v3.3：局域网联机平台面板（本机房间 / 发现的其他电脑 / 一键加入 / 手动地址）
   bindNetUi();                       // v4.24：网络徽标可点击 + F9 面板按钮（诊断 / 重建 P2P / 重连服务器 / 复制报告 / P2P 开关）
+  // v4.25：单机 / 故事模式存档系统（主菜单「继续游戏 / 存档管理」· 暂停层「保存 / 读取」· F5 快存 F8 快读 · 自动存档）
+  G.save = new SaveSystem(G);
+  G.playT = 0;
+  G.save.bind({ load: (slotId) => loadFromMenu(slotId) });
   refreshLanPanel();
   _lanTimer = setInterval(() => { const m = $('menu'); if (m && !m.classList.contains('hidden') && !G.active) refreshLanPanel(); }, 2500);
 
@@ -279,8 +284,10 @@ async function boot() {
 
   G.last = performance.now();
   requestAnimationFrame(frame);
-  // v3.3：从「局域网联机平台」点加入跳转过来（/?room=xx&autojoin=1）→ 自动进入该房间
-  if (urlParams.get('autojoin') === '1') setTimeout(() => { if (!G.active) enterGame(false); }, 400);
+  // v4.25：游戏内点「读取存档」→ 刷新页面后在这里自动读档；否则再看是否从联机平台跳转过来
+  const pendLoad = G.save.takePending();
+  if (pendLoad) setTimeout(() => { if (!G.active) loadFromMenu(pendLoad); }, 400);
+  else if (urlParams.get('autojoin') === '1') setTimeout(() => { if (!G.active) enterGame(false); }, 400);
 }
 
 async function loadLanInfo() {
@@ -364,7 +371,7 @@ function bindMenu() {
   $('btn-join').addEventListener('click', () => enterGame(false));
   $('btn-spectate').addEventListener('click', () => { const sc = $('spec-check'); if (sc) sc.checked = true; enterGame(false); });   // v3.3：直接以观战身份进入
   $('btn-solo').addEventListener('click', () => enterGame(true));
-  $('btn-leave').addEventListener('click', (e) => { e.stopPropagation(); location.reload(); });
+  $('btn-leave').addEventListener('click', (e) => { e.stopPropagation(); if (G.save && G.solo) G.save.autoSave(true, true); location.reload(); });
 }
 
 const overlayOpen = () => !!(G.hud && (G.hud.buyOpen || G.hud.chatOpen)) || !!(G.items && G.items.anyOpen()) || !!(G.trade && G.trade.isOpen) || !!(G.terror && G.terror.isOpen) || !!(G.copbuddy && G.copbuddy.isOpen);
@@ -383,7 +390,7 @@ function bindPointer() {
     if (G.active) showPause('点击屏幕锁定鼠标', '浏览器需要一次点击才能锁定鼠标');
   });
   $('pause-overlay').addEventListener('click', (e) => {
-    if (e.target.id === 'btn-leave') return;
+    if (e.target.id === 'btn-leave' || (e.target.closest && e.target.closest('.pause-btns'))) return;
     hidePause();
     tryLock();
   });
@@ -556,6 +563,11 @@ function tryLock() {
   } catch (e) {}
 }
 function showPause(title, sub) {
+  // v4.25：暂停（Esc / 失焦 / 章节进入）→ 自动存档（5 秒节流；读档过程中的暂停不写）
+  if (G.active && G.save && !G.save._loading && G.solo && !G.spec) {
+    const now = performance.now();
+    if (now - (G.save._pauseSaveT || 0) > 5000) { G.save._pauseSaveT = now; G.save.autoSave(true, true); }
+  }
   const el = $('pause-overlay');
   el.querySelector('.pause-title').textContent = title;
   el.querySelector('.pause-sub').textContent = sub;
@@ -573,6 +585,7 @@ function backToMenu(msg) {
   $('hud').classList.add('hidden'); $('pause-overlay').classList.add('hidden');
   $('menu').classList.remove('hidden');
   $('menu-error').textContent = msg || '';
+  if (G.save) G.save.refreshMenu();
 }
 
 /* ══════════════════════════ 进入游戏 ══════════════════════════ */
@@ -602,6 +615,7 @@ async function enterGame(solo) {
   if (G.trench) G.trench.setActive(false);
   if (G.build) { G.build.trench = null; G.build.setMode('classic'); }
   G.mode = solo ? 'solo' : modeSel; G.storyMode = false;
+  G.playT = 0;   // v4.25：游戏时长（存档里显示）
   G.items.enabled = true; G.items.closeAll();
   G.hud.myId = ''; G.hud.visibleEnemies = new Set();
 
@@ -702,6 +716,7 @@ async function enterStory(chapterIdx) {
   $('menu').classList.add('hidden'); $('menu-error').textContent = ''; $('hud').classList.remove('hidden');
   G.active = true; G.solo = true; G.storyMode = true; G.phase = 'live'; G.myId = '';
   G.mode = 'story'; G.team = 'T';
+  G.playT = 0;   // v4.25
   G.items.enabled = true; G.items.closeAll();
   G.hud.myId = 'me'; G.hud.myTeam = 'T'; G.hud.roomId = ''; G.hud.visibleEnemies = new Set();
   G.tomb.setActive(false); G.trench.setActive(false);
@@ -759,6 +774,7 @@ async function enterQuest(chapterIdx) {
   $('menu').classList.add('hidden'); $('menu-error').textContent = ''; $('hud').classList.remove('hidden');
   G.active = true; G.solo = true; G.storyMode = true; G.phase = 'live'; G.myId = '';
   G.mode = 'story'; G.team = 'T';
+  G.playT = 0;   // v4.25
   G.items.enabled = true; G.items.closeAll();
   G.hud.myId = 'me'; G.hud.myTeam = 'T'; G.hud.roomId = ''; G.hud.visibleEnemies = new Set();
   if (G.story) G.story.stop();
@@ -783,6 +799,39 @@ async function enterQuest(chapterIdx) {
   $('round-phase').textContent = '剧情战役'; $('timer').textContent = '🌊';
   G.quest.start(idx);
   showPause('潮汐之钥 · 点击屏幕锁定鼠标', `《潮汐之钥》${TIDE_CHAPTERS[idx].title} · 跟随右侧任务目标与青色光柱 · 按 F 交互 / 推进对话 · 空格×2 = 二段跳 · E = 影步冲刺`);
+}
+
+/* ══════════════════════════ v4.25：读档（主菜单 / 游戏内刷新后） ══════════════════════════ */
+async function loadFromMenu(slotId) {
+  if (!G.save || G.active) return false;
+  const rec = G.save.read(slotId); if (!rec) return false;
+  G.save._loading = true;
+  try {
+    if (rec.mode === 'solo') {
+      const tm = rec.team === 'CT' ? 'CT' : 'T';
+      document.querySelectorAll('#team-btns button').forEach(b => b.classList.toggle('on', b.dataset.team === tm));
+      document.querySelectorAll('#role-btns button').forEach(b => b.classList.toggle('on', b.dataset.role === (ROLES[rec.role] ? rec.role : DEFAULT_ROLE)));
+      const ni = $('name-input'); if (ni && rec.name) ni.value = rec.name;
+      updateRoleDesc();
+      await enterGame(true);
+    } else if (rec.mode === 'story') {
+      await enterStory(clampInt(rec.ch, 0, STORY_TITLES.length - 1));
+    } else if (rec.mode === 'quest') {
+      await enterQuest(clampInt(rec.ch, 0, TIDE_CHAPTERS.length - 1));
+    } else { G.save._loading = false; return false; }
+    if (!G.active) { G.save._loading = false; return false; }
+    G.save.applyRecord(rec);
+    G.save.lastSlot = slotId;
+    G.save._loading = false;
+    showPause(`📂 已读取存档 · ${rec.title}`, `${rec.sub || ''} · 点击屏幕继续游戏（Esc 暂停 · F5 快速保存 · F8 快速读取）`);
+    if (G.hud && G.hud.notify) G.hud.notify(`📂 已读取存档：${rec.title}`, 'kill');
+    refreshStorySelect(rec.mode === 'story' ? rec.ch : 0);
+    refreshQuestSelect(rec.mode === 'quest' ? rec.ch : 0);
+    return true;
+  } catch (e) {
+    G.save._loading = false; console.error('[save] load failed', e);
+    return false;
+  }
 }
 
 /* ══════════════════════════ 联机事件 ══════════════════════════ */
@@ -1390,6 +1439,7 @@ function frame(now) {
   }
 
   if (G.active) {
+    if (G.save) G.save.tick(dt);   // v4.25：游戏时长 + 目标变化 / 每 60 秒自动存档
     if (G.rails && cad2) G.rails.update(dt2, t);   // v4.17：有轨电车 / 蒸汽观光火车推进 + 蒸汽烟（先于 player.update：乘车镜头用本帧列车位置）
     if (!G.spec) G.player.update(dt, t);   // v3.3：观战时不跑玩家逻辑（镜头交给 spectator.update），避免玩家倒地镜头每帧重置相机
     if (G.quest && cad2) G.quest.update(dt2);   // v4.18：《潮汐之钥》章节 / 对话 / 敌人 AI / 细胞回廊 / 黑箱碎片漂浮

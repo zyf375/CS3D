@@ -11,6 +11,7 @@
  *  - v4.21：T 组织产业楼 —— 新建 public/js/indbuilding.js（8 种产业据点改为真正可进入的楼房：地坪 / 墙 / 玻璃门 / 窗 / 屋顶造型 / 招牌 / 旗帜 / 光柱 / 室外道具 / 室内陈设 / 核心终端 + 碰撞盒），terror.js 接入
  *  - v4.22：CPU 极速渲染 —— engine.js detectGPU() 自动识别软件渲染并默认切到 cpu 画质档；新建 public/js/cpufast.js（Standard/Phong → Lambert 降级、点光限流 3 盏、扫描跳过不可见子树）；新建 public/js/fastworld.js（静态合批按 40m 格子烘成顶点色大网格 + 大地图三角按格拆块 + 角色远近 LOD 替身（远景单网格、原模型移出场景图）+ 动态刚体道具融成单网格 + 可破坏墙件碎后重烘 + 小物件组/可破坏件/上层楼体距离与视锥剔除）；main.js 主循环在 cpu 档对重逻辑分频（2/3 帧一次，累加 dt）；culling.js cpu 档关闭自适应分辨率**
  *  - v4.23：毒品 / 戒断系统 + 掺毒假药 + CT 补偿 —— status.js 新增 high_coke / high_meth / high_heroin / withdraw / nausea 与 DRUGS 表；items.js 新增可卡因 / 冰毒 / 海洛因 / 纳洛酮 / 掺毒止痛药（按阵营显示：T 识破 ⚠，CT 伪装成普通止痛药），T 产业楼室内加黑帮补给柜；player.js 毒瘾窗口 / 戒断到期（恶心 · 眩晕 · 掉血）· 复吸缓解 · CT 制式火力（伤害 +15% / 射速 +10% / 备弹 +40%）；copbuddy.js CT 城内警力支援（按 J 呼叫巡警跟班，最多 4 名）
+ *  - v4.25：单机训练场 / 故事模式《黑箱档案》/ 潮汐之钥 存档系统（save.js）—— 自动存档 + 快速存档 F5/F8 + 3 个手动槽位 · 主菜单「继续游戏」· 完整状态恢复（位置 / 武器弹药 / 背包 / 徽章 / 状态 / 能力 / 剧情章节与目标 / 产业经济 / 通缉）· 读档自动备份当前进度并刷新世界 · 存档文本导出导入
  *  - v4.24：网络层 3.0「更稳 · 更人性化 · 更易用」—— rtc 信令：目标已离开房间立刻回 gone（发起方秒清理，不再干等超时）· 信令限频 150→400 条/秒（STUN 候选多也够用）· WebSocket 心跳 15 秒 → 5 秒一轮、连续 2 轮没回 pong 才判死（死连接最迟 10 秒清掉）· welcome / /api/info 能力宣告增加 p2pVer:2 / snapHz / hbMs
 
  *  - v4.8：屋顶系统 3.0 —— 14 套屋面贴图；16 部外挂钢结构楼梯 + 10 部观光电梯直达屋顶；42 根屋顶避雷针；5 座可操控双联 37mm 屋顶防空炮
@@ -40,7 +41,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { LanDiscovery } = require('./lan-discovery');
 
-const VERSION = '4.24';
+const VERSION = '4.25';
 const PORT = parseInt(process.env.PORT || '8090', 10);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const TICK_MS = 50;               // 20Hz 逻辑帧
