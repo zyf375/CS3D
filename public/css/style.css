@@ -781,3 +781,48 @@ body.spec-mode #notify-list { top: 96px; }
 #terror-panel .tg-sup-cost { flex: none; text-align: right; font-family: var(--mono); font-size: 12px; color: #ffb347; font-weight: 700; }
 #terror-panel .tg-sup-cost i { display: block; font-style: normal; font-size: 10px; color: #9fd8a8; font-weight: 400; }
 #terror-panel .tg-sup-btn.no .tg-sup-cost i { color: #ff9a8a; }
+
+/* ═══════ v4.15：警察局 · 警员跟班派遣（#copbuddy-hud / #copbuddy-panel） ═══════ */
+#copbuddy-hud { position: absolute; right: 14px; top: 132px; width: 262px; padding: 6px 10px 7px; border-radius: 10px; background: linear-gradient(180deg, rgba(5, 14, 30, .84), rgba(5, 10, 18, .84)); border: 1px solid rgba(77, 155, 255, .55); box-shadow: 0 6px 18px rgba(0, 0, 0, .5), inset 0 0 0 1px rgba(77, 155, 255, .1); font-family: var(--mono); color: #d6e9ff; z-index: 26; }
+#copbuddy-hud.hidden { display: none; }
+#copbuddy-hud .cbh-head { display: flex; align-items: center; gap: 5px; white-space: nowrap; padding-bottom: 4px; border-bottom: 1px dashed rgba(77, 155, 255, .32); font-size: 12px; letter-spacing: .5px; }
+#copbuddy-hud .cbh-ico { font-size: 14px; }
+#copbuddy-hud .cbh-title { font-weight: 700; color: #bcdcff; letter-spacing: 1px; }
+#copbuddy-hud .cbh-head em { margin-left: auto; font-style: normal; font-size: 11px; color: #7ab8ff; font-weight: 700; }
+#copbuddy-hud .cbh-row { display: flex; align-items: center; gap: 6px; font-size: 11.5px; padding-top: 4px; color: #a9c8e8; }
+#copbuddy-hud .cbh-row b { color: #eaf4ff; font-weight: 700; }
+#copbuddy-hud .cbh-dot { width: 7px; height: 7px; border-radius: 50%; background: #4db4ff; box-shadow: 0 0 8px #4db4ff; flex: none; }
+#copbuddy-hud .cbh-sub { justify-content: space-between; color: #8fb4d6; }
+#copbuddy-hud .cbh-sub span { white-space: nowrap; }
+
+#copbuddy-panel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(760px, 94vw); max-height: 86vh; overflow-y: auto; background: linear-gradient(180deg, rgba(6, 14, 28, .97), rgba(4, 9, 16, .97)); border: 1px solid rgba(77, 155, 255, .55); border-radius: 14px; padding: 14px 16px 15px; pointer-events: auto; box-shadow: 0 18px 70px rgba(0, 0, 0, .85), inset 0 0 0 1px rgba(90, 170, 255, .1); z-index: 41; font-family: var(--sans); color: #e2eefb; }
+#copbuddy-panel.hidden { display: none; }
+#copbuddy-panel .cb-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-bottom: 8px; border-bottom: 1px dashed rgba(77, 155, 255, .35); }
+#copbuddy-panel .cb-who { display: flex; align-items: center; gap: 10px; }
+#copbuddy-panel .cb-ico { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; font-size: 24px; background: radial-gradient(circle at 30% 25%, rgba(77, 155, 255, .45), rgba(20, 80, 180, .14)); border: 1px solid rgba(77, 155, 255, .6); color: #9fd0ff; }
+#copbuddy-panel .cb-who b { display: block; font-size: 18px; color: #e8f3ff; letter-spacing: 1px; }
+#copbuddy-panel .cb-who em { font-style: normal; font-size: 11.5px; color: #7ab8ff; letter-spacing: .6px; }
+#copbuddy-panel .cb-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+#copbuddy-panel .cb-chip { font-size: 12px; padding: 4px 10px; border-radius: 999px; font-family: var(--mono); white-space: nowrap; background: rgba(77, 155, 255, .12); border: 1px solid rgba(77, 155, 255, .45); color: #bcdcff; }
+#copbuddy-panel .cb-chip.warn { background: rgba(255, 90, 90, .16); border-color: rgba(255, 110, 110, .6); color: #ffb3a8; font-weight: 700; }
+#copbuddy-panel #cb-close { padding: 6px 12px; border-radius: 9px; border: 1px solid rgba(255, 255, 255, .18); background: rgba(255, 255, 255, .06); color: #e8f1f7; cursor: pointer; font-size: 12px; font-weight: 700; }
+#copbuddy-panel #cb-close:hover { background: rgba(255, 90, 90, .2); border-color: rgba(255, 90, 90, .5); }
+#copbuddy-panel .cb-note { margin: 10px 0 8px; padding: 8px 10px; border-radius: 9px; font-size: 12.5px; line-height: 1.6; background: rgba(77, 155, 255, .08); border: 1px solid rgba(77, 155, 255, .3); color: #cfe4fb; }
+#copbuddy-panel .cb-note.warn { background: rgba(255, 90, 90, .12); border-color: rgba(255, 110, 110, .5); color: #ffc9bd; font-weight: 700; }
+#copbuddy-panel .cb-opts { display: grid; gap: 8px; }
+#copbuddy-panel .cb-opt { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 10px 12px; border-radius: 11px; background: rgba(255, 255, 255, .04); border: 1px solid rgba(77, 155, 255, .42); color: #e6f1ff; cursor: pointer; font-family: var(--sans); transition: background .12s, border-color .12s; }
+#copbuddy-panel .cb-opt:hover:not(:disabled) { background: rgba(77, 155, 255, .16); border-color: rgba(120, 190, 255, .85); }
+#copbuddy-panel .cb-opt-ico { flex: none; width: 46px; height: 40px; border-radius: 9px; display: grid; place-items: center; font-size: 18px; background: rgba(77, 155, 255, .14); border: 1px solid rgba(77, 155, 255, .4); }
+#copbuddy-panel .cb-opt-main { flex: 1; min-width: 0; }
+#copbuddy-panel .cb-opt-main b { display: block; font-size: 14px; letter-spacing: .5px; }
+#copbuddy-panel .cb-opt-main em { font-style: normal; font-size: 11.5px; color: #93b4d4; line-height: 1.45; display: block; margin-top: 1px; }
+#copbuddy-panel .cb-opt-tag { flex: none; font-family: var(--mono); font-size: 12px; font-weight: 700; color: #9fe6b4; padding: 3px 9px; border-radius: 999px; border: 1px solid rgba(140, 230, 170, .4); background: rgba(80, 200, 130, .1); }
+#copbuddy-panel .cb-opt-dark { border-color: rgba(255, 255, 255, .16); }
+#copbuddy-panel .cb-opt-dark .cb-opt-tag { color: #c7d6e6; border-color: rgba(255, 255, 255, .22); background: rgba(255, 255, 255, .05); }
+#copbuddy-panel .cb-opt.no, #copbuddy-panel .cb-opt:disabled { opacity: .42; cursor: not-allowed; filter: grayscale(.55); }
+#copbuddy-panel .cb-opt.no .cb-opt-tag { color: #ff9a8a; border-color: rgba(255, 120, 110, .45); }
+#copbuddy-panel .cb-rules { margin-top: 10px; padding: 9px 11px; border-radius: 10px; background: rgba(255, 255, 255, .03); border: 1px solid rgba(255, 255, 255, .1); font-size: 12px; line-height: 1.65; color: #b8cde2; }
+#copbuddy-panel .cb-rules-t { font-size: 12.5px; font-weight: 700; color: #8fc6ff; letter-spacing: 1px; margin-bottom: 3px; }
+#copbuddy-panel .cb-rules ul { margin: 0; padding-left: 18px; }
+#copbuddy-panel .cb-rules b { color: #e6f2ff; }
+#copbuddy-panel .cb-stats { margin-top: 9px; font-family: var(--mono); font-size: 11.5px; color: #86a8c8; letter-spacing: .3px; }

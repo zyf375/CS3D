@@ -69,6 +69,7 @@ export class TerrorIndustry {
     this.hud = opts.hud; this.sfx = opts.sfx; this.effects = opts.effects || null;
     this.items = opts.items || null; this.vehicles = opts.vehicles || null;
     this.isBusy = opts.isBusy || (() => false);   // 其他面板（商店 / 背包 / 交易）打开时不让 K 开面板
+    this.extraHostiles = null;   // v4.15：外部登记的敌对目标（如警察局派出的警员跟班）—— CT 阵营时守卫会攻击他们
     this.onClose = null;
     this.enabled = false; this.isOpen = false; this.t = 0;
     this.group = new THREE.Group(); this.group.name = 'terrorIndustry'; this.scene.add(this.group);
@@ -473,6 +474,21 @@ export class TerrorIndustry {
         if (this.map.hasLOS(r.x, eyeY, r.z, px, py + 1.15, pz)) { target = { x: px, y: py + 1.15, z: pz }; tgtKind = 'player'; }
       }
     }
+    // v4.15：玩家 CT 阵营时，守卫也会把玩家身边的警员跟班当作目标（最近且有视线者优先）
+    if (hostile && typeof this.extraHostiles === 'function' && dP < 62) {
+      const list = this.extraHostiles();
+      if (list && list.length) {
+        let best = null, bd = 26;
+        for (const e of list) {
+          if (!e || !e.alive) continue;
+          const de = Math.hypot(e.x - r.x, e.z - r.z);
+          if (de >= bd || Math.abs((e.y || 0) - r.y) > 5) continue;
+          if (!this.map.hasLOS(r.x, eyeY, r.z, e.x, (e.y || 0) + 1.15, e.z)) continue;
+          bd = de; best = e;
+        }
+        if (best && (!target || bd < dP)) { target = { x: best.x, y: (best.y || 0) + 1.15, z: best.z }; tgtKind = 'ally'; g.allyR = best; }
+      }
+    }
     if (!target && allied && p.alive && this.police && this.police.enabled && this.police.wanted > 0 && dP < 62) {
       const cop = this._nearestCop(r.x, r.z, 30);
       if (cop && this.map.hasLOS(r.x, eyeY, r.z, cop.x, cop.y + 1.15, cop.z)) { target = { x: cop.x, y: cop.y + 1.15, z: cop.z }; tgtKind = 'cop'; g.copR = cop; }
@@ -496,6 +512,10 @@ export class TerrorIndustry {
         if (hit) {
           if (tgtKind === 'player') { const dmg = GUARD_DMG[0] + Math.floor(Math.random() * (GUARD_DMG[1] - GUARD_DMG[0] + 1)); this._hurtPlayer(dmg, r.info.name, r.x, r.z); }
           else if (g.copR && g.copR.alive) { const dmg = GUARD_COP_DMG[0] + Math.floor(Math.random() * (GUARD_COP_DMG[1] - GUARD_COP_DMG[0] + 1)); const res = this.remote.soloDamage(g.copR.id, dmg, { ally: true, part: 'body', dir: { x: fx, y: 0.05, z: fz } }); this._allyKillCheck(res, '据点守卫', g.copR); }
+          else if (tgtKind === 'ally' && g.allyR && g.allyR.alive) {   // v4.15：打警员跟班（不涨玩家通缉，殉职由警员派遣系统结算）
+            const dmg = GUARD_COP_DMG[0] + Math.floor(Math.random() * (GUARD_COP_DMG[1] - GUARD_COP_DMG[0] + 1));
+            this.remote.soloDamage(g.allyR.id, dmg, { ally: true, part: 'body', dir: { x: fx, y: 0.05, z: fz } });
+          }
         }
       }
     } else {        // 巡逻：在岗哨两点间踱步 + 停留张望

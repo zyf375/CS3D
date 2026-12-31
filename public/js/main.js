@@ -18,6 +18,7 @@ import { PoliceSystem } from './police.js';
 import { NpcSystem } from './npc.js';
 import { TradeSystem } from './trade.js';   // v4.13：NPC 交易（随身摊 / 买卖 / 好感 / 邀请上车）
 import { TerrorIndustry } from './terror.js';   // v4.14：T 组织产业网络（8 处据点）+ 支援呼叫（援军 / 补给 / 空投 / 火力覆盖）
+import { CopBuddySystem } from './copbuddy.js';   // v4.15：警察局 · 警员跟班派遣（山脊新城警察局东门外派遣亭 · F 申请 · 持枪跟班）
 import { DestructSystem } from './destruct.js';   // v2.0：可破坏场景
 import { BuildSystem } from './build.js';        // v2.0：搭建掩体
 import { StorySystem } from './story.js';         // v2.6：故事模式《黑箱档案》
@@ -164,6 +165,11 @@ async function boot() {
   G.terror = new TerrorIndustry({ scene: engine.scene, map: G.map, physics: G.physics, player: G.player, remote: G.remote, police: G.police, hud: G.hud, sfx: G.sfx, effects: G.effects, items: G.items, vehicles: G.vehicles,
     isBusy: () => !!(G.trade && G.trade.isOpen) || !!(G.hud && (G.hud.buyOpen || G.hud.chatOpen)) || !!(G.items && G.items.anyOpen()) || !!(G.story && G.story.active && G.story.dialogue) });
   G.terror.onClose = () => { if (G.active && !overlayOpen()) { hidePause(); tryLock(); } };
+  // —— v4.15：警察局 · 警员跟班派遣（山脊新城警察局东门外派遣亭；随单机 / 联机进入时 init）——
+  G.copbuddy = new CopBuddySystem({ scene: engine.scene, map: G.map, physics: G.physics, player: G.player, remote: G.remote, police: G.police, terror: G.terror, hud: G.hud, sfx: G.sfx, effects: G.effects,
+    isBusy: () => !!(G.trade && G.trade.isOpen) || !!(G.hud && (G.hud.buyOpen || G.hud.chatOpen)) || !!(G.items && G.items.anyOpen()) || !!(G.terror && G.terror.isOpen) });
+  G.copbuddy.onClose = () => { if (G.active && !overlayOpen()) { hidePause(); tryLock(); } };
+  G.terror.extraHostiles = () => (G.copbuddy ? G.copbuddy.aliveRs() : []);   // v4.15：CT 阵营时 T 据点守卫会把警员跟班当成目标
   // —— v3.7：C4 爆破系统（按住左键埋设 3.2s → 35s 倒计时 → 爆炸；CT 按住 F 拆弹 5s）——
   G.c4 = new C4System(G);
   G.player.onPlantC4 = (pos) => { if (G.c4) G.c4.requestPlant(pos); };
@@ -329,7 +335,7 @@ function bindMenu() {
   $('btn-leave').addEventListener('click', (e) => { e.stopPropagation(); location.reload(); });
 }
 
-const overlayOpen = () => !!(G.hud && (G.hud.buyOpen || G.hud.chatOpen)) || !!(G.items && G.items.anyOpen()) || !!(G.trade && G.trade.isOpen) || !!(G.terror && G.terror.isOpen);
+const overlayOpen = () => !!(G.hud && (G.hud.buyOpen || G.hud.chatOpen)) || !!(G.items && G.items.anyOpen()) || !!(G.trade && G.trade.isOpen) || !!(G.terror && G.terror.isOpen) || !!(G.copbuddy && G.copbuddy.isOpen);
 // v2.2：玩家当前站在哪块空地（内城废弃工地 / 外城各区空地）
 const lotAt = (x, z) => { const ls = (G.map && G.map.lots) || []; for (const L of ls) if (x > L.x0 && x < L.x1 && z > L.z0 && z < L.z1) return L; return null; };
 
@@ -394,6 +400,7 @@ function bindWorldInput() {
       if (G.roofpro && G.roofpro.tryUse()) return;                               // v4.8：观光电梯上/下楼 · 接管/离开屋顶防空炮
       if (G.citylife && G.citylife.tryUse()) return;                            // v4.6：城市生活交互（消防栓 / 长椅 / 躺椅 / 售货机 / 邮筒 / 电话亭 / 起身）
       if (G.terror && G.terror.tryUse()) return;                                // v4.14：拾取军火空投 / CT 突袭产业核心
+      if (G.copbuddy && G.copbuddy.tryUse()) return;                            // v4.15：警察局派遣亭 —— 申请警员跟班 / 召回
       if (G.items.search) { G.items.cancelSearch('已取消搜索'); return; }      // v1.7：搜索中再按 F = 打断
       if (G.items.lootOpen) { G.items.closeLoot(false); if (!G.items.anyOpen() && !document.pointerLockElement) relock(); return; }
       if (G.items.invOpen) return;
@@ -456,7 +463,7 @@ function updatePrompt() {
   const el = G.items && G.items.elPrompt; if (!el) return;
   if (G.spec) { if (_lastPrompt !== '') { _lastPrompt = ''; el.classList.add('hidden'); } return; }   // v3.3：观战不显示交互提示
   const p = G.player; let txt = '';
-  if (G.hud.buyOpen || G.hud.chatOpen || G.items.anyOpen() || (G.trade && G.trade.isOpen) || (G.terror && G.terror.isOpen)) txt = '';
+  if (G.hud.buyOpen || G.hud.chatOpen || G.items.anyOpen() || (G.trade && G.trade.isOpen) || (G.terror && G.terror.isOpen) || (G.copbuddy && G.copbuddy.isOpen)) txt = '';
   else if (G.vehicles.active) txt = G.vehicles.promptText ? G.vehicles.promptText() : `${G.vehicles.active.name} · 下车`;
   else if (!p.alive) txt = '';
   else if (p.sit) txt = G.citylife && G.citylife.promptText ? G.citylife.promptText() : '按 F 起身';
@@ -467,6 +474,7 @@ function updatePrompt() {
   else if (G.roofpro && G.roofpro.promptText && G.roofpro.promptText()) txt = G.roofpro.promptText();   // v4.8：电梯 / 防空炮提示
   else if (G.citylife && G.citylife.promptText && G.citylife.promptText()) txt = G.citylife.promptText();   // v4.6：城市可交互物提示
   else if (G.terror && G.terror.promptText && G.terror.promptText()) txt = G.terror.promptText();   // v4.14：军火空投 / 产业核心突袭提示
+  else if (G.copbuddy && G.copbuddy.promptText && G.copbuddy.promptText()) txt = G.copbuddy.promptText();   // v4.15：警察局派遣亭 —— 申请警员跟班
   else if (G.build && G.build.active) txt = '';
   else {
     const dr = nearLockedDoor(p.pos);
@@ -484,7 +492,7 @@ function updatePrompt() {
     } else { const lot = lotAt(p.pos.x, p.pos.z); if (lot) txt = `空地 · ${lot.name || '废弃工地'}：按 V 打开搭建菜单（建筑材料 ×2 可搭掩体）`; }
   }
   // v3.1：有功能道具且当前无其他交互提示 → 提示 Z 键快捷使用
-  if (!txt && p.alive && !G.hud.buyOpen && !G.hud.chatOpen && !G.items.anyOpen() && !(G.trade && G.trade.isOpen) && !(G.terror && G.terror.isOpen) && !G.items.search && G.items.quickFuncName) {
+  if (!txt && p.alive && !G.hud.buyOpen && !G.hud.chatOpen && !G.items.anyOpen() && !(G.trade && G.trade.isOpen) && !(G.terror && G.terror.isOpen) && !(G.copbuddy && G.copbuddy.isOpen) && !G.items.search && G.items.quickFuncName) {
     const fn = G.items.quickFuncName(); if (fn) txt = `按 Z 使用功能道具：${fn}（背包 I 可选用其他道具）`;
   }
   if (txt === _lastPrompt) return;
@@ -559,6 +567,7 @@ async function enterGame(solo) {
     if (G.p2p) { G.p2p.closeAll(); G.p2p.setEnabled(false); G.p2p = null; }   // v3.2：单机不用 P2P
     G.npcs.init();              // v1.7：办公室职员 + 街头行人
     if (G.terror) G.terror.init();   // v4.14：T 组织产业据点 + 守卫（按所选阵营：T 己方 / CT 可突袭）
+    if (G.copbuddy) G.copbuddy.init();   // v4.15：警察局派遣亭 + 值班警长 + 警员跟班
     G.player.solo = true; G.player.team = team; G.player.armor = 0; G.player.helmet = false; G.player.money = 1000;   // v1.9：单机初始金币 16000 → 1000
     G.player.netSend = null;
     G.destruct.netSend = null; G.build.netSend = null;   // v2.0：单机不广播
@@ -641,6 +650,7 @@ async function enterStory(chapterIdx) {
   G.remote.setSolo(true); G.remote.setLocalTeam('T'); G.remote.clear();
   G.police.disable();
   if (G.terror) G.terror.stop();   // v4.14：故事模式关闭产业网络（避免和剧情敌人冲突）
+  if (G.copbuddy) G.copbuddy.stop();   // v4.15：故事模式关闭警员派遣
   if (G.c4) G.c4.setSolo();   // v3.7：故事模式同样支持 C4
   G.vehicles.setNet(null, ''); G.vehicles.netReset();
   G.items.setNet(null, '');
@@ -683,6 +693,7 @@ function wireNet(net) {
       for (const bm of (m.boxes || [])) G.items.addNetBox(bm);
       G.npcs.init();
       if (G.terror) G.terror.stop();
+      if (G.copbuddy) G.copbuddy.stop();
       const mode = MP_MODES.includes(m.mode) ? m.mode : 'classic';
       G.mode = mode; G.storyMode = false; G.build.team = 'SPEC';
       G.tomb.setActive(false); G.trench.setActive(false);
@@ -736,6 +747,7 @@ function wireNet(net) {
     for (const bm of (m.boxes || [])) G.items.addNetBox(bm);
     G.npcs.init();              // v1.7：每台客户端本地生成同样的 NPC（点位固定，行人路线随机）
     if (G.terror) G.terror.init();   // v4.14：T 组织产业据点（与单机一致，全客户端同图）
+    if (G.copbuddy) G.copbuddy.init();   // v4.15：警察局派遣亭（与单机一致）
     // v2.6：玩法模式（房间模式由第一个进房的人决定）—— 寻墓 / 阵地战：不启用警力，按模式装配系统
     const mode = MP_MODES.includes(m.mode) ? m.mode : 'classic';
     G.mode = mode; G.storyMode = false;
@@ -1147,6 +1159,7 @@ function frame(now) {
     G.remote.update(dt, now, G.player.pos, G.player.yaw, t);
     if (G.npcs) G.npcs.update(dt, t, G.player.pos);   // v1.7：NPC（职员坐姿打字 / 行人绕街区步行 / 被击杀后布娃娃 + 重生）；v2.5 传入玩家坐标做距离 LOD
     if (G.terror) G.terror.update(dt, t);   // v4.14：T 组织产业经济 / 守卫 / 援军 / 空投 / 炮火覆盖
+    if (G.copbuddy) G.copbuddy.update(dt, t);   // v4.15：警察局派遣亭动画 / 值班警长 / 警员跟班跟随与交火
     G.physics.update(dt);          // Rapier 固定步长 1/60 求解：动态道具 / 投掷物 / 弹壳 / 碎屑 / 布娃娃 / 载具
     G.items.update(dt, t);         // 搜刮容器标记旋转 + 最近容器检测 + 单人容器刷新
     if (G.trade) G.trade.update(dt);   // v4.13：NPC 货摊补货 + 交易面板按钮状态刷新

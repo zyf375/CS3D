@@ -3182,3 +3182,52 @@ v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 Capsu
 - **CT 突袭**：`player.team='CT'` → 守卫 `target='player'`；`callSupport('ammo')` 被拒；核心旁提示「💣 突袭「黑火兵工厂」产业核心（F：破坏 150 HP）」→ 按 F 一次 500→350 → 4 次打空 → `down=true`、提示变「已瘫痪 · 等待组织抢修」、面板状态「瘫痪」、`raids=1`；把 `downT` 推到 14.6 再推 12 帧 → 自动恢复 `down=false`、`hp=500`。
 - **整机 0 pageerror**。
 - **实拍**：`v414-screenshots/`（用轻量视图页 `_v414view.html` —— 引入同一套 `terror.js` 的 `_buildIndustryGroup` / `_sup_arms` 空投箱、`remote.js buildCharacter` 人物、`effects.js Effects.explosion` 爆炸、真实 `style.css` 与真实 `TerrorIndustry` HUD / K 面板 DOM/逻辑，配黄昏广场 + 霓虹楼群背景，截完即删）：`01_industry_arms` 黑火兵工厂正门（招牌 / 双旗 / 货箱 / 双守卫 / 光柱 / 右上 HUD）· `02_industry_bank` 黑金地下钱庄 3/4 侧视 · `03_guard_closeup` 铁血守卫近景（名牌 + AK）· `04_squad_and_airdrop` 3 名援军 + 发光军火空投箱 · `05_fire_mission` 火力覆盖炮击据点前的警察 · `06_industry_panel` K 面板（8 张产业卡 + 5 个支援按钮 + 武装集团 ×1.30）。
+
+## 四十三、v4.15 警察局 · 警员跟班派遣（`public/js/copbuddy.js` · `main.js` · `terror.js` · `style.css`）
+
+> 「警察局可以派出警察作为跟班帮助你。」—— 山脊新城警察局东门外新增 **警察局派遣亭** 与 **值班警长 周建国**；守法玩家走到亭前按 **F** 打开「警察局 · 警员派遣」面板，免费申请 **1~2 名持枪巡警跟班** 跟随作战；被通缉时警局拒绝派遣、身边跟班也会停止跟随并离开；跟班会自动与敌对的 T 组织据点守卫交火（守卫也会转身打他们）。
+
+### 1. 警察局派遣亭（新建 `public/js/copbuddy.js` → `class CopBuddySystem`）
+- **选址**（`_findStation`）：从山脊新城警察局（`districts.js`：x -190..-138, z -66..-20，东门 x=-138, z=-43）东门外 5.2m 起逐点探测（`collideXZ` 无碰撞 + 四角/正前 2.6m 全空 + `floorHeight` 室外地面），落到 **(-132.8, -43)，门距 5.2m**，朝向 yaw=π/2（招牌正对东侧来路，面朝警察局大门）。
+- **建模**（`_buildBooth`，约 40 个网格）：深蓝台基 + 台阶 + 背板（白色压顶 / 亮蓝腰线 / 半透明玻璃窗）+ 蓝白侧柱 ×2 + 顶棚（蓝色发光灯带）+ **顶置发光招牌**（CanvasTexture 1024×256：蓝底白框 + 金蓝警徽五角星 + 「警察局 · 警员派遣」+ `POLICE DISPATCH · DIAL 110 · 24H`，emissive 0.95）+ 招牌两侧灯柱 + 顶灯 3 颗（蓝 · 暖白 · 蓝，`_refs.beacons` 每帧正弦闪烁）+ **17m 蓝色光柱信标**（加色混合圆柱，呼吸）+ **地面光环**（RingGeometry 加色脉冲）+ 亭内柜台 / 白台面 / 蓝腰线 / 倾斜的 **派遣终端屏**（CanvasTexture：「警员派遣 / DISPATCH TERMINAL / ● 系统在线 · 24H」呼吸发光）+ 红色呼叫按钮 + 文件叠 + 前护栏柱 ×2（蓝白反光条）+ 台基「POLICE 110」地面字样。
+- **值班警长 周建国**（`_spawnSergeant`）：`remote.upsert('pd113_sgt', { name, team:'CT', cop:true })` 真实警员模型（`buildCharacter('CT','police', pickVariant('CT',{cop:true}))`，蓝色名牌，glock 持枪），站在亭旁右侧 3m 处；玩家靠近 10m 内会转身面向玩家，否则缓慢张望；名牌 30m 内显示。
+
+### 2. 派遣面板（`#copbuddy-panel`，蓝白警务风 `cb-*`，z-index 41）
+- 走到派遣亭 3.9m 内 → 提示条：`👮 警察局 · 申请警员跟班（F）`（已有 1 名：`…已有 1 名跟班（F 再派 1 名 / 召回）`；2 名：`…已有 2/2 名警员跟班（F 查看 / 召回）`；被通缉：`👮 警察局 · 你正被通缉（★N）→ 无法申请警员跟班（甩掉通缉后再来）`）。
+- **F** 打开面板（`tryUse → open`）：标题区（警徽 👮 + 中英文标题 + 3 枚 chip：通缉状态 / 跟班 n/2 / 击毙·殉职 + `✕ ESC` 按钮）；状态条 `#cb-note`（常态 / 已到位 / 通缉拒绝红框警告 / 阵亡）；**3 个操作卡**（`.cb-opt`）：
+  1. `👮 派遣 1 名巡警跟班`（免费）—— 已有 ≥1 名时置灰
+  2. `👮👮 派遣 2 名巡警跟班（搭档）`（免费）—— 补满到 2 名，已满置灰
+  3. `↩ 召回全部跟班`（撤回）—— 无跟班时置灰
+  底部「📜 派遣规则」4 条 + 战绩行（已派遣 / 击毙 T 武装 / 殉职 / 开火次数 / 召回）。
+- 捕获阶段 `keydown`：面板打开时 `ESC / F / E` 关闭并拦截 B I H Z X G T C R K V；`overlayOpen` 与 `updatePrompt` 同步拦截；关闭回调重新锁鼠标。
+
+### 3. 跟班 AI（`_spawnFollower` / `_updateFollower` / `_walk` / `_shoot`）
+- **生成**：`remote.upsert('pd113_buddy_N', { name, team:'CT', cop:true })`（真实警员模型 + 蓝色名牌 + glock，`r.fixed=true; r.cop=true; r.npc=false`，HP 100 / 护甲 50 / 头盔），名字从 10 个池子轮换（巡警 07 / 12 / 23 / 31 / 44 / 53，警员 05 / 18 / 26 / 09）；出生在玩家身旁 2.2~4m 的空位（`_freeNear`，24 次探测 `collideXZ` + `inIsland`）。
+- **上限 2 名**（`MAX_BUDDIES=2`）；`dispatch(n)`：`n=1/2` 补到 n 名；`n=1` 已有 1 名 → 返回 `{ok:false, why:'已有 1 名警员跟班 —— 可再申请 1 名组成搭档'}`；已满 → `{ok:false, why:'跟班已满（2 名）—— 先在面板「召回全部跟班」'}`。
+- **通缉规则**：`police.wanted ≥ 1` 时 `dispatch` 一律拒绝（面板按钮置灰 + 红框提示）；已在身边的跟班会提示「你正在被通缉（★N），我不能继续跟着你了！」→ 原地停步 **2.2 秒** 后离队（`leaveDur` 按 dt 累计），HUD 同步消失；通缉清零后可重新申请。
+- **跟随**：目标点为玩家侧后方 2.6m（左右侧 ±1.35m 分列，按 idx 区分）；距玩家 > 4.6m 即走（>11m 跑 5.2m/s，否则 4.1m/s），移动时 `r.flags=8` 播放行走动画；≤ 4.6m 停步并转向玩家面向 + 轻微张望；**掉队 > 42m 直接补位**到玩家身旁空位；`_walk` 带 `collideXZ` 碰撞、卡住 0.45s 后自动侧偏 60° 绕行 0.85s；每帧 `floorHeight` 贴地并写回 `group` 位姿（在 `remote.update` 之后落位）。
+- **交战**：玩家为 **CT 阵营**（`!terror._isAlly()`）时，在 34m 内、高差 <5m、`map.hasLOS` 可见、据点未瘫痪的 T 据点守卫中选最近者为目标（`f.target = guard.id`，`f.state='fight'`）：面向目标，>17m 逼近 / 7~12m 横移 / <7m 后撤；每 0.55~1.0s 开一枪（`_shoot`）：枪口焰 `effects.muzzleFlash` + `sfx.spatial('pistol')` + 曳光弹 `effects.tracer(…, 0x8fd0ff)`；命中率 `clamp(0.46 - 0.008·d, 0.14, 0.46)`，命中 8~14 伤害 → `remote.soloDamage(guard.id, dmg, { ally:true, part:'body', dir })`（守卫不会因此给玩家涨通缉）；击毙守卫 → `stats.kills++` + 通知「🎯 警员跟班 xx 击毙 T 组织守卫」。
+- **被反击**（`terror.js` v4.15 patch）：`TerrorIndustry.extraHostiles`（main 里接 `() => G.copbuddy.aliveRs()`）；`_updateGuard` 在玩家 CT 阵营（`hostile`）时额外扫描 26m 内有视线的跟班，**若比玩家更近则以跟班为目标**（`tgtKind='ally'`、`g.allyR`），点射命中走 `remote.soloDamage(…, { ally:true })` 打跟班（不涨玩家通缉）；跟班血量归零 → `r.alive=false`；
+- **殉职回收**：`_updateFollower` 检测到死亡 → `stats.deaths++` + 通知「💀 警员跟班 xx 殉职 —— 可回警察局派遣亭重新申请」→ **4.5 秒**（`deadDur` 按 dt 累计）后 `_dropFollower`（`remote.remove` + 出列 + 刷新 HUD）；回派遣亭按 F 可重新申请。
+- **召回**：`recallAll()` 移除全部跟班（`remote.remove`）并清空 HUD；`stats.recalls += n`；`stop()` / 故事模式 / 观战模式清理亭子、警长与全部跟班；`init()` 重新探测选址并重建。
+
+### 4. UI
+- **右上角 HUD `#copbuddy-hud`**（`cbh-*`，z-index 26，right 14 / top 132，位于 T 产业 HUD 下方）：仅在当班跟班 ≥1 时显示 —— 标题「👮 警员跟班 + n / 2」，第二行蓝点 + 名字列表（殉职标「（殉职）」），底行「🎯 击毙 n · 🛡 殉职 n · 📡 已派 n」。
+- 面板打开时 `update()` 以 4Hz 实时刷新 `render()`，HUD 以 4Hz 刷新 `_renderHud()`。
+
+### 5. 接线（`main.js`）
+- `import { CopBuddySystem } from './copbuddy.js'`；`G.copbuddy = new CopBuddySystem({ scene, map, physics, player, remote, police, terror, hud, sfx, effects, isBusy })`；`G.copbuddy.onClose`；`G.terror.extraHostiles = () => G.copbuddy.aliveRs()`。
+- F 键：在 `terror.tryUse()` 之后加 `if (G.copbuddy && G.copbuddy.tryUse()) return;`；`updatePrompt` 在 `terror.promptText()` 之后、NPC 交易提示之前取 `copbuddy.promptText()`；`overlayOpen`、面板打开时清空提示、`quickFunc` 条件均加入 `copbuddy.isOpen`。
+- 生命周期：单机开始与联机 welcome → `G.copbuddy.init()`；故事模式 / 观战 → `G.copbuddy.stop()`；主循环 `G.terror.update` 之后 → `G.copbuddy.update(dt, t)`。
+- 样式：`style.css` 追加 `#copbuddy-hud` / `#copbuddy-panel` 与 `cbh-* / cb-*`（警察蓝 #4d9bff 主题）。
+
+### 6. 验证（无头 Chromium + SwiftShader，`G.engine.render = () => {}` 后同步推帧；`/tmp/mv/v415_test.py ~ test4.py`，整机 **0 pageerror / 0 console error**）
+- `node --check`：`copbuddy.js / terror.js / main.js / server.js / start.js` 全过。
+- **初始化**：`C.enabled=true`；派遣亭 `(-132.8, -43)`，距东门 **5.2m**；亭子网格 1 组、顶灯 3 颗、光环 / 光柱齐备；值班警长「值班警长 周建国」`cop=true / team=CT / alive=true`，距亭 3.0m；HUD / 面板初始隐藏；远处无提示，走到亭前 1.5m → `👮 警察局 · 申请警员跟班（F）`。
+- **派遣**：`dispatch(1)` → 巡警 07；再 `dispatch(1)` → 拒绝「已有 1 名…组成搭档」；`dispatch(2)` → 补 1 名巡警 12（共 2）；再 `dispatch(2)` → 「跟班已满（2 名）…」；跟班均 `team=CT / cop=true / alive / gun.visible / tag`，名字不重复；HUD 显示「警员跟班 2/2 · 巡警 07 · 巡警 12 · 击毙 0 · 殉职 0 · 已派 2」。
+- **跟随 / 补位**：玩家传送到 140m 外的广场 → 4 帧内跟班补位到 **2.30m / 3.34m**；玩家再走 10m 推 55 帧 → 贴到 **2.45m / 4.38m**（≤4.6m）；静立 20 帧无位移（`flags&8` 计 0）。
+- **CT 交火**：`player.team='CT'` → 跟班 1 帧内进入 `fight`，锁定 `tguard_arms_0`；推 100 帧：开火 **12 发**、守卫 100→**83 HP**、守卫 `target='ally'` **102 帧** / `target='player'` 98 帧、跟班最低 **78 HP**（被守卫打中）、`wanted` 全程 **0**；压低守卫血量后继续推帧 → 跟班击毙守卫（`stats.kills≥1`）。
+- **通缉**：`wanted=2` → 面板红框「你正被通缉（★2）：警局不会给通缉犯派人…」，派遣 / 搭档按钮置灰、召回按钮可用；`dispatch(1)` 返回 `{ok:false, why:'你正被通缉（★2）…'}`；提示条「你正被通缉（★2）→ 无法申请警员跟班…」；推 64 帧（通缉保持）→ 2 名跟班全部离队、HUD 隐藏；`resetWanted()` 后 `dispatch(1)` 恢复可派。
+- **殉职回收**：击毙 1 名跟班 → 10 帧后 `deaths=1`、50 帧（2.5s）仍留场、95 帧（4.75s）后回收为 **1/2**，HUD 变「巡警 12 · 殉职 1」；面板「召回全部跟班」DOM 点击 → 跟班 0、召回累计 2、HUD 隐藏；`KeyF` / `Escape` 均可关闭面板。
+- **F 交互 / 复位**：亭前 `tryUse()` 返回 true 且面板显示（3 个操作卡、4 条规则）；远处 `tryUse()` false 且无提示；`stop()` → `enabled=false / followers 0 / sgt null / 亭子 0`，`init()` → 重建成功、警长存活、遗址一致。
+- **截图**：`v415-screenshots/`（轻量视图页 `_v415view.html`，复用真实 `copbuddy.js` 的 `_buildBooth / _spawnSergeant` 与 `remote.js buildCharacter / pickVariant`、`effects.js` 枪口焰 / 曳光弹、真实 `#copbuddy-panel` / `#copbuddy-hud`，交付前已删除）：`01_dispatch_booth.png` 派遣亭全景、`02_sergeant_closeup.png` 值班警长与亭内终端近景、`03_followers_escort.png` 两名持枪巡警跟班、`04_followers_vs_terror.png` 跟班与 T 守卫对射、`05_dispatch_panel.png` 派遣面板（2/2 已到位）、`06_panel_wanted.png` 通缉拒绝态（★2 红框 + 按钮置灰）。
