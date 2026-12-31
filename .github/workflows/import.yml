@@ -1,0 +1,23 @@
+name: import
+on:
+  push:
+    paths:
+      - '.github/workflows/import.yml'
+permissions:
+  contents: write
+jobs:
+  import:
+    if: contains(github.event.head_commit.message, '[import]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and sync package
+        run: |
+          curl -L -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36" --retry 6 --retry-delay 6 --retry-all-errors -o /tmp/pkg.zip "https://aka.doubaocdn.com/s/6pAD9zVpf2"
+          mkdir -p /tmp/pkg && unzip -q /tmp/pkg.zip -d /tmp/pkg
+          rsync -a --delete --exclude .git --exclude .github --exclude node_modules/three --exclude node_modules/@dimforge /tmp/pkg/ ./
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "CS3D v4.14 sync" || echo nothing
+          git push
