@@ -23,7 +23,9 @@ export const FRAGS = [
   { id: 'f5', name: '黑箱碎片·五', x: BRIDGE.towers[0], y: 9.1, z: BRIDGE.z + 7.2, hint: '一号桥塔下的桥面护栏边' },
 ];
 
-/* ─────────────── 章节数据（12 ~ 18 章） ─────────────── */
+/* ─────────────── 章节数据（12 ~ 18 章 · v4.19 任务交互 2.0） ───────────────
+ * 目标类型：goto 到达 / kill 击杀 / interact(按住 F) / mash(连按 F) / multi(多点任意顺序) /
+ *           seq(多点按序) / carry(搬运) / zone(区域内坚持 T 秒·可带增援)                     */
 export const TIDE_CHAPTERS = [
   /* 第十二章 */
   {
@@ -33,26 +35,30 @@ export const TIDE_CHAPTERS = [
       { who: '北辰 · 指挥官', text: '黑箱核心毁了，可它的信号还在往外发——指向东海上一座不在任何海图上的岛。' },
       { who: '北辰 · 指挥官', text: '岛的名字，老猫的档案里只出现过一次：「雾隐岛」。' },
       { who: '夜枭', text: '所以黑曜在星港跨海大桥上设了封锁线。……他们不想让人过去，还是不想让里面的东西出来？' },
-      { who: '北辰 · 指挥官', text: '两个都未必。桥头有检查站，桥面有封锁队。夜枭，过桥。' },
+      { who: '北辰 · 指挥官', text: '两个都未必。桥面有两台封锁终端，靠近后**按住 F** 逐个破解；闸门开了才能过桥。' },
     ],
     enemies: [
       E({ id: 'b1', name: '黑曜封锁队员', x: 742, y: BRIDGE.yTop, z: BRIDGE.z - 3, hp: 150 }),
       E({ id: 'b2', name: '黑曜封锁队员', x: 748, y: BRIDGE.yTop, z: BRIDGE.z + 4, hp: 150 }),
-      E({ id: 'b3', name: '黑曜封锁队员', x: 790, y: BRIDGE.yTop, z: BRIDGE.z, hp: 160 }),
+      E({ id: 'b3', name: '黑曜封锁队员', x: 790, y: BRIDGE.yTop, z: BRIDGE.z + 1, hp: 160 }),
     ],
     objectives: [
       { type: 'goto', text: '走上星港跨海大桥（引桥 → 上桥坡道）', x: 668, y: 0, z: BRIDGE.z, r: 7 },
       { type: 'kill', text: '击破桥面封锁线（3 人）', ids: ['b1', 'b2', 'b3'] },
-      {
-        type: 'interact', text: '在桥中点破解封锁闸门终端', x: PLACES.bridgeMid.x, y: BRIDGE.yTop, z: BRIDGE.z, r: 6, t: 2.2, prompt: '按 F 破解封锁闸门',
+      { type: 'multi', hold: 1.6, text: '破解桥面 2 台封锁终端（任意顺序 · 靠近按住 F）', points: [
+          { x: 800, y: BRIDGE.yTop, z: BRIDGE.z + 4.6, kind: 'terminal', prompt: '按住 F 破解封锁终端 A' },
+          { x: 854, y: BRIDGE.yTop, z: BRIDGE.z - 4.6, kind: 'terminal', prompt: '按住 F 破解封锁终端 B' } ],
         onDone: (S) => {
           S.say([
-            { who: '夜枭', text: '闸门弹开了。桥中间没人守——他们都退到岛上了。' },
+            { who: '夜枭', text: '两台终端都绿了。闸门弹开——桥中间没人守了，他们都退到岛上了。' },
             { who: '北辰 · 指挥官', text: '……桥那头的雾里有灯。夜枭，那座岛在等人。' },
           ]);
-        },
-      },
-      { type: 'goto', text: '过桥，抵达雾隐岛检查站', x: PLACES.gate.x, y: 0, z: PLACES.gate.z, r: 7 },
+        } },
+      { type: 'goto', text: '过桥，抵达雾隐岛检查站', x: PLACES.gate.x, y: 0, z: PLACES.gate.z, r: 7,
+        onDone: (S) => { S.say([
+          { who: '夜枭', text: '哨所里没人。发电机是凉的，镇口的灯全灭了。' },
+          { who: '北辰 · 指挥官', text: '桥头哨所的备用电站还在——栈桥尽头有块「潮汐电池」，搬过来接上发电机。' },
+        ]); } },
     ],
     outro: [
       { who: '北辰 · 指挥官', text: '雾隐岛。三十年前的地震把它从海图上抹掉了，可岛上一直有人住。' },
@@ -65,29 +71,35 @@ export const TIDE_CHAPTERS = [
     spawn: { x: PLACES.gate.x, y: 0, z: PLACES.gate.z, yaw: Math.PI },
     intro: [
       { who: '夜枭', text: '雾。咸的。……这岛上的空气是活的？' },
-      { who: '北辰 · 指挥官', text: '镇子在岛的西边。镇上的人大多搬走了，留下的都守着一座修道院。' },
-      { who: '北辰 · 指挥官', text: '修道院前的石碑传说刻着「鸦羽」的铭文——爬上高墙的办法。' },
+      { who: '北辰 · 指挥官', text: '先去栈桥尽头，把「潮汐电池」搬回哨所发电机：F 抱起 → 走到发电机旁再按 F 放下。' },
+      { who: '北辰 · 指挥官', text: '镇子里有黑曜的肃清者，清掉他们再去修道院——修道院前的石碑刻着「鸦羽」。' },
     ],
     enemies: [
       E({ id: 't1', name: '黑曜肃清者', x: PLACES.town.x - 6, y: 0, z: PLACES.town.z + 6, hp: 170 }),
       E({ id: 't2', name: '黑曜肃清者', x: PLACES.town.x + 14, y: 0, z: PLACES.town.z + 2, hp: 170 }),
     ],
     objectives: [
+      { type: 'carry', t: 1.4, text: '从栈桥尽头搬「潮汐电池」到桥头哨所发电机（F 抱起 → F 放置）',
+        item: { x: PLACES.townPier.x - 2, y: 0.3, z: -276, name: '潮汐电池', kind: 'battery' },
+        drop: { x: 988, y: 0, z: -254, name: '哨所发电机', kind: 'generator', r: 4.8 },
+        onDone: (S) => { S.say([
+          { who: '夜枭', text: '咔哒。灯亮了——镇子的窗户里有人在看我们。' },
+          { who: '北辰 · 指挥官', text: '忘川镇醒了。现在把镇上的黑曜肃清者清掉。' },
+        ]); } },
+      { type: 'kill', text: '清理忘川镇上的黑曜肃清者（2 人）', ids: ['t1', 't2'] },
       { type: 'goto', text: '穿过忘川镇，抵达潮汐修道院正门前', x: PLACES.abbey.x, y: 0, z: PLACES.abbey.z + 16, r: 8 },
-      {
-        type: 'interact', text: '触摸修道院前的「鸦羽之碑」', x: PLACES.abbeyStep.x, y: 0, z: PLACES.abbeyStep.z + 2, r: 6, t: 2.0, prompt: '按 F 触摸石碑',
+      { type: 'interact', text: '触摸修道院前的「鸦羽之碑」（按住 F）', x: PLACES.abbeyStep.x, y: 0, z: PLACES.abbeyStep.z + 2, r: 6, t: 2.0, kind: 'rune', prompt: '按住 F 触摸鸦羽之碑',
         onDone: (S) => {
           S.unlock('dbl');
           S.say([
             { who: '鸦羽之碑', text: '「……向羽者，不怜落。空中再呼，便得第二息。」' },
             { who: '夜枭', text: '……腿上有风。再跳一次试试。（空格 ×2 = 二段跳）' },
           ]);
-        },
-      },
+        } },
     ],
     outro: [
       { who: '北辰 · 指挥官', text: '二段跳到手了。修道院前那级 1.7 米的石阶，现在你能上去了。' },
-      { who: '北辰 · 指挥官', text: '屋顶的祭坛上供着「潮汐之钥·上」。修道院后面还有一扇地宫门。' },
+      { who: '北辰 · 指挥官', text: '屋顶有三座祭坛灯，逐一**按住 F** 点亮，中央祭坛才会开。学院后面还有一扇地宫门。' },
     ],
   },
   /* 第十四章 */
@@ -96,44 +108,45 @@ export const TIDE_CHAPTERS = [
     spawn: { x: PLACES.abbey.x, y: 0, z: PLACES.abbeyStep.z + 5, yaw: 0 },
     intro: [
       { who: '夜枭', text: '石阶有 1.7 米高。单跳上不去——二段跳（空格，空中再按空格）。' },
+      { who: '北辰 · 指挥官', text: '屋顶三座祭坛灯都要点亮（任意顺序，按住 F）。地宫在修道院后侧，那里有「影步」。' },
     ],
     enemies: [
       E({ id: 'a1', name: '修道院守卫', x: PLACES.abbey.x - 6, y: 3.4, z: PLACES.abbey.z + 4, hp: 170 }),
       E({ id: 'a2', name: '修道院守卫', x: PLACES.abbey.x + 6, y: 3.4, z: PLACES.abbey.z - 3, hp: 170 }),
       E({ id: 'c1', name: '地宫守卫', x: PLACES.abbeyCrypt.x - 3, y: 0, z: PLACES.abbeyCrypt.z - 2, hp: 180, spawnOn: 'crypt' }),
       E({ id: 'c2', name: '地宫守卫', x: PLACES.abbeyCrypt.x + 3.5, y: 0, z: PLACES.abbeyCrypt.z - 3, hp: 180, spawnOn: 'crypt' }),
+      E({ id: 'c3', name: '地宫增援', x: PLACES.abbeyCrypt.x - 6, y: 0, z: PLACES.abbeyCrypt.z - 8, hp: 170, spawnOn: 'cryptDef' }),
+      E({ id: 'c4', name: '地宫增援', x: PLACES.abbeyCrypt.x + 6, y: 0, z: PLACES.abbeyCrypt.z - 8, hp: 170, spawnOn: 'cryptDef' }),
     ],
     objectives: [
       { type: 'goto', text: '二段跳上 1.7m 石阶（空格 ×2）', x: PLACES.abbeyStep.x, y: 1.7, z: PLACES.abbeyStep.z, r: 3.2 },
-      {
-        type: 'interact', text: '登上修道院屋顶，在祭坛取得「潮汐之钥 · 上」', x: PLACES.abbey.x, y: 3.4, z: PLACES.abbey.z - 2, r: 5, t: 2.2, prompt: '按 F 取下潮汐之钥 · 上',
+      { type: 'multi', hold: 1.2, text: '点亮修道院屋顶 3 座祭坛灯（任意顺序 · 按住 F）', points: [
+          { x: 1110, y: 3.4, z: -390, kind: 'beacon', prompt: '按住 F 点亮祭坛灯（西）' },
+          { x: 1126, y: 3.4, z: -390, kind: 'beacon', prompt: '按住 F 点亮祭坛灯（东）' },
+          { x: 1118, y: 3.4, z: -398, kind: 'beacon', prompt: '按住 F 点亮祭坛灯（后堂）' } ] },
+      { type: 'interact', text: '在中央祭坛取下「潮汐之钥 · 上」（按住 F）', x: PLACES.abbey.x, y: 3.4, z: PLACES.abbey.z - 2, r: 5, t: 2.2, kind: 'pedestal', prompt: '按住 F 取下潮汐之钥 · 上',
         onDone: (S) => {
           S.give('tide_upper', 1, '潮汐之钥 · 上');
           S.say([
             { who: '夜枭', text: '一枚半圆形的铜钥，边缘刻着潮纹。……很沉。' },
             { who: '北辰 · 指挥官', text: '还有下半枚。它藏在修道院后面的地宫——档案里说，那里是「影步」的起点。' },
           ]);
-        },
-      },
-      {
-        type: 'goto', text: '绕到修道院后侧，进入地宫入口', x: PLACES.abbeyCrypt.x, y: 0, z: PLACES.abbeyCrypt.z + 2, r: 4.5,
-        onDone: (S) => { S.spawnOn('crypt'); S.say([{ who: '夜枭', text: '……里面有人。不，是「曾经是人」的东西。' }]); },
-      },
+        } },
+      { type: 'goto', text: '绕到修道院后侧，进入地宫入口', x: PLACES.abbeyCrypt.x, y: 0, z: PLACES.abbeyCrypt.z + 2, r: 4.5,
+        onDone: (S) => { S.spawnOn('crypt'); S.say([{ who: '夜枭', text: '……里面有人。不，是「曾经是人」的东西。' }]); } },
       { type: 'kill', text: '清理地宫守卫（2 人）', ids: ['c1', 'c2'] },
-      {
-        type: 'interact', text: '在地宫尽头的石台取得「影步」铭文', x: PLACES.abbeyCrypt.x, y: 0, z: PLACES.abbeyCrypt.z - 6, r: 5, t: 2.2, prompt: '按 F 触摸影步铭文',
+      { type: 'zone', text: '在影步铭文旁坚持共鸣 8 秒（增援会出现，守住！）', x: PLACES.abbeyCrypt.x, y: 0, z: PLACES.abbeyCrypt.z - 6, r: 5.8, t: 8, spawn: 'cryptDef', kind: 'rune',
         onDone: (S) => {
           S.unlock('dash');
           S.say([
             { who: '影步铭文', text: '「……一息之间，影过九丈。断者，非桥，是心。」' },
             { who: '夜枭', text: '按 E 可以向前突进一段距离，还有短暂无敌。' },
           ]);
-        },
-      },
+        } },
     ],
     outro: [
       { who: '北辰 · 指挥官', text: '「影步」到手。岛上东南有座断桥——九个单位的缺口，只有影步能渡。' },
-      { who: '北辰 · 指挥官', text: '对岸的观星台上，应该就是「潮汐之钥 · 下」。' },
+      { who: '北辰 · 指挥官', text: '对岸的观星台上，有一组要按序校准的三环星图（Ⅰ→Ⅱ→Ⅲ）。' },
     ],
   },
   /* 第十五章 */
@@ -142,6 +155,7 @@ export const TIDE_CHAPTERS = [
     spawn: { x: 1325, y: 0, z: -305, yaw: 0 },
     intro: [
       { who: '夜枭', text: '这坡道上去就是起跳台。对面有九个单位的缺口——跑跳加影步（空格 + E）。' },
+      { who: '北辰 · 指挥官', text: '观星台顶有三环星图，刻着 Ⅰ / Ⅱ / Ⅲ —— 必须按 Ⅰ→Ⅱ→Ⅲ 依次按住 F 校准，错一个就全灭重来。' },
     ],
     enemies: [
       E({ id: 'g1', name: '观星台哨兵', x: PLACES.star.x - 3, y: 8, z: PLACES.star.z - 3, hp: 190, spawnOn: 'star' }),
@@ -149,15 +163,16 @@ export const TIDE_CHAPTERS = [
     ],
     objectives: [
       { type: 'goto', text: '沿坡道上到断桥起跳台', x: PLACES.gapA.x, y: 8, z: PLACES.gapA.z, r: 4 },
-      {
-        type: 'goto', text: '用「影步」（E）冲刺越过 9m 断口，落到对岸', x: PLACES.gapB.x, y: 8, z: PLACES.gapB.z, r: 4,
-        onDone: (S) => { S.give('tide_lower', 1, '潮汐之钥 · 下'); S.say([{ who: '夜枭', text: '过来了。缺口对面的平台边缘刻着：『渡者，得钥之半』。' }]); },
-      },
-      {
-        type: 'goto', text: '前往观星台顶（在断桥北侧）', x: PLACES.star.x, y: 8, z: PLACES.star.z, r: 4.5,
-        onDone: (S) => { S.spawnOn('star'); S.say([{ who: '北辰 · 指挥官', text: '观星台上有人守着——干掉他们，合上两半钥匙。' }]); },
-      },
+      { type: 'goto', text: '用「影步」（E）冲刺越过 9m 断口，落到对岸', x: PLACES.gapB.x, y: 8, z: PLACES.gapB.z, r: 4,
+        onDone: (S) => { S.give('tide_lower', 1, '潮汐之钥 · 下'); S.say([{ who: '夜枭', text: '过来了。缺口对面的平台边缘刻着：『渡者，得钥之半』。' }]); } },
+      { type: 'goto', text: '前往观星台顶（在断桥北侧）', x: PLACES.star.x, y: 8, z: PLACES.star.z, r: 5,
+        onDone: (S) => { S.spawnOn('star'); S.say([{ who: '北辰 · 指挥官', text: '观星台上有人守着——干掉他们，再校准星图。' }]); } },
       { type: 'kill', text: '击倒观星台哨兵（2 人）', ids: ['g1', 'g2'] },
+      { type: 'seq', hold: 1.0, order: [0, 1, 2], text: '按 Ⅰ → Ⅱ → Ⅲ 的顺序校准观星台三环星图（按住 F；顺序错会全部熄灭）', points: [
+          { x: 1351.5, y: 8, z: -285, kind: 'rune', label: 'Ⅰ', prompt: '按住 F 校准星环 Ⅰ' },
+          { x: 1344.5, y: 8, z: -285, kind: 'rune', label: 'Ⅱ', prompt: '按住 F 校准星环 Ⅱ' },
+          { x: 1348, y: 8, z: -281.5, kind: 'rune', label: 'Ⅲ', prompt: '按住 F 校准星环 Ⅲ' } ],
+        onDone: (S) => S.say([{ who: '夜枭', text: '三环合一了。星图指向岛南：一扇门，在崖下。' }]) },
     ],
     outro: [
       { who: '夜枭', text: '两半钥匙合在一起了。钥柄上浮出一行字：「潮汐之眼 · 试炼竞技场」。' },
@@ -169,27 +184,28 @@ export const TIDE_CHAPTERS = [
     n: 16, title: '第十六章 · 试炼竞技场', sub: 'TRIAL ARENA · 潮汐巨像',
     spawn: { x: PLACES.arenaGate.x, y: 0, z: PLACES.arenaGate.z, yaw: Math.PI },
     intro: [
-      { who: '北辰 · 指挥官', text: '把钥匙插进竞技场中央的锁孔。守它的东西，叫「潮汐巨像」。' },
+      { who: '北辰 · 指挥官', text: '把两半钥匙插进竞技场中央的锁孔（按住 F）。守它的东西，叫「潮汐巨像」。' },
       { who: '夜枭', text: '……它会动吗？' },
-      { who: '北辰 · 指挥官', text: '会。而且比黑箱的任何东西都老。' },
+      { who: '北辰 · 指挥官', text: '会。钥匙插进去后竞技场要「苏醒」十秒——站在中央圈里顶住，增援会先扑上来。' },
     ],
     enemies: [
-      E({ id: 'boss', name: '潮汐巨像', x: PLACES.arena.x, y: 0, z: PLACES.arena.z - 10, hp: 1600, dmg: 15, range: 42, fireEvery: 1.5, acc: 0.55, boss: true, spawnOn: 'arena' }),
-      E({ id: 's1', name: '石像守卫', x: PLACES.arena.x - 11, y: 0, z: PLACES.arena.z - 4, hp: 220, spawnOn: 'arena' }),
-      E({ id: 's2', name: '石像守卫', x: PLACES.arena.x + 11, y: 0, z: PLACES.arena.z - 4, hp: 220, spawnOn: 'arena' }),
+      E({ id: 'boss', name: '潮汐巨像', x: PLACES.arena.x, y: 0, z: PLACES.arena.z - 10, hp: 1600, dmg: 15, range: 42, fireEvery: 1.5, acc: 0.55, boss: true }),
+      E({ id: 's1', name: '石像守卫', x: PLACES.arena.x - 11, y: 0, z: PLACES.arena.z - 4, hp: 220 }),
+      E({ id: 's2', name: '石像守卫', x: PLACES.arena.x + 11, y: 0, z: PLACES.arena.z - 4, hp: 220 }),
+      E({ id: 'r1', name: '苏醒石傀', x: PLACES.arena.x - 14, y: 0, z: PLACES.arena.z + 12, hp: 190, dmg: 10, spawnOn: 'arenaDef' }),
+      E({ id: 'r2', name: '苏醒石傀', x: PLACES.arena.x + 14, y: 0, z: PLACES.arena.z + 12, hp: 190, dmg: 10, spawnOn: 'arenaDef' }),
     ],
     objectives: [
-      {
-        type: 'goto', text: '走进试炼竞技场中央，插入钥匙', x: PLACES.arena.x, y: 0, z: PLACES.arena.z, r: 8,
+      { type: 'interact', text: '把两半钥匙插入竞技场中央锁孔（按住 F）', x: PLACES.arena.x, y: 0, z: PLACES.arena.z, r: 7, t: 2.5, kind: 'pedestal', prompt: '按住 F 插入潮汐之钥',
         onDone: (S) => {
           S.spawnOn('arena');
           S.say([
             { who: '？？？', text: '「……钥……在等。四百年，我们一直在等。」' },
-            { who: '北辰 · 指挥官', text: '地面裂开了——是「潮汐巨像」！把它打碎！' },
+            { who: '北辰 · 指挥官', text: '地面裂开了——石像动了！在中央圈里顶住十秒，撑到巨像完全苏醒！' },
           ]);
-        },
-      },
-      { type: 'kill', text: '击败「潮汐巨像」与石像守卫', ids: ['boss', 's1', 's2'] },
+        } },
+      { type: 'zone', text: '在竞技场中央圈内坚持 10 秒，撑到巨像完全苏醒（有增援）', x: PLACES.arena.x, y: 0, z: PLACES.arena.z, r: 11, t: 10, spawn: 'arenaDef', kind: 'none' },
+      { type: 'kill', text: '击败「潮汐巨像」与石像守卫', ids: ['boss', 's1', 's2', 'r1', 'r2'] },
     ],
     outro: [
       { who: '夜枭', text: '巨像的胸腔里……是最后一片钥匙齿。上面刻着一扇门的坐标。' },
@@ -204,29 +220,32 @@ export const TIDE_CHAPTERS = [
       { who: '北辰 · 指挥官', text: '门的后面，是封印「黑箱」的东西。黑曜把它挖出来搬去了霓虹城——结果「箱子」跑出来了。' },
       { who: '夜枭', text: '那守门的又是谁？' },
       { who: '北辰 · 指挥官', text: '……柯尔。雾隐岛最后一个灯塔看守人。三十年前，他选择留下。' },
+      { who: '北辰 · 指挥官', text: '封印门锈死了——靠近**连按 F** 把它推开。' },
     ],
     enemies: [
-      E({ id: 'boss', name: '守门人 · 柯尔', x: PLACES.abyss.x, y: 0, z: PLACES.abyss.z - 6, hp: 1800, dmg: 16, range: 40, fireEvery: 1.45, acc: 0.56, boss: true, spawnOn: 'door' }),
-      E({ id: 'k1', name: '深渊侍从', x: PLACES.abyss.x - 8, y: 0, z: PLACES.abyss.z - 4, hp: 230, spawnOn: 'door' }),
-      E({ id: 'k2', name: '深渊侍从', x: PLACES.abyss.x + 8, y: 0, z: PLACES.abyss.z - 4, hp: 230, spawnOn: 'door' }),
+      E({ id: 'boss', name: '守门人 · 柯尔', x: PLACES.abyss.x, y: 0, z: PLACES.abyss.z - 8, hp: 1800, dmg: 16, range: 40, fireEvery: 1.45, acc: 0.56, boss: true, spawnOn: 'door' }),
+      E({ id: 'k1', name: '深渊侍从', x: PLACES.abyss.x - 8, y: 0, z: PLACES.abyss.z - 6, hp: 230, spawnOn: 'door' }),
+      E({ id: 'k2', name: '深渊侍从', x: PLACES.abyss.x + 8, y: 0, z: PLACES.abyss.z - 6, hp: 230, spawnOn: 'door' }),
+      E({ id: 'd1', name: '深渊涡影', x: PLACES.abyss.x - 7, y: 0, z: PLACES.abyss.z - 12, hp: 200, dmg: 11, spawnOn: 'doorDef' }),
+      E({ id: 'd2', name: '深渊涡影', x: PLACES.abyss.x + 7, y: 0, z: PLACES.abyss.z - 12, hp: 200, dmg: 11, spawnOn: 'doorDef' }),
     ],
     objectives: [
-      {
-        type: 'goto', text: '走到深渊之门前', x: PLACES.abyss.x, y: 0, z: PLACES.abyss.z - 3, r: 6,
+      { type: 'mash', text: '连按 F 推开深渊之门生锈的封印（8 次）', x: PLACES.abyss.x, y: 0, z: PLACES.abyss.z - 4, r: 5.5, need: 8, kind: 'valve', prompt: '连按 F 推开封印',
         onDone: (S) => {
+          try { if (S.G.map.bridge && S.G.map.bridge.openAbyss) S.G.map.bridge.openAbyss(S.G.physics); } catch (e) {}
           S.spawnOn('door');
           S.say([
             { who: '柯尔 · 守门人', text: '「……你不是黑曜的人。你身上的血，是他们洗不掉的。」' },
             { who: '夜枭', text: '我不为谁。门后面是什么？' },
             { who: '柯尔 · 守门人', text: '「门后面，是你们打开的东西。想进去，先把命留下。」' },
           ]);
-        },
-      },
+        } },
       { type: 'kill', text: '击败守门人柯尔与深渊侍从', ids: ['boss', 'k1', 'k2'] },
-      {
-        type: 'interact', text: '推开深渊之门，看向门后', x: PLACES.abyss.x, y: 0, z: PLACES.abyss.z - 1, r: 5.5, t: 3.0, prompt: '按 F 推开深渊之门',
-        onDone: (S) => { S.ending(); },
-      },
+      { type: 'zone', text: '在门前压制深渊漩涡 8 秒（涡影会涌出，别退！）', x: PLACES.abyss.x, y: 0, z: PLACES.abyss.z - 5, r: 6.5, t: 8, spawn: 'doorDef', kind: 'pedestal' },
+      { type: 'carry', t: 1.6, text: '拾起柯尔掉落的「守门人的提灯」，放回深渊之门门环', 
+        item: { x: PLACES.abyss.x + 3.2, y: 0.3, z: PLACES.abyss.z - 6.4, name: '守门人的提灯', kind: 'lantern' },
+        drop: { x: PLACES.abyss.x, y: 0, z: PLACES.abyss.z - 2.4, name: '深渊之门门环', kind: 'pedestal', r: 4.6 },
+        onDone: (S) => { S.ending(); } },
     ],
     outro: [],
   },
@@ -235,26 +254,31 @@ export const TIDE_CHAPTERS = [
     n: 18, hidden: true, title: '？？？ · 无面者', sub: 'THE FACELESS · 真结局 · 隐藏剧情',
     spawn: { x: 1180, y: 0, z: -188, yaw: 0 },
     intro: [
-      { who: '夜枭', text: '五片黑箱碎片在手里发烫……它们在指向门后的什么地方。' },
-      { who: '？？？', text: '「……你带着箱子来找我。……那你知道箱子里装的是什么吗？」' },
+      { who: '夜枭', text: '五片黑箱碎片在手里发烫……它们在指向门前的五座石台。' },
+      { who: '？？？', text: '「……把碎片按 Ⅰ → Ⅴ 放回去。顺序错，石台会自己熄灭。」' },
       { who: '夜枭', text: '……不是「神经信号」。是「一个人的名字」。' },
       { who: '？？？', text: '「答对了。……我叫什么名字，夜枭？」' },
     ],
     enemies: [
-      E({ id: 'boss', name: '无面者', x: PLACES.abyss.x, y: 0, z: PLACES.abyss.z - 8, hp: 2600, dmg: 17, range: 44, fireEvery: 1.3, acc: 0.6, boss: true, spawnOn: 'door' }),
-      E({ id: 'n1', name: '无名之影', x: PLACES.abyss.x - 9, y: 0, z: PLACES.abyss.z - 5, hp: 260, spawnOn: 'door' }),
-      E({ id: 'n2', name: '无名之影', x: PLACES.abyss.x + 9, y: 0, z: PLACES.abyss.z - 5, hp: 260, spawnOn: 'door' }),
+      E({ id: 'boss', name: '无面者', x: PLACES.abyss.x, y: 0, z: PLACES.abyss.z - 10, hp: 2600, dmg: 17, range: 44, fireEvery: 1.3, acc: 0.6, boss: true, spawnOn: 'door' }),
+      E({ id: 'n1', name: '无名之影', x: PLACES.abyss.x - 9, y: 0, z: PLACES.abyss.z - 14, hp: 260, dmg: 12, spawnOn: 'door' }),
+      E({ id: 'n2', name: '无名之影', x: PLACES.abyss.x + 9, y: 0, z: PLACES.abyss.z - 14, hp: 260, dmg: 12, spawnOn: 'door' }),
     ],
     objectives: [
-      {
-        type: 'goto', text: '带着五片黑箱碎片，走到深渊之门前', x: PLACES.abyss.x, y: 0, z: PLACES.abyss.z - 3, r: 6,
-        onDone: (S) => { S.spawnOn('door'); S.say([{ who: '无面者', text: '「那就把名字还给我吧。」' }]); },
-      },
+      { type: 'seq', hold: 0.8, order: [0, 1, 2, 3, 4], text: '把五片黑箱碎片依次放回门前五座石台（按住 F；顺序 Ⅰ → Ⅱ → Ⅲ → Ⅳ → Ⅴ）', points: [
+          { x: 1162, y: 0, z: -178, kind: 'pedestal', label: 'Ⅰ', prompt: '按住 F 放回碎片（石台 Ⅰ）' },
+          { x: 1171, y: 0, z: -182, kind: 'pedestal', label: 'Ⅱ', prompt: '按住 F 放回碎片（石台 Ⅱ）' },
+          { x: 1180, y: 0, z: -184, kind: 'pedestal', label: 'Ⅲ', prompt: '按住 F 放回碎片（石台 Ⅲ）' },
+          { x: 1189, y: 0, z: -182, kind: 'pedestal', label: 'Ⅳ', prompt: '按住 F 放回碎片（石台 Ⅳ）' },
+          { x: 1198, y: 0, z: -178, kind: 'pedestal', label: 'Ⅴ', prompt: '按住 F 放回碎片（石台 Ⅴ）' } ],
+        onDone: (S) => {
+          try { if (S.G.map.bridge && S.G.map.bridge.openAbyss) S.G.map.bridge.openAbyss(S.G.physics); } catch (e) {}
+          S.spawnOn('door');
+          S.say([{ who: '无面者', text: '「……名字。把名字还给我。」' }]);
+        } },
       { type: 'kill', text: '击败隐藏首领「无面者」', ids: ['boss', 'n1', 'n2'] },
-      {
-        type: 'interact', text: '拾起无面者留下的面具', x: PLACES.abyss.x, y: 0, z: PLACES.abyss.z - 2, r: 5.5, t: 2.6, prompt: '按 F 拾起面具',
-        onDone: (S) => { S.trueEnding(); },
-      },
+      { type: 'interact', text: '拾起无面者留下的面具（按住 F）', x: PLACES.abyss.x, y: 0, z: PLACES.abyss.z - 4, r: 5.5, t: 2.6, kind: 'pedestal', prompt: '按住 F 拾起面具',
+        onDone: (S) => { S.trueEnding(); } },
     ],
     outro: [],
   },
@@ -275,6 +299,74 @@ const CELL_BOONS = [
   { id: 'heal', t: '潮汐回响：回满生命', fn: (S) => { S.G.player.setVital(100, S.G.player.armor, S.G.player.helmet, true); } },
 ];
 
+/* ══════════════ v4.19：任务交互道具（终端 / 阀门 / 符石 / 祭坛灯 / 提灯 / 电池 / 发电机 / 基座） ══════════════ */
+const _PM = {};
+function _pmat() {
+  if (!_PM.body) {
+    _PM.body = new THREE.MeshStandardMaterial({ color: 0x3a4350, metalness: 0.75, roughness: 0.42, emissive: 0x0a1622, emissiveIntensity: 0.6 });
+    _PM.dark = new THREE.MeshStandardMaterial({ color: 0x1b212a, metalness: 0.6, roughness: 0.7 });
+    _PM.glow = new THREE.MeshBasicMaterial({ color: 0x63f0ff });
+    _PM.glowDone = new THREE.MeshBasicMaterial({ color: 0x6dff9a });
+  }
+  return _PM;
+}
+function mkProp(kind) {
+  const M = _pmat(), g = new THREE.Group();
+  const add = (geo, mat, x, y, z, rx, ry, rz) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); if (rx) m.rotation.x = rx; if (ry) m.rotation.y = ry; if (rz) m.rotation.z = rz; m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
+  let glow = null;
+  if (kind === 'terminal') {
+    add(new THREE.BoxGeometry(0.92, 1.0, 0.52), M.body, 0, 0.5, 0);
+    add(new THREE.BoxGeometry(0.92, 0.16, 0.64), M.dark, 0, 1.08, 0);
+    glow = add(new THREE.BoxGeometry(0.74, 0.42, 0.06), M.glow, 0, 1.38, -0.14, -0.3);
+    add(new THREE.BoxGeometry(0.08, 0.46, 0.08), M.dark, 0, 1.3, 0.14);
+    add(new THREE.BoxGeometry(0.3, 0.26, 0.06), M.dark, 0.0, 0.62, 0.29);
+  } else if (kind === 'valve') {
+    add(new THREE.CylinderGeometry(0.14, 0.14, 1.36, 12), M.dark, 0, 0.68, 0);
+    add(new THREE.CylinderGeometry(0.24, 0.24, 0.14, 14), M.body, 0, 1.42, 0);
+    glow = add(new THREE.TorusGeometry(0.44, 0.06, 8, 26), M.glow, 0, 1.3, 0.28);
+    add(new THREE.BoxGeometry(0.09, 0.09, 0.5), M.body, 0, 1.3, 0.02);
+  } else if (kind === 'rune' || kind === 'beacon') {
+    const h = kind === 'rune' ? 1.72 : 1.3;
+    add(new THREE.CylinderGeometry(0.34, 0.5, 0.28, 8), M.dark, 0, 0.14, 0);
+    add(new THREE.BoxGeometry(0.62, h, 0.3), M.body, 0, h / 2 + 0.28, 0);
+    glow = add(new THREE.OctahedronGeometry(0.27, 0), M.glow, 0, h + 0.74, 0);
+    add(new THREE.CylinderGeometry(0.1, 0.24, 0.3, 8), M.dark, 0, h + 0.44, 0);
+  } else if (kind === 'pedestal') {
+    add(new THREE.CylinderGeometry(0.52, 0.64, 0.22, 10), M.dark, 0, 0.11, 0);
+    add(new THREE.CylinderGeometry(0.3, 0.42, 1.0, 10), M.body, 0, 0.72, 0);
+    glow = add(new THREE.IcosahedronGeometry(0.3, 0), M.glow, 0, 1.56, 0);
+  } else if (kind === 'battery' || kind === 'lantern') {
+    add(new THREE.BoxGeometry(0.56, 0.62, 0.44), M.body, 0, 0.34, 0);
+    add(new THREE.BoxGeometry(0.6, 0.1, 0.48), M.dark, 0, 0.67, 0);
+    if (kind === 'lantern') {
+      add(new THREE.CylinderGeometry(0.05, 0.05, 0.3, 8), M.dark, 0, 0.82, 0);
+      glow = add(new THREE.CylinderGeometry(0.17, 0.2, 0.36, 10), M.glow, 0, 1.16, 0);
+      add(new THREE.ConeGeometry(0.22, 0.18, 10), M.dark, 0, 1.42, 0);
+      add(new THREE.TorusGeometry(0.14, 0.03, 6, 14), M.dark, 0, 1.56, 0);
+    } else {
+      glow = add(new THREE.BoxGeometry(0.22, 0.42, 0.06), M.glow, 0, 0.34, 0.24);
+      add(new THREE.TorusGeometry(0.16, 0.04, 6, 14), M.dark, 0, 0.82, 0, Math.PI / 2);
+    }
+  } else {   // generator
+    add(new THREE.BoxGeometry(1.1, 1.0, 0.8), M.body, 0, 0.5, 0);
+    add(new THREE.CylinderGeometry(0.16, 0.16, 0.7, 10), M.dark, -0.36, 1.32, 0.2);
+    add(new THREE.CylinderGeometry(0.16, 0.16, 0.7, 10), M.dark, -0.36, 1.32, -0.2);
+    add(new THREE.BoxGeometry(0.62, 0.32, 0.06), M.dark, 0.1, 1.2, 0.3);
+    glow = add(new THREE.BoxGeometry(0.5, 0.22, 0.06), M.glow, 0.1, 1.2, 0.34);
+  }
+  if (glow) g.userData.glow = glow;
+  g.userData.kind = kind;
+  return g;
+}
+function mkLabel(text, color = '#7be0ff') {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 64;
+  const g = c.getContext('2d'); g.font = 'bold 46px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = color; g.shadowColor = color; g.shadowBlur = 16; g.fillText(text, 64, 34); g.fillText(text, 64, 34);
+  const tex = new THREE.CanvasTexture(c);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+  sp.scale.set(1.15, 0.58, 1); return sp;
+}
+
 /* ══════════════════════════ QuestSystem ══════════════════════════ */
 export class QuestSystem {
   constructor() {
@@ -284,6 +376,9 @@ export class QuestSystem {
     this.t = 0; this._hudT = 0; this._hudSig = ''; this.elHud = null; this.elDlg = null;
     this.fragMeshes = []; this.cellsMode = false; this.cellsRun = null; this.cellsWaves = 8;
     this._cellsT = 0; this._cellsMsgT = 0; this._fragT = 0;
+    // v4.19：任务交互道具 / 状态
+    this.pg = null; this.oprops = []; this._propObj = null; this.zoneT = 0; this._zoneOn = false;
+    this.carryState = null; this.seqNext = 0; this.multiDone = 0;
   }
 
   /* ───────────────────────── 存档 ───────────────────────── */
@@ -333,6 +428,8 @@ export class QuestSystem {
       this.fragMeshes.push({ m, glow, f });
     }
     this._syncFrags();
+    // v4.19：当前任务交互道具容器
+    this.pg = new THREE.Group(); this.pg.name = 'tide_quest_props'; G.engine.scene.add(this.pg);
   }
   _syncFrags() {
     const got = this.load().frags;
@@ -347,7 +444,7 @@ export class QuestSystem {
     this.ch = clamp(chIdx | 0, 0, list.length - 1);
     this.active = true; this.endingShown = false; this.sleepT = 0; this.soloDeadT = 0;
     this._wantNext = false; this.cellsMode = false; this.cellsRun = null;
-    this._clearEnemies(); this.work = null; this.dialogue = null;
+    this._clearEnemies(); this.work = null; this.dialogue = null; this._clearProps();
     this.def = list[this.ch]; this.objIdx = 0;
     if (this.elHud) this.elHud.classList.add('on');
     if (this.elDlg) this.elDlg.classList.remove('on');
@@ -358,7 +455,7 @@ export class QuestSystem {
     G.items.inv.add('bandage', 2); G.items.inv.add('medkit', 1);
     if (G.police) G.police.disable();
     G.hud.banner(`🌊 ${this.def.title}`, this.def.sub || '', 't', 3.4);
-    G.hud.setHint('《潮汐之钥》：跟随左侧任务目标与青色光柱 · F 交互 / 推对话 · 空格×2 = 二段跳 · E = 影步冲刺', 10);
+    G.hud.setHint('《潮汐之钥》：跟随任务光柱 · 按住 F 破解 / 连按 F 撬门 / 搬运 / 占点坚守 / 按序校准 · 空格×2 = 二段跳 · E = 影步冲刺', 12);
     this._spawnChapterEnemies();
     if (this.ch + 1 > this.unlocked() && !this.def.hidden) this.patch(st => { st.unlocked = Math.max(st.unlocked, this.ch + 1); });
     this._syncFrags();
@@ -367,7 +464,7 @@ export class QuestSystem {
   }
   stop() {
     this.active = false; this.cellsMode = false; this.cellsRun = null;
-    this._clearEnemies(); this.work = null; this.dialogue = null;
+    this._clearEnemies(); this.work = null; this.dialogue = null; this._clearProps();
     if (this.beacon) this.beacon.visible = false;
     if (this.elHud) this.elHud.classList.remove('on');
     if (this.elDlg) this.elDlg.classList.remove('on');
@@ -451,7 +548,7 @@ export class QuestSystem {
   curObj() { return this.def && this.objIdx < this.def.objectives.length ? this.def.objectives[this.objIdx] : null; }
   _completeObj() {
     const o = this.curObj(); if (!o) return;
-    this.objIdx++; this.work = null;
+    this.objIdx++; this.work = null; this._clearProps();
     const p = this.G.player; if (p.stopLootAnim) p.stopLootAnim();
     this.G.sfx && this.G.sfx.play('beep', { vol: 0.55 });
     if (o.onDone) { try { o.onDone(this); } catch (e) { console.error(e); } }
@@ -459,6 +556,85 @@ export class QuestSystem {
     if (!nx) { this._chapterDone(); return; }
     this.G.hud && this.G.hud.notify(`任务更新：${nx.text}`, 'info');
     this._renderHud(true);
+  }
+  /* ═══════════ v4.19：多类型任务交互（道具 / 多点 / 按序 / 搬运 / 区域坚守 / 连按） ═══════════ */
+  _clearProps() {
+    this._propObj = null; this.oprops = []; this.zoneT = 0; this._zoneOn = false;
+    this.carryState = null; this.seqNext = 0; this.multiDone = 0;
+    if (this.pg) { while (this.pg.children.length) { const c = this.pg.children.pop(); this.pg.remove(c); } }
+  }
+  _mkAt(p, kind, label) {
+    const m = mkProp(kind || 'terminal');
+    m.position.set(p.x, p.y || 0, p.z);
+    if (label) { const sp = mkLabel(label); sp.position.set(0, 3.0, 0); m.add(sp); }
+    this.pg.add(m); return m;
+  }
+  _ensureProps(o) {
+    if (this._propObj === o || !this.pg) return;
+    this._clearProps(); this._propObj = o;
+    if (o.type === 'interact' || o.type === 'mash') {
+      this.oprops = [{ x: o.x, y: o.y, z: o.z, r: o.r || 6, mesh: this._mkAt(o, o.kind || (o.type === 'mash' ? 'valve' : 'terminal'), o.label), done: false }];
+    } else if (o.type === 'multi' || o.type === 'seq') {
+      this.oprops = (o.points || []).map((p, i) => Object.assign({ i, r: p.r || 4.4, done: false, mesh: this._mkAt(p, p.kind || 'rune', p.label) }, p));
+      this.seqNext = 0; this.multiDone = 0;
+    } else if (o.type === 'carry') {
+      this.oprops = [
+        { x: o.item.x, y: o.item.y, z: o.item.z, r: o.item.r || 3.4, role: 'item', done: false, mesh: this._mkAt({ x: o.item.x, y: o.item.y - 0.3, z: o.item.z }, o.item.kind || 'battery') },
+        { x: o.drop.x, y: o.drop.y, z: o.drop.z, r: o.drop.r || 4.8, role: 'drop', done: false, mesh: this._mkAt(o.drop, o.drop.kind || 'generator') },
+      ];
+    } else if (o.type === 'zone') {
+      this.oprops = (o.kind && o.kind !== 'none') ? [{ x: o.x, y: o.y, z: o.z, r: o.r || 6, done: false, mesh: this._mkAt(o, o.kind, null) }] : [];
+    } else this.oprops = [];
+  }
+  _nearPoint(p) { return this._nearXY(p.x, p.y || 0, p.z, p.r || 4.4); }
+  _markPt(p) { p.done = true; const gl = p.mesh && p.mesh.userData && p.mesh.userData.glow; if (gl) gl.material = _pmat().glowDone; }
+  _startHold(o, dur, pt) {
+    this.work = { t: 0, dur: Math.max(0.2, dur || 1.2), obj: o, pt: pt || null };
+    const p = this.G.player; if (p.startLootAnim) p.startLootAnim('search', (dur || 1.2) + 0.15);
+    this.G.sfx && this.G.sfx.play('click', { vol: 0.6 });
+  }
+  _completePoint(pt, final) {
+    const G = this.G, o = this.curObj(); if (!o) return;
+    if (!pt) { this._completeObj(); return; }
+    if (o.type === 'seq') {
+      const order = o.order || this.oprops.map((_, i) => i);
+      const want = this.oprops[order[this.seqNext]];
+      if (pt !== want) {
+        let cnt = 0; for (const q of this.oprops) { if (q.done) cnt++; q.done = false; const gl = q.mesh && q.mesh.userData && q.mesh.userData.glow; if (gl) gl.material = _pmat().glow; }
+        this.seqNext = 0; this.multiDone = 0;
+        G.hud.notify(`❌ 顺序错误！全部熄灭（刚才已按对 ${cnt} 个）—— 重来`, 'warn');
+        G.sfx && G.sfx.play('deny', { vol: 0.6 });
+        this._renderHud(true);
+        return;
+      }
+      this.seqNext++; this._markPt(pt);
+      G.sfx && G.sfx.play('beep', { vol: 0.6 });
+      if (this.seqNext >= this.oprops.length) { this._completeObj(); return; }
+      G.hud.notify(`✔ 已激活「${pt.label || pt.i + 1}」—— 还剩 ${this.oprops.length - this.seqNext} 个`, 'info');
+      this._renderHud(true); return;
+    }
+    if (o.type === 'multi') {
+      this._markPt(pt); this.multiDone++;
+      G.sfx && G.sfx.play('beep', { vol: 0.6 });
+      if (this.multiDone >= this.oprops.length) { this._completeObj(); return; }
+      G.hud.notify(`✔ 已激活 ${this.multiDone}/${this.oprops.length}`, 'info');
+      this._renderHud(true); return;
+    }
+    if (o.type === 'carry' && pt.role === 'drop' && final) { this._markPt(pt); this.carryState = { got: false, placed: true }; this._completeObj(); return; }
+    this._completeObj();
+  }
+  _progress() {
+    const o = this.curObj(); if (!o) return { pct: null, txt: '' };
+    if (this.work) {
+      if (this.work.kind === 'mash') return { pct: this.work.presses / this.work.need, txt: `连按 F：${this.work.presses} / ${this.work.need} 次` };
+      return { pct: this.work.t / this.work.dur, txt: '按住 F 交互中…' };
+    }
+    if (o.type === 'zone') return { pct: this.zoneT / o.t, txt: (this._near(o) ? '区域内坚守 ' : '回到区域内（已坚守 ') + `${this.zoneT.toFixed(1)} / ${o.t}s）` };
+    if (o.type === 'multi') return { pct: this.multiDone / Math.max(1, this.oprops.length), txt: `已激活 ${this.multiDone}/${this.oprops.length}` };
+    if (o.type === 'seq') return { pct: this.seqNext / Math.max(1, this.oprops.length), txt: `已按序激活 ${this.seqNext}/${this.oprops.length}` };
+    if (o.type === 'carry') return { pct: null, txt: (this.carryState && this.carryState.got) ? `已抱起「${o.item.name}」→ 送往${o.drop.name}` : `拾取点：${o.item.name}` };
+    if (o.type === 'mash') return { pct: null, txt: `连按 F ×${o.need || 6}` };
+    return { pct: null, txt: '' };
   }
   _chapterDone() {
     const G = this.G, list = TIDE_CHAPTERS;
@@ -508,6 +684,7 @@ export class QuestSystem {
   startCells() {
     const G = this.G; if (!G || !G.player) return;
     const A = PLACES.arena;
+    this._clearProps();
     this.cellsMode = true; this.active = true; this.def = { title: '细胞回廊', objectives: [] }; this.objIdx = 0; this.dialogue = null;
     const st = this.load();
     this.cellsRun = { wave: 0, cells: 0, kills: 0, t: 0, inter: 0, over: false };
@@ -617,20 +794,63 @@ export class QuestSystem {
     if (this.dialogue) return '按 F / 空格 推进对话';
     if (this.work) return '';
     if (this.cellsMode) return '';
-    const o = this.curObj();
-    if (o && o.type === 'interact' && this._near(o)) return o.prompt || '按 F 交互';
+    const o = this.curObj(); if (!o) return '';
+    this._ensureProps(o);
+    if (o.type === 'interact') return this._near(o) ? (o.prompt || '按住 F 交互') : '';
+    if (o.type === 'mash') return this._near(o) ? (o.prompt || `连按 F ×${o.need || 6}`) : '';
+    if (o.type === 'multi' || o.type === 'seq') {
+      const pt = this.oprops.find(q => !q.done && this._nearPoint(q));
+      if (!pt) return '';
+      if (o.type === 'seq') return `${pt.prompt || `按住 F 激活「${pt.label || pt.i + 1}」`}（必须按刻着的顺序）`;
+      return pt.prompt || `按住 F 激活（${this.multiDone}/${this.oprops.length}）`;
+    }
+    if (o.type === 'carry') {
+      const it = this.oprops[0], dr = this.oprops[1], got = !!(this.carryState && this.carryState.got);
+      if (!got && this._nearPoint(it)) return `按 F 抱起「${o.item.name}」`;
+      if (got && this._nearPoint(dr)) return `按住 F 把「${o.item.name}」放到${o.drop.name}`;
+      return '';
+    }
     return '';
   }
   interact() {
     if (this.dialogue) { this._dialogueAdvance(); return true; }
     if (!this.active || this.cellsMode) return false;
-    if (this.work) return true;
-    const o = this.curObj();
-    if (o && o.type === 'interact' && this._near(o)) {
-      this.work = { t: 0, dur: o.t || 1.8, obj: o };
-      if (this.G.player.startLootAnim) this.G.player.startLootAnim('search', (o.t || 1.8) + 0.1);
-      this.G.sfx && this.G.sfx.play('click', { vol: 0.6 });
+    const o = this.curObj(); if (!o) return false;
+    this._ensureProps(o);
+    const G = this.G, p = G.player;
+    if (this.work) {
+      if (this.work.kind === 'mash') {            // 连按 F（每次按下 +1，0.55s 不按会回落）
+        const w = this.work; w.presses++; w.fresh = 0.95;
+        G.sfx && G.sfx.play('click', { vol: 0.45 });
+        if (G.effects && G.effects.spark) { try { G.effects.spark({ x: o.x, y: (o.y || 0) + 1.3, z: o.z }, null, 6); } catch (e) {} }
+        if (w.presses >= w.need) { this.work = null; if (p.stopLootAnim) p.stopLootAnim(); G.sfx && G.sfx.play('beep', { vol: .7 }); this._completePoint(null, true); }
+        this._renderHud(true);
+      }
       return true;
+    }
+    if (o.type === 'interact' && this._near(o)) { this._startHold(o, o.t || 1.8, null); return true; }
+    if (o.type === 'mash' && this._near(o)) {
+      this.work = { kind: 'mash', presses: 1, need: o.need || 6, fresh: 0.95, obj: o, t: 0, dur: 1 };
+      if (p.startLootAnim) p.startLootAnim('search', 30);
+      G.sfx && G.sfx.play('click', { vol: 0.6 });
+      G.hud.notify('连按 F 撬开 / 推开', 'info');
+      this._renderHud(true); return true;
+    }
+    if (o.type === 'multi' || o.type === 'seq') {
+      const pt = this.oprops.find(q => !q.done && this._nearPoint(q));
+      if (pt) { this._startHold(o, pt.t || o.hold || 1.2, pt); return true; }
+      return false;
+    }
+    if (o.type === 'carry') {
+      const it = this.oprops[0], dr = this.oprops[1], got = !!(this.carryState && this.carryState.got);
+      if (!got && this._nearPoint(it)) {
+        this.carryState = { got: true }; if (it.mesh) it.mesh.visible = false;
+        G.hud.notify(`已抱起「${o.item.name}」→ 送往 ${o.drop.name}`, 'info');
+        G.sfx && G.sfx.play('buy', { vol: 0.7 });
+        this._renderHud(true); return true;
+      }
+      if (got && this._nearPoint(dr)) { this._startHold(o, o.t || 1.4, dr); return true; }
+      return false;
     }
     return false;
   }
@@ -725,24 +945,48 @@ export class QuestSystem {
       }
       return;
     }
+    // 道具呼吸动画
+    for (const q of this.oprops) { const gl = q.mesh && q.mesh.userData && q.mesh.userData.glow; if (gl) gl.rotation.y += dt * 1.6; }
+    // 当前目标：工作进度（按住 / 连按）
     if (this.work) {
-      const w = this.work, o = w.obj; w.t += dt;
-      if (!this._near(o)) { this.work = null; p.stopLootAnim && p.stopLootAnim(); G.hud.notify('已中断', 'warn'); }
-      else if (w.t >= w.dur) { this.work = null; p.stopLootAnim && p.stopLootAnim(); this._completeObj(); return; }
+      const w = this.work, wo = w.obj || this.curObj(); let bad = false;
+      if (w.kind === 'mash') {
+        w.fresh -= dt;
+        if (w.fresh <= 0) { w.presses = Math.max(0, w.presses - 1); w.fresh = 0.55; }
+        bad = !wo || !this._near(wo);
+        if (bad) { this.work = null; p.stopLootAnim && p.stopLootAnim(); G.hud.notify('已中断', 'warn'); }
+      } else {
+        w.t += dt;
+        bad = w.pt ? !this._nearPoint(w.pt) : !this._near(wo);
+        if (bad) { this.work = null; p.stopLootAnim && p.stopLootAnim(); G.hud.notify('已中断', 'warn'); }
+        else if (w.t >= w.dur) {
+          const pt = w.pt; this.work = null; p.stopLootAnim && p.stopLootAnim();
+          this._completePoint(pt, true); return;
+        }
+      }
     }
     const o = this.curObj();
-    if (o && !this.work) {
-      if (o.type === 'goto' && this._near(o)) { this._completeObj(); return; }
-      if (o.type === 'kill' && this._aliveOf(o.ids).length === 0) { this._completeObj(); return; }
+    if (o) {
+      this._ensureProps(o);
+      if (!this.work) {
+        if (o.type === 'goto' && this._near(o)) { this._completeObj(); return; }
+        if (o.type === 'kill' && this._aliveOf(o.ids).length === 0) { this._completeObj(); return; }
+        if (o.type === 'zone') {
+          if (!this._zoneOn) {
+            this._zoneOn = true; this.zoneT = 0;
+            if (o.spawn) { this.spawnOn(o.spawn); }
+            if (o.spawn && G.hud) G.hud.notify('⚠ 增援出现！留在圈内别退', 'warn');
+          }
+          if (this._near(o)) {
+            this.zoneT += dt;
+            if (this.oprops[0] && this.oprops[0].mesh && this.oprops[0].mesh.userData.glow) { /* 充能中 */ }
+            if (this.zoneT >= o.t) { this._zoneOn = false; this._completeObj(); return; }
+          }
+        }
+      }
     }
     this._updateEnemies(dt, p);
-    // 光柱
-    let wp = null; const o2 = this.curObj();
-    if (o2) {
-      if (o2.type === 'goto' || o2.type === 'interact') wp = { x: o2.x, y: o2.y || 0, z: o2.z };
-      else if (o2.type === 'kill') { const a = this._aliveOf(o2.ids)[0]; if (a) wp = { x: a.rec.x, y: a.rec.y, z: a.rec.z }; }
-    }
-    this._updateBeacon(wp);
+    this._updateBeacon(this.waypoint());
     this._hudT -= dt; if (this._hudT <= 0) { this._hudT = 0.2; this._renderHud(); }
   }
   _updateBeacon(wp) {
@@ -774,8 +1018,13 @@ export class QuestSystem {
   waypoint() {
     if (this.cellsMode) return null;
     const o = this.curObj(); if (!o) return null;
-    if (o.type === 'goto' || o.type === 'interact') return { x: o.x, z: o.z, y: o.y || 0 };
+    if (o.type === 'goto' || o.type === 'interact' || o.type === 'mash' || o.type === 'zone') return { x: o.x, z: o.z, y: o.y || 0 };
     if (o.type === 'kill') { const a = this._aliveOf(o.ids)[0]; if (a) return { x: a.rec.x, z: a.rec.z, y: a.rec.y }; }
+    if (this.oprops.length) {
+      const got = !!(this.carryState && this.carryState.got);
+      const q = (o.type === 'carry') ? (got ? this.oprops[1] : this.oprops[0]) : this.oprops.find(q => !q.done);
+      if (q) return { x: q.x, z: q.z, y: q.y || 0 };
+    }
     return null;
   }
   _renderCellsHud() {
@@ -789,26 +1038,28 @@ export class QuestSystem {
   }
   _renderHud(force) {
     if (!this.elHud || this.cellsMode) return;
-    const p = this.G.player, o = this.curObj(), list = TIDE_CHAPTERS;
+    const p = this.G.player, o = this.curObj();
     let dist = '';
     if (o) {
-      let tx = o.x, ty = o.y || 0, tz = o.z;
-      if (o.type === 'kill') { const a = this._aliveOf(o.ids)[0]; if (a) { tx = a.rec.x; ty = a.rec.y; tz = a.rec.z; } }
-      const d = Math.hypot(p.pos.x - tx, p.pos.z - tz), dy = p.pos.y - ty;
-      dist = d < 2.5 && Math.abs(dy) < 3 ? '● 已到达' : `◈ ${d.toFixed(0)}m${dy < -3 ? ' · 在下方' : dy > 3 ? ' · 在上方' : ''}`;
+      const wp = this.waypoint();
+      if (wp) {
+        const d = Math.hypot(p.pos.x - wp.x, p.pos.z - wp.z), dy = p.pos.y - (wp.y || 0);
+        dist = d < 2.5 && Math.abs(dy) < 3 ? '● 已到达' : `◈ ${d.toFixed(0)}m${dy < -3 ? ' · 在下方' : dy > 3 ? ' · 在上方' : ''}`;
+      }
     }
-    const sig = this.ch + '|' + this.objIdx + '|' + this.enemies.filter(e => e.alive).length + '|' + dist + '|' + (this.work ? (this.work.t / this.work.dur).toFixed(1) : '');
+    const pr = this._progress();
+    const sig = this.ch + '|' + this.objIdx + '|' + this.enemies.filter(e => e.alive).length + '|' + dist + '|' + pr.txt + '|' + (pr.pct == null ? '' : pr.pct.toFixed(2));
     if (!force && sig === this._hudSig) return;
     this._hudSig = sig;
     const rows = (this.def.objectives || []).map((ob, i) => {
       const st = i < this.objIdx ? 'done' : i === this.objIdx ? 'cur' : 'todo';
       return `<li class="${st}"><i>${st === 'done' ? '✓' : st === 'cur' ? '▸' : '○'}</i><span>${ob.text}</span></li>`;
     }).join('');
-    const wb = this.work ? `<div class="sp-prog"><i style="width:${Math.min(100, (this.work.t / this.work.dur) * 100).toFixed(0)}%"></i></div>` : '';
+    const wb = pr.pct != null ? `<div class="sp-prog"><i style="width:${Math.max(0, Math.min(100, pr.pct * 100)).toFixed(0)}%"></i></div>` : '';
+    const ptxt = pr.txt ? `<div style="font-size:11px;color:#ffc23d;margin-top:3px;font-family:var(--mono);letter-spacing:.3px">${pr.txt}</div>` : '';
     const ab = `🪶${p.abil.dbl ? '✓' : '—'} 💨${p.abil.dash ? '✓' : '—'} 🟣${this.load().frags.length}/5`;
     this.elHud.innerHTML = `<div class="sp-head"><span class="sp-tag">🌊 潮汐之钥</span><b>${this.def.title}</b><span class="sp-sub">${this.def.sub || ''}</span></div>
       <ul class="sp-objs">${rows}</ul>
-      <div class="sp-foot2"><span class="sp-dist">${dist}</span><span class="sp-ch">${ab}</span></div>${wb}`;
-    void list;
+      <div class="sp-foot2"><span class="sp-dist">${dist}</span><span class="sp-ch">${ab}</span></div>${wb}${ptxt}`;
   }
 }
