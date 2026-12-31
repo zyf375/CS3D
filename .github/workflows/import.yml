@@ -1,0 +1,22 @@
+name: import-v425
+on: push
+permissions:
+  contents: write
+jobs:
+  import:
+    if: contains(github.event.head_commit.message, '[import]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply v4.25 delta
+        run: |
+          curl -fsSL -o /tmp/delta425.zip "https://aka.doubaocdn.com/s/c7H5GEcQCx"
+          unzip -o -d . /tmp/delta425.zip
+          rm -f /tmp/delta425.zip
+          git config user.name "cs3d-import"
+          git config user.email "import@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || git commit -m "v4.25: save system for solo/story/quest [skip ci]"
+          git push origin HEAD:main
