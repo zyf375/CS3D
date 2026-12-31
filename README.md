@@ -3352,3 +3352,41 @@ v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 Capsu
 
 ### 5. 修复记录（v4.17 内）
 - `GeoBag.build(name, mats)`：合批桶里存的是材质**键名**（`'bodyW'` / `'neonC'` / `'brass'` …），必须用 `makeMats()` 映射成真实的 `THREE.Material` 再建 `Mesh`；否则 `mesh.material` 是字符串、渲染器因 `material.visible` 未定义把整批 mesh 跳过 → 有轨电车 / 蒸汽机车 / 煤水车 / 客车厢全部不显示（逻辑、碰撞、乘坐、冒烟都正常，只是看不见车体）。已修复：`build(name, mats)` 内 `mats[matKey]` 映射，`buildTramModel / buildSteamLoco / buildSteamTender / buildSteamCoach` 4 处调用补传 `mats`。
+
+---
+
+## 四十六、v4.18《潮汐之钥》剧情战役 · 跨海大桥 · 第二座岛「雾隐岛」· 能力门控 · 细胞回廊 · 隐藏剧情（`bridge.js` 新建 · `quest.js` 新建 · `map.js` / `player.js` / `main.js` / `index.html` 接线）
+
+> 用户需求：加入类似《Dead Cells》《Hollow Knight》的剧情与闯关；加入跨海大桥连通第二座岛；加深剧情；隐藏剧情。
+> 本轮不改任何既有玩法逻辑，只做增量：新文件 2 个 + 4 处接线；本地写代码、打包 zip → GitHub workflow 同步到 `zyf375/CS3D`（公开）。
+
+### 1. 星港跨海大桥与雾隐岛（新建 `public/js/bridge.js` → `buildBridge(map)`）
+- **跨海大桥 `BRIDGE`**：`{ z:-266, x0:650, x1:980, ramp:56, yTop:8, halfW:8.25, towers:[760,880], pylonH:56 }`。主岛引桥地面碰撞盒（x 486→656）+ 护栏；上桥坡道（650→706，0→8m，`rampX` 撞 `rampCols`）+ 平桥面（706→924）+ 下桥坡道（924→980）；双塔斜拉索（`LineSegments`）、桥墩、路灯、车道线、霓虹护栏（青/紫双色）、桥面招牌「星港跨海大桥」「彼岸 · 雾隐岛 FOGHOLD」。
+- **雾隐岛 `FAR`**：`{ cx:1180, cz:-300, rx:220, rz:170 }` + 多个岬角/海湾（`farSDF(x,z)`）。`ShapeGeometry` 采样 `farSDF` 生成地面 + 沙滩/礁石裙边 + 石板路带 + 44 处树/石散点；全部落在主岛外海面（海面 ±1700 内）。
+- **岛内地标（`PLACES` 导出）**：桥头哨所 `gate(990,0,-262)`；忘川镇 `town(1040,0,-222)`（6 间屋 + 栈桥 `townPier(1004,0,-268)`）；潮汐修道院 `abbey(1118,0,-392)`（主堂 3.4m 平顶 + 前石阶 1.7m `abbeyStep` + 钟楼 18m + 屋顶祭坛 + 后侧地宫 `abbeyCrypt(1118,0,-410)`）；沉没档案馆 `archive(1258,0,-232)`；试炼竞技场 `arena(1245,0,-362)`（R=22 石柱 + 矮墙 + 火盆，入口朝北 `arenaGate(1245,0,-334)`）；断桥试炼 `gapA(1325,8,-345)` / `gapB(1349,8,-345)`（台面缺口 9m：x 1332→1341 + 上坡 `rampZ(-310→-338)` + 护栏 + 招牌「断桥 · 影步可渡」）；观星台 `star(1348,8,-286)`（塔 + 坡道 + 望远镜）；深渊之门 `abyss(1180,0,-166)`（拱门 + 半透明封印门，`map._abyssSeal`）；无名守桥人 `hermit(1016,0,-296)`。
+- **统一边界**：`map.js` 里 `constrainIsland` 由「主岛 SDF」改为 `min(islandSDF, corridorSDF, farSDF)`（`extraSDF`），玩家走桥 / 在雾隐岛 / 在桥上都被正确约束，不会坠海（主岛原 ±500 地面外无地面的既有缺陷由引桥 + 岛面碰撞盒补上）。
+- **辅助函数**：`rampX / rampZ` 同时生成可视斜坡与 `map.rampCols` 旋转碰撞板。**v4.18 内修复**：`rampZ` 原按 `atan2(dy, dz)` 取角，当坡朝 −z 上行时得到钝角（>90°）→ 碰撞板反向、斜坡下面是空的；改为 `th = atan2(dy, |dz|)`，`a = -sign(dz)*th`（朝 +z 上行 a=−th / 朝 −z 上行 a=+th），法线 `(0,cos a,sin a)` 偏置 `T/2`。实测断桥坡道 −314→1.18、−324→4.03、−334→6.89（期望 1.14 / 4.0 / 6.86），观星台坡道同法验证通过。
+
+### 2. 能力门控（Metroidvania · `player.js` 增量）
+- 构造新增 `this.abil = { dbl:false, dash:false }`、`abJumps / abDashCd / abDashHeld`；`spawnAt` 重置这三项（能力本身保留）。
+- **『鸦羽』二段跳**：`!onGround && abil.dbl && abJumps<1 && K.has('Space') && !jumpHeld && !dash && pose==='stand' && !sit && !_stBlocksJump() && vel.y<5.4` → `abJumps++`、`vel.y = 5.65*boots*_stJumpMul()`、`sfx jump` + `effects.dashBurst(0xbfe9ff)`。落地重置 `abJumps`。
+- **『影步』冲刺（E 键）**：`canMove && abil.dash && !dash && K.has('KeyE') && !abDashHeld && time>abDashCd && !_stBlocksDash() && pose==='stand' && !sit && !scopeLevel` → 方向取 WASD 输入（无输入则朝面向），`dash={t:0.26,max:0.26,dx,dz,speed:17,dmg:0,hit,trail,ab:true}`，`vel.y=0, onGround=false, hoverT=0.001`，`invulnT=max(...,0.3)`，`abDashCd = time + max(0.35, 0.9 - (abCdCut||0))`，`effects.dashBurst` + `sfx charm_blitz`。`_updateCharms` 的冲刺伤害加 `if (d.dmg > 0)` 保护（影步 dmg=0，不触发击杀回血/连杀）。
+- 实测：一段跳后空中按空格 → `vel.y=4.85, abJumps=1`；未解锁时 abJumps 恒为 0。影步 → `dash=on, invuln=0.3, speed=17`，0.26s 位移约 4.4m（实测 7 帧位移 5.65m 后落地）；影步 + 跳 = 跨过 9m 断口（gapB 落点 y=8.02）。
+
+### 3. 《潮汐之钥》剧情战役（新建 `public/js/quest.js` → `class QuestSystem`，存档 `localStorage['cs3d_tide_v418']`）
+- 续《黑箱档案》结局：**7 章（第十二 ~ 第十八章）**：⑫ 跨海大桥（3 封锁队员 → 桥中闸门终端 F 交互 2.2s → 检查站）⑬ 忘川镇（→ 修道院「鸦羽之碑」解锁 **二段跳**）⑭ 潮汐修道院（二段跳上 1.7m 石阶 → 屋顶祭坛取「潮汐之钥·上」→ 绕后地宫清 2 守卫 → 地宫石台解锁 **影步**）⑮ 断桥试炼（上起跳台 → 影步越 9m 缺口取「潮汐之钥·下」→ 观星台清 2 哨兵）⑯ 试炼竞技场（插入钥匙 → BOSS 潮汐巨像 1600HP + 2 石像守卫）⑰ 深渊之门（守门人柯尔 1800HP + 2 深渊侍从 → 推门 → 普通结局）⑱ **隐藏章节「？？？ · 无面者」**（2600HP + 2 无名之影 → 真结局）。
+- **系统结构**（仿 `StorySystem`）：`CHAPTERS` 数据（`spawn / intro / enemies / objectives / outro`）；目标类型 `goto / kill / interact(长按 t 秒，带进度条 + player.startLootAnim) / cond`；敌人 `G.remote.addDummy('q_<ch>_<id>')` + `r.quest=true / r.questId`，`spawnOn` 按目标触发（`crypt / star / arena / door`），BOSS `group.scale=1.26`、三连发 + 更高命中；`G.remote.onKilled` 最前面插入 `if (r.quest && G.quest.onKilled(r)) return;`；阵亡后 2.4s 在本章起点重新部署。HUD 复用 `#story-hud` / `#story-dialogue`（`G.hud.story = G.quest`，青色光柱路标 `waypoint()`，对话支持 F / 空格推进 + 自动翻页，`isBusy()` 同步）。
+- **存档字段**：`{ unlocked, abil:{dbl,dash}, frags[], hermit, normalEnd, trueEnd, cells:{bank,best,runs,cd,hp,pw} }`；`applyAbilities()` 进入时把 `abil` 与细胞强化（`abCdCut`）套到玩家身上。
+- **主菜单入口**：`index.html` 在 story-enter 下新增 `#quest-select`（章节下拉，未解锁禁用，隐藏章节集齐 5 碎片才可选）+ `#btn-quest`（青色渐变按钮）；`main.js` 新增 `questTitleOf / refreshQuestSelect / enterQuest`（与 `enterStory` 同套路：solo + storyMode + 关产业/警员 + 清地面网络 + `G.hud.story = G.quest` + `showPause` 提示）；F 键链插入 `quest.interact()` 与 `!quest.active && quest.tryFreeUse()`；`updatePrompt()` 插入 `quest.promptText()` 与 `quest.freePrompt()`；帧循环 `G.quest.update(dt)` 放在 story 分支前。
+
+### 4. 隐藏剧情「黑箱碎片 ×5」+ 细胞回廊 Roguelite
+- **5 片黑箱碎片**（`FRAGS`，3D 紫色八面体 + 光晕，靠近 2.4m 自动拾取）：`f1` 修道院屋顶西端（二段跳）`f2` 断桥对岸（影步）`f3` 观星台顶 `f4` 忘川镇栈桥尽头 `f5` 一号桥塔下护栏边。全部集齐 → `hiddenUnlocked()` → 菜单可选隐藏章节，或在深渊之门前 `tryFreeUse()` 进入隐藏章节；未集齐时门前提示「黑箱碎片 n/5」。
+- **无名守桥人**（`PLACES.hermit`）：自由对话（F），讲述桥与修道院、碎片与深渊之门。
+- **细胞回廊**（`startCells()`，竞技场入口 F 或 `G.quest.startCells()`）：8 波随机敌人（每波 `2+wave` 个、`hp=120+42*wave`、`dmg=8+0.9*wave`，随「回廊伤害」永久档位折算），第 8 波追加 BOSS「细胞之王」1700HP；每清一波随机增益（`CELL_BOONS`：急救包×2 / 绷带×3 / 潮汐护甲+45 / 高爆手雷+2 / 影步冷却−0.25s / 回满生命）+ 细胞 `3+wave`；阵亡 / 通关结算：每 10 细胞自动升一档永久强化（`cd` 影步冷却−0.08s / `hp` 回廊生命 / `pw` 回廊伤害+8%，各最多 6 档，循环加点），`bank/best/runs` 入库；随后送回竞技场入口并回满血。
+- 实测（`/tmp/mv/v418_test.py`）：第 1 波 3 敌人、击杀后得细胞 7、2.2s 间歇后第 2 波 4 敌人；模拟阵亡 → `finished=true`、`cells={bank:7,best:1,runs:1,cd:0,hp:0,pw:0}`、玩家于 `(1245,-332)` 复活回满血。
+
+### 5. 验证（无头 Chromium + SwiftShader；`/tmp/mv/v418_test.py` + `v418_test2.py`）
+- 菜单 `#quest-select` 7 项（默认仅第十二章可选，其余禁用，隐藏章「？？？ · ？？？（隐藏章节 · 未解锁）」）；`#btn-quest` 进入第十二章 → 3 敌人 `b1/b2/b3@8m` → goto 到点 → 全歼 → 桥中闸门 F 交互 2.2s（`posY=8.36` 站桥面）→ 检查站完成 → 自动进入第十三章并解锁 +1；石碑解锁 `dbl=true` 并落盘；第十四~十七章全流程 `runTo()` 逐目标走完 → `unlocked=18, normalEnd=true, abil={dbl:true,dash:true}`；隐藏章 `start(6)` → 全流程 → `trueEnd=true, endingShown=true`；碎片 `f5` 传送到位自动拾取 `4→5`；守桥人 `tryFreeUse()` → 对话 + `hermit=true`。
+- 碰撞落地实测：石阶 `y=1.72`、修道院屋顶 `4.62`、桥面 `8.02`、断桥对岸 `8.02`、忘川镇 / 档案馆 `0.02`、9m 缺口中间为空（直接掉到下层地面 `0.02`）；引桥坡道按 W 行走 644→658.2、`y 0.02→1.2`（可走上桥）。
+- 全程 **0 pageerror / 0 console error**；版本号 5 处（`server.js` VERSION=4.18 + 顶注释、`package.json` 4.18.0 + description、`start.js` 注释 + fallback、`index.html` tagline + footer）+ 本节 README。
+- 实拍截图：`v418-screenshots/01~14`（引桥 / 桥面斜拉索塔 / 桥中闸门 / 雾隐岛全景 / 忘川镇 / 潮汐修道院 / 屋顶祭坛 / 试炼竞技场 / 断桥缺口 / 观星台 / 深渊之门 / 细胞回廊 HUD / 隐藏章节对话 / 隐藏 BOSS 无面者）。

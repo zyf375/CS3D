@@ -12,6 +12,7 @@ import { dressInterior } from './interiors.js';   // v2.9：室内装修（地�
 import { addShopSignage, LEGACY_SHOP } from './shop_theme.js';   // v4.1：每店独立招牌（图标/配色/造型/竖招/橱窗贴）
 import { buildShopProp, isShopProp } from './shop_props.js';
 import { buildShapes } from './shapes.js';   // v4.17：异形建筑（明珠塔 / 三角大厦 / 圆柱塔 / 八棱塔 / 玻璃金字塔 / 扭转塔）
+import { buildBridge, extraSDF } from './bridge.js';   // v4.18：星港跨海大桥 + 雾隐岛（第二座岛）
 import { dressFacade3D } from './facade3d.js';   // v4.2：立面 3D 精修（窗台/腰线/壁柱/阳台/空调外机）   // v4.1：店铺专用家具/陈设构建库
 
 const MAT_RESIST = { brick: 1.0, wood: 0.55, metal: 1.6, concrete: 1.2, container: 1.45, sand: 0.9, glass: 0.35 };
@@ -137,6 +138,7 @@ export class GameMap {
     buildUnderground(this);      // v2.5：地下世界（全部地面碰撞盒已就绪后，再挖井口 / 撒地下 NPC 与容器 / 地面补点）
     this.fleet = buildFleet(this);   // v2.9：新车型（公交 / 货车）+ 15 辆沿路网自动选址加车（不压碰撞盒）
     this.shapes = buildShapes(this);   // v4.17：异形建筑群（全岛净空场自动选址 + 碰撞盒）
+    this.bridge = buildBridge(this);   // v4.18：星港跨海大桥 + 雾隐岛（碰撞盒 / 斜坡 / 地标建筑 / 岛面）
     this._finalizeWindows();         // v3.8：全部建筑的窗框 / 玻璃实例合批（InstancedMesh），并把玻璃可破坏件绑定到实例
   }
 
@@ -1921,13 +1923,15 @@ export class GameMap {
   // v2.2：把点约束在岛内（margin = 距离海岸线的最小留白；负数 = 允许稍微出界）
   constrainIsland(pos, margin = 0.8) {
     // v4.4：任意有机岛屿轮廓 —— 用 SDF + 数值梯度把越界点沿法线推回岛内（留出 margin 米岸线缓冲）
-    let d = islandSDF(pos.x, pos.z) + margin;
+    // v4.18：活动区 = 主岛 ∪ 桥廊（星港跨海大桥）∪ 雾隐岛（第二座岛）→ 取三者 SDF 的最小值做统一边界
+    const F = (x, z) => Math.min(islandSDF(x, z), extraSDF(x, z));
+    let d = F(pos.x, pos.z) + margin;
     if (d <= 0) return false;
-    const e = 0.5, gx = (islandSDF(pos.x + e, pos.z) - islandSDF(pos.x - e, pos.z)) / (2 * e), gz = (islandSDF(pos.x, pos.z + e) - islandSDF(pos.x, pos.z - e)) / (2 * e);
+    const e = 0.5, gx = (F(pos.x + e, pos.z) - F(pos.x - e, pos.z)) / (2 * e), gz = (F(pos.x, pos.z + e) - F(pos.x, pos.z - e)) / (2 * e);
     const gl = Math.hypot(gx, gz) || 1;
-    for (let it = 0; it < 2 && d > 0; it++) {
+    for (let it = 0; it < 3 && d > 0; it++) {
       pos.x -= (gx / gl) * d; pos.z -= (gz / gl) * d;
-      d = islandSDF(pos.x, pos.z) + margin;
+      d = F(pos.x, pos.z) + margin;
     }
     return true;
   }

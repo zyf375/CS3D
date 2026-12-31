@@ -61,6 +61,9 @@ export class Player {
     this.charmCd = {};            // id -> 剩余冷却秒
     this.charmUse = null;         // 正在蓄力的主动徽章 { id, t, max, tick, snd, healed }
     this.dash = null;             // 疾影冲刺 { t, max, dx, dz, speed, dmg, hit:Set }
+    // v4.18：类银河恶魔城能力（剧情解锁 · 跨章节持久）：鸦羽二段跳 / 影步冲刺（E）
+    this.abil = { dbl: false, dash: false };
+    this.abJumps = 0; this.abDashCd = 0; this.abDashHeld = false;
     this.wardT = 0; this.furyT = 0; this.invulnT = 0;
     this.hands = null; this.lootAnim = null;      // v1.7：第一人称搜刮双手（搜索 / 拿取时显示）
     this.role = DEFAULT_ROLE;                     // v1.9：职业（兵种）
@@ -417,7 +420,7 @@ export class Player {
       d.trail = (d.trail || 0) - dt;
       if (d.trail <= 0) { d.trail = 0.035; this.effects.dashGhost && this.effects.dashGhost(this.pos, this.yaw, 0x5fd7ff); }
       const list = [];
-      for (const t of this._enemiesInRadius(this.pos.x, this.pos.y + 0.6, this.pos.z, 1.7, 2.4)) {
+      if (d.dmg > 0) for (const t of this._enemiesInRadius(this.pos.x, this.pos.y + 0.6, this.pos.z, 1.7, 2.4)) {
         if (d.hit.has(t.r.id)) continue;
         d.hit.add(t.r.id); list.push({ r: t.r, dmg: d.dmg });
       }
@@ -775,6 +778,7 @@ export class Player {
     this.compassT = 0; this.compassTarget = null; this.hoverT = 0; this.gliderT = 0; this.cloakT = 0; this.scanT = 0;
     this.lootBoostT = 0; this.bootsT = 0; this.guardT = 0; this.grappleT = 0; this.grapple = null;   // v3.1：重生清空功能道具状态
     this.cancelCharm(); this.dash = null; this.wardT = 0; this.furyT = 0; this.invulnT = 0;          // v3.5：清空徽章技能进行中状态（已佩戴徽章保留）
+    this.abJumps = 0; this.abDashCd = 0; this.abDashHeld = false;   // v4.18：重生清空二段跳 / 冲刺冷却（能力本身保留）
     if (this.char) this.physics.teleportCharacter(this.char, x, y, z);
     this._px = x; this._pz = z;
     this.yaw = yaw || 0; this.pitch = 0; this.onGround = true; this.crouch = false; this.crouchT = 0; this.eyeH = 1.66;
@@ -1809,6 +1813,28 @@ export class Player {
       }
     }
     if (!K.has('Space')) this.jumpHeld = false;
+    // v4.18 「鸦羽」二段跳：空中再按一次空格（需剧情解锁 abil.dbl）
+    if (this.onGround) this.abJumps = 0;
+    if (!this.onGround && this.abil.dbl && this.abJumps < 1 && canMove && K.has('Space') && !this.jumpHeld && !this.dash && this.pose === 'stand' && !this.sit && !this._stBlocksJump() && this.vel.y < 5.4) {
+      this.abJumps++; this.jumpHeld = true;
+      this.vel.y = 5.65 * (this.bootsT > 0 ? 1.25 : 1) * this._stJumpMul();
+      this.sfx.play('jump', { vol: 0.7 });
+      const ef = this.effects; if (ef && ef.dashBurst) ef.dashBurst({ x: this.pos.x, y: this.pos.y + 0.1, z: this.pos.z }, 0xbfe9ff);
+      if (ef && ef.ringBurst) try { ef.ringBurst(this.pos, 0xbfe9ff, 1.4); } catch (e) {}
+    }
+    // v4.18 「影步」冲刺（E 键 · 0.9s 冷却 · 0.26s 无敌位移 4.4m，可越过断桥缺口）
+    if (canMove && this.abil.dash && !this.dash && K.has('KeyE') && !this.abDashHeld && time > this.abDashCd && !this._stBlocksDash() && this.pose === 'stand' && !this.sit && !this.scopeLevel) {
+      this.abDashHeld = true; this.abDashCd = time + 0.9;
+      let dx, dz;
+      if (f || r) { const v = new THREE.Vector3().addScaledVector(fwdH, f).addScaledVector(rightH, r).normalize(); dx = v.x; dz = v.z; }
+      else { dx = -Math.sin(this.yaw); dz = -Math.cos(this.yaw); }
+      this.dash = { t: 0.26, max: 0.26, dx, dz, speed: 17, dmg: 0, hit: new Set(), trail: 0, ab: true };
+      this.vel.y = 0; this.onGround = false; this.hoverT = 0.001;
+      this.invulnT = Math.max(this.invulnT, 0.3);
+      this.effects.dashBurst && this.effects.dashBurst(this.pos, 0x9be7ff);
+      this.sfx.play('charm_blitz', { vol: 0.8 });
+    }
+    if (!K.has('KeyE')) this.abDashHeld = false;
     // v3.1 御空锁：悬停 1 秒（期间不施加重力，垂直速度快速归零 → 定在空中）
     if (this.hoverT > 0) {
       this.hoverT = Math.max(0, this.hoverT - dt);

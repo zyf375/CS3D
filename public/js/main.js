@@ -24,6 +24,7 @@ import { RailsSystem } from './rails.js';   // v4.17：列车乘坐（地铁 1/2
 import { DestructSystem } from './destruct.js';   // v2.0：可破坏场景
 import { BuildSystem } from './build.js';        // v2.0：搭建掩体
 import { StorySystem } from './story.js';         // v2.6：故事模式《黑箱档案》
+import { QuestSystem, TIDE_CHAPTERS } from './quest.js';   // v4.18：《潮汐之钥》剧情战役（跨海大桥 / 雾隐岛 / 能力门控 / 细胞回廊 / 隐藏剧情）
 import { TombSystem } from './tomb.js';           // v2.6：寻墓模式
 import { TrenchSystem } from './trench.js';       // v2.6：阵地战
 import { MODE_INFO, MP_MODES } from './modes.js'; // v2.6：玩法模式说明
@@ -124,6 +125,7 @@ async function boot() {
   G.tomb = new TombSystem({ scene: engine.scene, hud: G.hud, sfx: G.sfx, player: G.player }); G.tomb.init();
   G.trench = new TrenchSystem({ scene: engine.scene, destruct: G.destruct, physics: G.physics, hud: G.hud, sfx: G.sfx, player: G.player }); G.trench.init();
   G.story = new StorySystem(); G.story.bind(G);
+  G.quest = new QuestSystem(); G.quest.bind(G);   // v4.18：《潮汐之钥》
   // —— v2.8：功能性建筑办事交互（诊所急救 / 派出所消星 / 银行取现 / 彩票 / 领补给 / 建材 / 修车 …）——
   G.services = new ServiceSystem(G);
   G.citylife = new CityLife(engine.scene, G.map, G.physics, G.player, G.hud, G.sfx, G.effects);   // v4.6：城市生活系统（沿路摆放 + 交互 + 水粒子）
@@ -143,6 +145,7 @@ async function boot() {
   G.remote.onCopHurt = (r, dmg) => G.police.onCopHurt(r, dmg);
   G.remote.onCopKilled = (r, opts) => { if (!(opts && opts.ally) && G.player && G.player._charmKillHeal) G.player._charmKillHeal(); G.police.onCopKilled(r, opts); if (G.terror && !(opts && opts.ally)) G.terror.addRep('cop'); };   // v4.14：玩家亲手击毙警察 → T 组织记功
   G.remote.onKilled = (r, opts) => {   // 击杀假人 / NPC → 通缉
+    if (r.quest && G.quest && G.quest.onKilled(r)) { if (G.player && G.player._charmKillHeal) G.player._charmKillHeal(); return; }   // v4.18：潮汐之钥章节敌人 / 细胞回廊敌人
     if (r.story && G.story && G.story.onKilled(r)) { if (G.player && G.player._charmKillHeal) G.player._charmKillHeal(); return; }     // v2.6：故事模式章节敌人 → 计入剧情击杀（不触发通缉 / 不复活）
     if (G.player && G.player._charmKillHeal) G.player._charmKillHeal();   // v3.5：血玉徽章 —— 击杀回 25 血
     if (r.npc) {
@@ -165,7 +168,7 @@ async function boot() {
   G.trade.onClose = () => { if (G.active && !overlayOpen()) { hidePause(); tryLock(); } };   // 关闭交易面板 → 重新锁定鼠标
   // —— v4.14：T 组织产业网络 + 支援（K 面板；随单机 / 联机进入时 init）——
   G.terror = new TerrorIndustry({ scene: engine.scene, map: G.map, physics: G.physics, player: G.player, remote: G.remote, police: G.police, hud: G.hud, sfx: G.sfx, effects: G.effects, items: G.items, vehicles: G.vehicles,
-    isBusy: () => !!(G.trade && G.trade.isOpen) || !!(G.hud && (G.hud.buyOpen || G.hud.chatOpen)) || !!(G.items && G.items.anyOpen()) || !!(G.story && G.story.active && G.story.dialogue) });
+    isBusy: () => !!(G.trade && G.trade.isOpen) || !!(G.hud && (G.hud.buyOpen || G.hud.chatOpen)) || !!(G.items && G.items.anyOpen()) || !!(G.story && G.story.active && G.story.dialogue) || !!(G.quest && G.quest.active && G.quest.dialogue) });
   G.terror.onClose = () => { if (G.active && !overlayOpen()) { hidePause(); tryLock(); } };
   // —— v4.15：警察局 · 警员跟班派遣（山脊新城警察局东门外派遣亭；随单机 / 联机进入时 init）——
   G.copbuddy = new CopBuddySystem({ scene: engine.scene, map: G.map, physics: G.physics, player: G.player, remote: G.remote, police: G.police, terror: G.terror, hud: G.hud, sfx: G.sfx, effects: G.effects,
@@ -338,6 +341,8 @@ function bindMenu() {
   // v2.6：故事模式入口 —— 可选已解锁章节
   refreshStorySelect(0);
   $('btn-story').addEventListener('click', () => { const sel = $('story-select'); enterStory(sel ? (parseInt(sel.value, 10) || 0) : 0); });
+  refreshQuestSelect(0);
+  $('btn-quest').addEventListener('click', () => { const sel = $('quest-select'); enterQuest(sel ? (parseInt(sel.value, 10) || 0) : 0); });
   $('btn-join').addEventListener('click', () => enterGame(false));
   $('btn-spectate').addEventListener('click', () => { const sc = $('spec-check'); if (sc) sc.checked = true; enterGame(false); });   // v3.3：直接以观战身份进入
   $('btn-solo').addEventListener('click', () => enterGame(true));
@@ -387,6 +392,7 @@ function bindWorldInput() {
       if (!G.items.anyOpen() && !document.pointerLockElement) relock();
       return;
     }
+    if (e.code === 'Space' && G.quest && G.quest.active && G.quest.dialogue) { e.preventDefault(); G.quest.interact(); return; }
     if (e.code === 'Space' && G.story && G.story.active && G.story.dialogue) { e.preventDefault(); G.story.interact(); return; }
     if (e.code === 'KeyH') {
       if (G.hud.buyOpen || G.items.anyOpen() || (G.trade && G.trade.isOpen)) return;
@@ -404,6 +410,8 @@ function bindWorldInput() {
     if (e.code === 'KeyF') {
       if (G.hud.buyOpen) return;
       // v2.6：故事模式对话 / 任务交互；寻墓模式圣物拾取 / 祭坛交付
+      if (G.quest && G.quest.active && G.quest.interact()) return;               // v4.18：《潮汐之钥》对话 / 任务交互
+      if (G.quest && !G.quest.active && G.quest.tryFreeUse()) return;            // v4.18：细胞回廊入口 / 无名守桥人 / 深渊之门
       if (G.story && G.story.active && G.story.interact()) return;
       if (G.tomb && G.tomb.active && G.tomb.interact()) return;
       if (G.roofpro && G.roofpro.tryUse()) return;                               // v4.8：观光电梯上/下楼 · 接管/离开屋顶防空炮
@@ -479,6 +487,7 @@ function updatePrompt() {
   else if (p.sit) txt = G.citylife && G.citylife.promptText ? G.citylife.promptText() : '按 F 起身';
   else if (G.rails && G.rails.promptText && G.rails.promptText()) txt = G.rails.promptText();   // v4.17：列车上下车提示 / 到站提示
   else if (G.items.search) txt = '';
+  else if (G.quest && G.quest.active && G.quest.promptText()) txt = G.quest.promptText();   // v4.18：《潮汐之钥》交互提示
   else if (G.story && G.story.active && G.story.promptText()) txt = G.story.promptText();
   else if (G.tomb && G.tomb.active && G.tomb.prompt()) txt = G.tomb.prompt();
   else if (G.items.nearContainer) { const mc = G.items.nearContainer; txt = `搜索 ${mc.meta.name}（约 ${(mc.meta.searchT || 1.4).toFixed(1)} 秒）`; }
@@ -486,6 +495,7 @@ function updatePrompt() {
   else if (G.citylife && G.citylife.promptText && G.citylife.promptText()) txt = G.citylife.promptText();   // v4.6：城市可交互物提示
   else if (G.terror && G.terror.promptText && G.terror.promptText()) txt = G.terror.promptText();   // v4.14：军火空投 / 产业核心突袭提示
   else if (G.copbuddy && G.copbuddy.promptText && G.copbuddy.promptText()) txt = G.copbuddy.promptText();   // v4.15：警察局派遣亭 —— 申请警员跟班
+  else if (G.quest && G.quest.freePrompt && G.quest.freePrompt()) txt = G.quest.freePrompt();   // v4.18：回廊入口 / 守桥人 / 深渊之门
   else if (G.build && G.build.active) txt = '';
   else {
     const dr = nearLockedDoor(p.pos);
@@ -561,6 +571,7 @@ async function enterGame(solo) {
   if (G.spectator) G.spectator.stop();
   // v2.6：清掉上一轮的模式状态
   if (G.story) G.story.stop();
+  if (G.quest) G.quest.stop();
   if (G.tomb) G.tomb.setActive(false);
   if (G.trench) G.trench.setActive(false);
   if (G.build) { G.build.trench = null; G.build.setMode('classic'); }
@@ -674,10 +685,68 @@ async function enterStory(chapterIdx) {
   // 故事模式：回合栏改成剧情标签（放在 handleRound 之后，避免被它覆盖成「团战 · 战斗中」）
   $('round-no').textContent = `故事模式 · ${STORY_TITLES[clampInt(chapterIdx, 0, STORY_TITLES.length - 1)]}`;
   $('round-phase').textContent = '剧情战役'; $('timer').textContent = '📖';
+  if (G.quest) G.quest.stop();
+  G.hud.story = G.story;
   G.story.start(chapterIdx);
   showPause('故事模式 · 点击屏幕锁定鼠标', `《黑箱档案》${STORY_TITLES[G.story.ch]} · 跟随右侧任务目标与金色光柱 · 按 F 交互 / 推进对话 · 阵亡后在本章起点重新部署`);
 }
 function clampInt(v, a, b) { v = parseInt(v, 10) || 0; return v < a ? a : v > b ? b : v; }
+
+/* ══════════════════════════ v4.18：《潮汐之钥》入口 ══════════════════════════ */
+function questTitleOf(i) {
+  const c = TIDE_CHAPTERS[i];
+  if (c.hidden) return G.quest && G.quest.hiddenUnlocked() ? '？？？ · 无面者（隐藏章节）' : '？？？ · ？？？（隐藏章节 · 未解锁）';
+  return c.title;
+}
+function refreshQuestSelect(selIdx) {
+  const sel = $('quest-select'); if (!sel || !G.quest) return;
+  const un = Math.max(1, G.quest.unlocked());            // 至少解锁第十二章
+  let html = '';
+  for (let i = 0; i < TIDE_CHAPTERS.length; i++) {
+    const c = TIDE_CHAPTERS[i];
+    const ok = c.hidden ? G.quest.hiddenUnlocked() : i < un;
+    html += `<option value="${i}" ${ok ? '' : 'disabled'}>${questTitleOf(i)}${ok ? '' : '（未解锁）'}</option>`;
+  }
+  sel.innerHTML = html;
+  const cur = clampInt(selIdx, 0, TIDE_CHAPTERS.length - 1);
+  const opts = [...sel.options].filter(o => !o.disabled);
+  const pick = opts.reverse().find(o => parseInt(o.value, 10) <= cur) || opts[0];
+  sel.value = pick ? pick.value : '0';
+  const btn = $('btn-quest');
+  if (btn) btn.textContent = (G.quest.load().trueEnd) ? '🌊 潮汐之钥 · 已达成真结局（重温战役）' : '🌊 潮汐之钥 · 开启剧情战役（跨海大桥 · 雾隐岛）';
+}
+async function enterQuest(chapterIdx) {
+  if (G.active) return;
+  const name = (($('name-input').value || '').trim() || '夜枭').slice(0, 12);
+  G.sfx.resume(); G.sfx.startAmbient();
+  $('menu').classList.add('hidden'); $('menu-error').textContent = ''; $('hud').classList.remove('hidden');
+  G.active = true; G.solo = true; G.storyMode = true; G.phase = 'live'; G.myId = '';
+  G.mode = 'story'; G.team = 'T';
+  G.items.enabled = true; G.items.closeAll();
+  G.hud.myId = 'me'; G.hud.myTeam = 'T'; G.hud.roomId = ''; G.hud.visibleEnemies = new Set();
+  if (G.story) G.story.stop();
+  G.tomb.setActive(false); G.trench.setActive(false);
+  G.build.trench = null; G.build.setMode('classic');
+  G.remote.setSolo(true); G.remote.setLocalTeam('T'); G.remote.clear();
+  G.police.disable();
+  if (G.terror) G.terror.stop();
+  if (G.copbuddy) G.copbuddy.stop();
+  if (G.c4) G.c4.setSolo();
+  G.vehicles.setNet(null, ''); G.vehicles.netReset();
+  G.items.setNet(null, '');
+  G.npcs.init();
+  G.player.solo = true; G.player.team = 'T'; G.player.armor = 0; G.player.helmet = false; G.player.money = 600;
+  G.player.netSend = null;
+  G.destruct.netSend = null; G.build.netSend = null;
+  G.player.lives = 5;
+  G.hud.handleRound({ phase: 'live', timer: 0, round: 0, score: { T: 0, CT: 0 }, lastWin: null });
+  G.hud.story = G.quest;
+  const idx = clampInt(chapterIdx, 0, TIDE_CHAPTERS.length - 1);
+  $('round-no').textContent = `潮汐之钥 · ${TIDE_CHAPTERS[idx].title}`;
+  $('round-phase').textContent = '剧情战役'; $('timer').textContent = '🌊';
+  G.quest.start(idx);
+  showPause('潮汐之钥 · 点击屏幕锁定鼠标', `《潮汐之钥》${TIDE_CHAPTERS[idx].title} · 跟随右侧任务目标与青色光柱 · 按 F 交互 / 推进对话 · 空格×2 = 二段跳 · E = 影步冲刺`);
+}
 
 /* ══════════════════════════ 联机事件 ══════════════════════════ */
 
@@ -1155,6 +1224,7 @@ function frame(now) {
   if (G.active) {
     if (G.rails) G.rails.update(dt, t);   // v4.17：有轨电车 / 蒸汽观光火车推进 + 蒸汽烟（先于 player.update：乘车镜头用本帧列车位置）
     if (!G.spec) G.player.update(dt, t);   // v3.3：观战时不跑玩家逻辑（镜头交给 spectator.update），避免玩家倒地镜头每帧重置相机
+    if (G.quest) G.quest.update(dt);   // v4.18：《潮汐之钥》章节 / 对话 / 敌人 AI / 细胞回廊 / 黑箱碎片漂浮
     if (G.story && G.story.active) {
       // v2.6：故事模式 —— 章节逻辑 / 对话 / 目标 / 敌人 AI / 阵亡后在章节起点重新部署
       G.story.update(dt);
