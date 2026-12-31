@@ -826,3 +826,23 @@ body.spec-mode #notify-list { top: 96px; }
 #copbuddy-panel .cb-rules ul { margin: 0; padding-left: 18px; }
 #copbuddy-panel .cb-rules b { color: #e6f2ff; }
 #copbuddy-panel .cb-stats { margin-top: 9px; font-family: var(--mono); font-size: 11.5px; color: #86a8c8; letter-spacing: .3px; }
+
+/* ══════════════════════════ v4.16：载具耐久 HUD（驾驶时：耐久条 + 车窗状态）══════════════════════════ */
+#veh-hud { position: fixed; left: 50%; bottom: 118px; transform: translateX(-50%); z-index: 26; width: 326px; padding: 8px 12px 7px; border-radius: 12px; background: rgba(5, 11, 20, .78); border: 1px solid rgba(95, 200, 255, .35); box-shadow: 0 6px 22px rgba(0, 0, 0, .5); font-family: var(--mono); pointer-events: none; }
+#veh-hud.hidden { display: none; }
+#veh-hud .vh-head { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #e6f4ff; letter-spacing: .5px; }
+#veh-hud .vh-ico { font-size: 15px; }
+#veh-hud .vh-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+#veh-hud .vh-state { flex: none; font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid rgba(120, 220, 160, .5); color: #8ff0b4; background: rgba(80, 220, 140, .1); }
+#veh-hud .vh-state.hurt { color: #ffd479; border-color: rgba(255, 200, 100, .55); background: rgba(255, 190, 80, .12); }
+#veh-hud .vh-state.crit, #veh-hud .vh-state.wreck { color: #ff8d7a; border-color: rgba(255, 110, 90, .6); background: rgba(255, 90, 70, .16); animation: vhBlink .6s infinite alternate; }
+@keyframes vhBlink { from { opacity: .55; } to { opacity: 1; } }
+#veh-hud .vh-bar { height: 7px; margin: 6px 0 5px; border-radius: 4px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+#veh-hud .vh-bar i { display: block; height: 100%; width: 100%; border-radius: 4px; background: linear-gradient(90deg, #35e08a, #7ff0b6); transition: width .15s linear; }
+#veh-hud .vh-bar.hurt i { background: linear-gradient(90deg, #f0a83a, #ffd479); }
+#veh-hud .vh-bar.crit i { background: linear-gradient(90deg, #ff3b2f, #ff8d5a); }
+#veh-hud .vh-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: #9fc0d8; }
+#veh-hud .vh-win { display: flex; gap: 3px; flex-wrap: wrap; justify-content: flex-end; }
+#veh-hud .vw { font-style: normal; font-size: 9.5px; padding: 1px 4px; border-radius: 4px; border: 1px solid rgba(110, 220, 255, .45); color: #a9e6ff; background: rgba(60, 170, 230, .12); }
+#veh-hud .vw.crk { border-color: rgba(255, 205, 100, .7); color: #ffe09a; background: rgba(255, 190, 70, .16); }
+#veh-hud .vw.brk { border-color: rgba(255, 120, 100, .35); color: #8a8f96; background: rgba(40, 40, 45, .5); text-decoration: line-through; }

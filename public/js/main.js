@@ -19,6 +19,7 @@ import { NpcSystem } from './npc.js';
 import { TradeSystem } from './trade.js';   // v4.13：NPC 交易（随身摊 / 买卖 / 好感 / 邀请上车）
 import { TerrorIndustry } from './terror.js';   // v4.14：T 组织产业网络（8 处据点）+ 支援呼叫（援军 / 补给 / 空投 / 火力覆盖）
 import { CopBuddySystem } from './copbuddy.js';   // v4.15：警察局 · 警员跟班派遣（山脊新城警察局东门外派遣亭 · F 申请 · 持枪跟班）
+import { VehicleDamageSystem } from './vehdmg.js';   // v4.16：载具耐久 / 破碎 / 车窗可碎 / 车内乘员可击杀（+ 水上载具快艇 / 游艇）
 import { DestructSystem } from './destruct.js';   // v2.0：可破坏场景
 import { BuildSystem } from './build.js';        // v2.0：搭建掩体
 import { StorySystem } from './story.js';         // v2.6：故事模式《黑箱档案》
@@ -170,6 +171,9 @@ async function boot() {
     isBusy: () => !!(G.trade && G.trade.isOpen) || !!(G.hud && (G.hud.buyOpen || G.hud.chatOpen)) || !!(G.items && G.items.anyOpen()) || !!(G.terror && G.terror.isOpen) });
   G.copbuddy.onClose = () => { if (G.active && !overlayOpen()) { hidePause(); tryLock(); } };
   G.terror.extraHostiles = () => (G.copbuddy ? G.copbuddy.aliveRs() : []);   // v4.15：CT 阵营时 T 据点守卫会把警员跟班当成目标
+  // —— v4.16：载具耐久 / 破碎 / 车窗分块 / 车内乘员可击杀（随 main 启动即套在全部载具与水上载具上）——
+  G.vehdmg = new VehicleDamageSystem({ scene: engine.scene, map: G.map, physics: G.physics, player: G.player, remote: G.remote, vehicles: G.vehicles, npcs: G.npcs, police: G.police, hud: G.hud, sfx: G.sfx, effects: G.effects });
+  G.player.vehdmg = G.vehdmg; G.vehicles.vehdmg = G.vehdmg;
   // —— v3.7：C4 爆破系统（按住左键埋设 3.2s → 35s 倒计时 → 爆炸；CT 按住 F 拆弹 5s）——
   G.c4 = new C4System(G);
   G.player.onPlantC4 = (pos) => { if (G.c4) G.c4.requestPlant(pos); };
@@ -1160,6 +1164,7 @@ function frame(now) {
     if (G.npcs) G.npcs.update(dt, t, G.player.pos);   // v1.7：NPC（职员坐姿打字 / 行人绕街区步行 / 被击杀后布娃娃 + 重生）；v2.5 传入玩家坐标做距离 LOD
     if (G.terror) G.terror.update(dt, t);   // v4.14：T 组织产业经济 / 守卫 / 援军 / 空投 / 炮火覆盖
     if (G.copbuddy) G.copbuddy.update(dt, t);   // v4.15：警察局派遣亭动画 / 值班警长 / 警员跟班跟随与交火
+    if (G.vehdmg) G.vehdmg.update(dt, t);       // v4.16：载具耐久 / 起火 / 残骸 / 尾迹浪花 / 载具 HUD
     G.physics.update(dt);          // Rapier 固定步长 1/60 求解：动态道具 / 投掷物 / 弹壳 / 碎屑 / 布娃娃 / 载具
     G.items.update(dt, t);         // 搜刮容器标记旋转 + 最近容器检测 + 单人容器刷新
     if (G.trade) G.trade.update(dt);   // v4.13：NPC 货摊补货 + 交易面板按钮状态刷新

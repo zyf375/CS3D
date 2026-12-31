@@ -43,6 +43,7 @@ export class Player {
     this.st = {}; this.regenT = 0; this.knockSide = 1; this.kdK = 0; this._stCoughT = 0; this._stNpcZoneT = 0;   // v4.0：状态系统（负面状态表 st: id → {t,max,pow,acc}）+ 再生 + 倒地镜头插值
     this.alive = false;
     this.inVehicle = null; this.vehicles = null;   // 载具（由 main 注入 VehicleManager）
+    this.vehdmg = null;                            // v4.16：载具耐久 / 破碎系统（由 main 注入 VehicleDamageSystem）
     this.destruct = null; this.build = null; this.buildActive = false;   // v2.0：可破坏场景 / 搭建掩体（由 main 注入）
     this.painT = 0; this.adrenT = 0;              // 止痛药（减伤 30%）/ 肾上腺素（移速 +25%）剩余秒数
     this.coffeeT = 0;                             // v1.7：罐装咖啡（移速 +12%）剩余秒数
@@ -1145,6 +1146,8 @@ export class Player {
         }
         // v2.0：子弹打在可破坏墙体 / 路障 / 掩体上 → 按穿透力扣血，打光后炸成碎块
         if (res.hit && res.hit.box && res.hit.box.destr && this.destruct) this.destruct.bulletHit(res.hit.box.destr, def);
+        // v4.16：子弹打在载具上 → 车窗玻璃（可打裂 / 打碎）/ 车内乘员 / 车身耐久
+        else if (res.dyn && res.dyn.kind === 'vehicle' && this.vehdmg) this.vehdmg.bulletHit(res.dyn.ref, res.hit.point, dir, def, res.dist);
       } else if (res.kind === 'player') {
         const falloff = Math.pow(def.rangeMod, res.dist / 12);
         const base = def.damage * falloff * res.penFactor;
@@ -1599,6 +1602,8 @@ export class Player {
 
   // 对范围内远程玩家结算爆炸伤害（抛射者本地计算 → 逐人上报命中）
   _explodeDamage(x, y, z, radius, maxDmg, def, isFire) {
+    // v4.16：爆炸 / 火区 → 范围内的车辆与船上载具（耐久 -、玻璃震碎、可能连环殉爆）
+    if (this.vehdmg) { try { this.vehdmg.areaDamage(x, y, z, radius, maxDmg * 1.35, isFire); } catch (e) {} }
     const targets = [];
     this.remote.forEach((r) => {
       if (!r.alive) return;

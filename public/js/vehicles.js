@@ -23,6 +23,9 @@ export const VEHICLE_SPECS = {
   truck:  { name: '厢式货车「疾风」', hx: 1.12, hy: 1.00, hz: 3.30, wheelR: 0.44, track: 1.04, wbF: 2.15, wbR: 2.05, mass: 4800, engine: 8200, maxSpeed: 23, maxSteer: 0.44, color: 0xf0f2f5, topSpeedRev: 8 },
   // v1.4 警车（只给警力系统做 AI 巡逻车用，不进 vehicleSpawns，玩家不能开）
   police: { name: '警车「巡逻者」', hx: 0.92, hy: 0.36, hz: 2.15, wheelR: 0.36, track: 0.84, wbF: 1.36, wbR: 1.32, mass: 1450, engine: 8600, maxSpeed: 34, maxSteer: 0.50, color: 0xf2f5fa, topSpeedRev: 9 },
+  // v4.16 水上载具：快艇「浪尖」（速度型） / 游艇「海风」（巡航型）—— 只在海面航行，靠岸后可上下船
+  speedboat: { name: '快艇「浪尖」', hx: 0.92, hy: 0.42, hz: 2.55, mass: 900, maxSpeed: 27, topSpeedRev: 7, maxSteer: 1.45, color: 0xe9eef4, float: 0.30, boat: true, boatKind: 'speedboat' },
+  cruiser:   { name: '游艇「海风」', hx: 1.15, hy: 0.60, hz: 3.60, mass: 2600, maxSpeed: 17, topSpeedRev: 5, maxSteer: 1.15, color: 0x1f63b0, float: 0.40, boat: true, boatKind: 'cruiser' },
 };
 
 /* ───────────── 车轮模型 v1.5（胎纹轮胎 + 胎肩 + 铝合金 10 辐轮毂 + 刹车盘 + 中心盖/螺钉） ───────────── */
@@ -183,6 +186,7 @@ export function buildModel(spec, kind) {
   const doorLine = (x, y0, y1, zz) => addBox(g, 0.014, y1 - y0, 0.018, rubber, x, (y0 + y1) / 2, zz);
   const handle = (x, y, zz) => rb(0.026, 0.03, 0.15, 0.012, chrome, x, y, zz);
   if (kind === 'heli') return buildHeliModel(g, spec);
+  if (kind === 'speedboat' || kind === 'cruiser') return buildBoatModel(g, spec, kind);
 
   if (kind === 'sports') {
     rb(W * 0.97, 0.40, hz * 1.95, 0.11, paint, 0, B + 0.23, 0);                        // 主车身
@@ -568,6 +572,111 @@ function rboxCargo(g, B, rb) {
 }
 
 /* ══════════════════════════════════ 载具管理 ══════════════════════════════════ */
+// v4.16 水上载具模型：快艇「浪尖」/ 游艇「海风」（船头朝 +Z；原点 = 船体中心；水线 ≈ 原点 - spec.float）
+function buildBoatModel(g, spec, kind) {
+  const B = -spec.hy, hx = spec.hx, hz = spec.hz, W = hx * 2;
+  const paint = new THREE.MeshPhysicalMaterial({ color: spec.color, metalness: 0.35, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.08 });
+  const white = new THREE.MeshPhysicalMaterial({ color: 0xf2f5f8, metalness: 0.15, roughness: 0.3, clearcoat: 0.8 });
+  const navy = new THREE.MeshPhysicalMaterial({ color: 0x12294a, metalness: 0.3, roughness: 0.35, clearcoat: 0.7 });
+  const accent = new THREE.MeshStandardMaterial({ color: kind === 'cruiser' ? 0xffb347 : 0x2fd3ff, roughness: 0.4, metalness: 0.4 });
+  const wood = new THREE.MeshStandardMaterial({ color: 0xb1804a, roughness: 0.78, metalness: 0.05 });
+  const woodD = new THREE.MeshStandardMaterial({ color: 0x7a5730, roughness: 0.82 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x14171c, roughness: 0.62, metalness: 0.45 });
+  const leather = new THREE.MeshStandardMaterial({ color: 0xe8e3d6, roughness: 0.62, metalness: 0.05 });
+  const trim = new THREE.MeshStandardMaterial({ color: 0x2a3038, roughness: 0.4, metalness: 0.8 });
+  const chrome = new THREE.MeshStandardMaterial({ color: 0xd5dce5, roughness: 0.14, metalness: 1.0 });
+  const glassM = new THREE.MeshPhysicalMaterial({ color: 0x0a1622, roughness: 0.05, metalness: 0.25, transparent: true, opacity: 0.55, clearcoat: 1 });
+  const redL = new THREE.MeshStandardMaterial({ color: 0xff2a2a, emissive: 0xff1a1a, emissiveIntensity: 2.0 });
+  const grnL = new THREE.MeshStandardMaterial({ color: 0x2aff5a, emissive: 0x1adf44, emissiveIntensity: 2.0 });
+  const whtL = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff2cc, emissiveIntensity: 1.4 });
+  const rbox = (w, h, d, rad, mat, x, y, z, rx = 0, ry = 0, rz = 0) => {
+    const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, Math.min(rad, w * 0.47, h * 0.47, d * 0.47)), mat);
+    m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = true; m.receiveShadow = true; g.add(m); return m;
+  };
+  const cyl = (rt, rbm, h, mat, x, y, z, rx = 0, ry = 0, rz = 0, seg = 12) => {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rbm, h, seg), mat);
+    m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = true; g.add(m); return m;
+  };
+  if (kind === 'speedboat') {
+    rbox(W * 0.84, 0.40, hz * 1.72, 0.16, paint, 0, B + 0.20, -hz * 0.08);            // 主船体
+    rbox(W * 0.66, 0.36, hz * 0.46, 0.12, paint, 0, B + 0.24, hz * 0.70);             // 船艏（中段）
+    rbox(W * 0.40, 0.30, hz * 0.24, 0.10, paint, 0, B + 0.27, hz * 0.96);             // 船艏（尖段）
+    for (const s of [-1, 1]) {                                                         // 舷侧饰条 / 防撞条
+      addBox(g, 0.045, 0.10, hz * 1.8, accent, s * hx * 0.945, B + 0.36, -hz * 0.06);
+      addBox(g, 0.055, 0.06, hz * 1.86, trim, s * hx * 0.955, B + 0.45, -hz * 0.06);
+    }
+    rbox(W * 0.80, 0.05, hz * 1.42, 0.02, wood, 0, B + 0.445, -hz * 0.17);            // 柚木甲板
+    rbox(W * 0.56, 0.05, hz * 0.42, 0.02, wood, 0, B + 0.44, hz * 0.66);              // 艏甲板
+    rbox(W * 0.62, 0.10, hz * 0.86, 0.03, dark, 0, B + 0.475, -hz * 0.22);            // 座舱内舱
+    for (const s of [-1, 1]) {                                                         // 双前座 + 靠背
+      rbox(0.44, 0.12, 0.42, 0.05, leather, s * 0.36, B + 0.55, -hz * 0.12);
+      rbox(0.44, 0.34, 0.10, 0.04, leather, s * 0.36, B + 0.72, -hz * 0.12 - 0.24, -0.12);
+    }
+    rbox(W * 0.62, 0.12, 0.40, 0.05, leather, 0, B + 0.55, -hz * 0.62);               // 后排长椅
+    rbox(W * 0.62, 0.34, 0.10, 0.04, leather, 0, B + 0.72, -hz * 0.62 - 0.24, -0.10);
+    rbox(W * 0.60, 0.22, 0.22, 0.06, dark, 0, B + 0.60, hz * 0.20);                   // 仪表台
+    cyl(0.025, 0.025, 0.22, trim, -0.36, B + 0.70, hz * 0.12, 0.9, 0, 0);              // 转向柱
+    const sw = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.022, 8, 18), dark); sw.position.set(-0.36, B + 0.78, hz * 0.07); sw.rotation.x = 0.5; g.add(sw);
+    addBox(g, W * 0.66, 0.36, 0.022, glassM, 0, B + 0.80, hz * 0.30, -0.46);           // 弧形挡风玻璃
+    for (const s of [-1, 1]) addBox(g, 0.035, 0.38, 0.035, chrome, s * hx * 0.64, B + 0.80, hz * 0.30, -0.46);
+    addBox(g, W * 0.70, 0.03, 0.03, chrome, 0, B + 0.965, hz * 0.38);                 // 挡风上沿
+    for (const s of [-1, 1]) {                                                         // 船艏不锈钢护栏
+      cyl(0.022, 0.022, 0.42, chrome, s * hx * 0.60, B + 0.64, hz * 0.56, 0, 0, 0.16);
+      cyl(0.022, 0.022, 0.40, chrome, s * hx * 0.36, B + 0.64, hz * 0.94, 0, 0, 0.28);
+      cyl(0.022, 0.022, 0.34, chrome, s * hx * 0.14, B + 0.62, hz * 1.03, 0, 0, 0.55);
+      cyl(0.03, 0.03, 0.14, chrome, s * hx * 0.62, B + 0.54, -hz * 0.42);              // 系缆桩
+    }
+    addBox(g, W * 0.78, 0.028, 0.28, paint, 0, B + 0.50, hz * 0.82, 0.10);             // 艏甲板饰板
+    rbox(0.08, 0.16, 0.26, 0.03, trim, hx * 0.55, B + 0.52, hz * 0.92);                // 锚
+    rbox(0.44, 0.44, 0.34, 0.08, dark, 0, B + 0.50, -hz * 1.04);                       // 舷外机
+    rbox(0.30, 0.26, 0.22, 0.06, paint, 0, B + 0.74, -hz * 1.02);
+    cyl(0.06, 0.06, 0.60, trim, 0, B + 0.22, -hz * 1.08);
+    rbox(0.05, 0.16, 0.20, 0.02, trim, 0, B + 0.12, -hz * 1.08);
+    const rl = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), redL); rl.position.set(-hx * 0.42, B + 0.52, hz * 0.90); g.add(rl);
+    const gl = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), grnL); gl.position.set(hx * 0.42, B + 0.52, hz * 0.90); g.add(gl);
+    const wl = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), whtL); wl.position.set(0, B + 0.98, -hz * 1.10); g.add(wl);
+    const nm = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 0.22), new THREE.MeshBasicMaterial({ map: textSign('浪尖 · LOTUS 07', '#0f2946', '#7fe7ff', 320, 64), side: THREE.DoubleSide }));
+    nm.position.set(-hx * 0.947, B + 0.30, -0.5); nm.rotation.y = -Math.PI / 2; g.add(nm);
+    const nm2 = nm.clone(); nm2.position.x = hx * 0.947; nm2.rotation.y = Math.PI / 2; g.add(nm2);
+  } else {
+    rbox(W * 0.90, 0.62, hz * 1.78, 0.24, paint, 0, B + 0.34, -hz * 0.06);            // 深蓝主船体
+    rbox(W * 0.70, 0.52, hz * 0.42, 0.16, paint, 0, B + 0.42, hz * 0.72);             // 船艏
+    rbox(W * 0.42, 0.44, hz * 0.22, 0.12, paint, 0, B + 0.48, hz * 0.96);             // 艏尖
+    rbox(W * 0.86, 0.10, hz * 1.74, 0.04, white, 0, B + 0.68, -hz * 0.06);            // 白色舷墙
+    for (const s of [-1, 1]) addBox(g, 0.05, 0.08, hz * 1.84, navy, s * hx * 0.955, B + 0.56, -hz * 0.06);
+    rbox(W * 0.78, 0.05, hz * 1.5, 0.02, wood, 0, B + 0.74, -hz * 0.12);              // 柚木甲板
+    rbox(W * 0.70, 0.56, hz * 0.70, 0.10, white, 0, B + 1.02, hz * 0.10);             // 驾驶舱上层建筑
+    for (const s of [-1, 1]) addBox(g, 0.03, 0.26, hz * 0.58, glassM, s * hx * 0.705, B + 1.08, hz * 0.12);   // 舱窗玻璃带
+    addBox(g, W * 0.64, 0.34, 0.03, glassM, 0, B + 1.08, hz * 0.455, -0.32);          // 前风挡
+    rbox(W * 0.74, 0.07, hz * 0.76, 0.03, white, 0, B + 1.335, hz * 0.06);            // 顶棚
+    for (const s of [-1, 1]) addBox(g, 0.07, 0.52, 0.10, white, s * hx * 0.45, B + 1.60, -hz * 0.12, -0.25);   // 雷达拱
+    rbox(W * 0.40, 0.09, 0.34, 0.03, white, 0, B + 1.88, -hz * 0.18);
+    cyl(0.16, 0.18, 0.10, white, 0, B + 1.99, -hz * 0.18);                            // 雷达球
+    rbox(W * 0.62, 0.12, 0.42, 0.05, leather, 0, B + 0.83, -hz * 0.52);               // 后甲板沙发
+    rbox(W * 0.62, 0.34, 0.10, 0.04, leather, 0, B + 1.0, -hz * 0.52 - 0.24, -0.1);
+    rbox(W * 0.52, 0.10, hz * 0.36, 0.05, leather, 0, B + 0.80, hz * 0.78);           // 艏甲板日光垫
+    rbox(0.24, 0.14, 0.24, 0.04, trim, 0, B + 0.80, hz * 1.0);                        // 锚机
+    for (const s of [-1, 1]) {                                                         // 不锈钢护栏
+      cyl(0.022, 0.022, 0.46, chrome, s * hx * 0.66, B + 0.92, hz * 0.55, 0, 0, 0.12);
+      cyl(0.022, 0.022, 0.46, chrome, s * hx * 0.5, B + 0.94, hz * 0.84, 0, 0, 0.2);
+      cyl(0.022, 0.022, 0.42, chrome, s * hx * 0.28, B + 0.94, hz * 1.04, 0, 0, 0.45);
+      addBox(g, 0.025, 0.025, hz * 0.62, chrome, s * hx * 0.68, B + 1.14, hz * 0.70, 0.22);
+      for (const zz of [-hz * 0.2, -hz * 0.45, -hz * 0.7]) cyl(0.022, 0.022, 0.42, chrome, s * hx * 0.955, B + 0.90, zz);
+    }
+    rbox(W * 0.80, 0.08, hz * 0.30, 0.04, woodD, 0, B + 0.30, -hz * 0.98);            // 船尾泳台
+    for (const s of [-1, 1]) addBox(g, 0.03, 0.5, 0.03, chrome, s * hx * 0.42, B + 0.42, -hz * 0.93);
+    cyl(0.018, 0.018, 0.95, chrome, 0, B + 1.55, -hz * 0.72);                         // 旗杆
+    addBox(g, 0.015, 0.42, 0.62, new THREE.MeshStandardMaterial({ color: 0xd8342a, roughness: 0.7, side: THREE.DoubleSide }), 0, B + 1.80, -hz * 0.72 - 0.32);
+    const rl = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), redL); rl.position.set(-hx * 0.5, B + 0.86, hz * 0.86); g.add(rl);
+    const gl = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), grnL); gl.position.set(hx * 0.5, B + 0.86, hz * 0.86); g.add(gl);
+    const wl = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), whtL); wl.position.set(0, B + 2.05, -hz * 0.2); g.add(wl);
+    const nm = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.28), new THREE.MeshBasicMaterial({ map: textSign('海风 · SEA BREEZE 08', '#0f2547', '#ffffff', 384, 72), side: THREE.DoubleSide }));
+    nm.position.set(-hx * 0.955, B + 0.42, 0.3); nm.rotation.y = -Math.PI / 2; g.add(nm);
+    const nm2 = nm.clone(); nm2.position.x = hx * 0.955; nm2.rotation.y = Math.PI / 2; g.add(nm2);
+  }
+  _mergeByMat(g);
+  return { group: g, wheels: [], glass: glassM };
+}
 export class VehicleManager {
   constructor(scene, map, physics, player, hud, sfx) {
     this.scene = scene; this.map = map; this.physics = physics; this.player = player; this.hud = hud; this.sfx = sfx;
@@ -588,6 +697,7 @@ export class VehicleManager {
     // —— v4.13：NPC 乘员 ——
     this.onPlayerExit = null; // 玩家下车时回调（main.js 注入 → 车上乘客一并下车）
     this._passFreeT = 0;
+    this.vehdmg = null;       // v4.16：载具耐久 / 破碎系统（main.js 注入）
   }
 
   /* ══════════════ v1.8：载具位置联机同步 ══════════════ */
@@ -738,6 +848,130 @@ export class VehicleManager {
       const spec = { ...(VEHICLE_SPECS[sp.kind] || VEHICLE_SPECS.taxi), kind: sp.kind, color: sp.color || (VEHICLE_SPECS[sp.kind] || VEHICLE_SPECS.taxi).color };
       this._spawnStatic({ ...spec, x: sp.x, z: sp.z, yaw: sp.yaw || 0 });
     }
+    // v4.16：水上载具 —— 沿海岸线自动选址停泊（2 艘快艇 + 1 艘游艇）
+    if (this.map.islandRadius && this.map.islandSDF) {
+      const boats = [['speedboat', 'boat0'], ['speedboat', 'boat1'], ['cruiser', 'boat2']];
+      let ang = 0.35;
+      for (const [kind, id] of boats) {
+        const sp = this._boatSpot(ang); if (!sp) continue;
+        ang = sp.a + 1.9;
+        const spec = VEHICLE_SPECS[kind];
+        this._spawnBoat({ ...spec, kind, x: sp.x, z: sp.z, yaw: sp.yaw, id });
+      }
+    }
+  }
+
+  /* ══════════════ v4.16：水上载具（快艇 / 游艇） ══════════════ */
+  _waterY() { const d = this.map.islandDef; return d && typeof d.water === 'number' ? d.water : -0.75; }
+  _boatFloatY(v) { return this._waterY() + (v.float || 0.32); }
+  // 沿海岸线找一处停泊点：离岸 ~4.4m（浅水/沙滩边），且不与岸上碰撞体重叠
+  _boatSpot(a0) {
+    const m = this.map, cols = m.colliders || [];
+    for (let k = 0; k < 40; k++) {
+      const a = a0 + k * 0.157;                                  // 40 个候选角度（约每 9° 一个，绕岛一整圈）
+      const R = m.islandRadius(a);
+      if (!(R > 100 && R < 900)) continue;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const x = ca * (R + 4.6), z = sa * (R + 4.6);
+      if (Math.hypot(x, z) > 1040) continue;                     // 太远（超出航行圈）
+      if (m.islandSDF && m.islandSDF(x, z) < 3.0) continue;      // 必须在海里（离岸 ≥3m）
+      // 该处海面上不能压着碰撞盒（岬角礁石 / 栈桥 / 海蚀柱等）
+      let hit = false;
+      for (let i = 0; i < cols.length; i++) {
+        const b = cols[i];
+        if (b.maxY <= 0.3 || b.minY >= 1.8) continue;
+        if (x > b.minX - 3.0 && x < b.maxX + 3.0 && z > b.minZ - 3.0 && z < b.maxZ + 3.0) { hit = true; break; }
+      }
+      if (hit) continue;
+      return { a, x, z, yaw: Math.atan2(ca, sa) };              // 船头朝外海
+    }
+    return null;
+  }
+  _spawnBoat(v) {
+    const R = this.physics.R, world = this.physics.world;
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, v.yaw || 0, 0));
+    const fy = this._boatFloatY(v);
+    const body = world.createRigidBody(R.RigidBodyDesc.dynamic()
+      .setTranslation(v.x, fy, v.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
+      .setLinearDamping(0.5).setAngularDamping(2.6).setGravityScale(0).setCcdEnabled(true).setCanSleep(false));
+    const col = world.createCollider(R.ColliderDesc.cuboid(v.hx, v.hy, v.hz).setMass(v.mass).setFriction(0.12).setRestitution(0.05), body);
+    this.physics.bodyOwner.set(col.handle, { kind: 'vehicle', ref: null });
+    const model = buildModel(v, v.kind);
+    model.group.position.set(v.x, fy, v.z); model.group.quaternion.copy(q);
+    this.scene.add(model.group);
+    const veh = {
+      ...v, spec: v, rb: body, col, ctrl: null, group: model.group, wheels: [], defs: [],
+      steer: 0, speed: 0, restY: fy, occupied: false, boat: true,
+      bob: Math.random() * 6.28, sinkK: 0,
+      net: { owner: '', ownerName: '', mode: '', cur: null, tgt: null, spd: 0, vx: 0, vz: 0 },
+      passengers: [], glass: model.glass || null, glassBase: model.glass ? model.glass.opacity : 0.55,
+    };
+    this.physics.bodyOwner.set(col.handle, { kind: 'vehicle', ref: veh });
+    this.physics.vehicles.push({ rb: body, mass: v.mass, ref: veh });
+    this.vehicles.push(veh);
+    return veh;
+  }
+  _idleBoat(v, h) {
+    const t = v.rb.translation(), fy = this._boatFloatY(v);
+    const alive = !(v.dmg && v.dmg.dead);
+    if (alive) {
+      v.rb.setLinvel({ x: 0, y: 0, z: 0 }, true); v.rb.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      v.rb.setTranslation({ x: t.x, y: fy + Math.sin((performance.now() / 1000) * 1.1 + v.bob) * 0.035, z: t.z }, true);
+    } else this._boatSinkStep(v, h);
+    v.speed = 0;
+  }
+  _boatSinkStep(v, h) {
+    const t = v.rb.translation(), fy = this._boatFloatY(v);
+    const K = Math.min(1, v.sinkK + h * 0.10); v.sinkK = K;
+    const y = Math.max(fy - 1.75, t.y - 0.14 * h);
+    const q = v.rb.rotation(); const yaw = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x));
+    const qq = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.10 + 0.10 * K, yaw, 0.62 * K));
+    v.rb.setTranslation({ x: t.x, y, z: t.z }, true); v.rb.setRotation({ x: qq.x, y: qq.y, z: qq.z, w: qq.w }, true);
+    v.rb.setLinvel({ x: 0, y: 0, z: 0 }, true); v.rb.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    v.speed = 0;
+  }
+  _driveBoat(v, h) {
+    if (v.dmg && v.dmg.dead) { this._boatSinkStep(v, h); return; }
+    const p = this.player, K = p.keys;
+    const W = K.has('KeyW') || K.has('ArrowUp'), S = K.has('KeyS') || K.has('ArrowDown');
+    const A = K.has('KeyA') || K.has('ArrowLeft'), D = K.has('KeyD') || K.has('ArrowRight');
+    const HB = K.has('Space');
+    const q = v.rb.rotation();
+    const yaw = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x));
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    const t = v.rb.translation();
+    const fwdSp = v.speed || 0;                          // 当前前进速度（有阻尼加速）
+    let tgt = 0;
+    if (W) tgt = v.maxSpeed; else if (S) tgt = -v.topSpeedRev;
+    if (HB) tgt = 0;
+    const acc = HB ? 2.2 : (W || S ? 0.55 : 0.9);        // 手刹急停快 / 松手滑行减速慢
+    let nF = fwdSp + (tgt - fwdSp) * Math.min(1, h * acc);
+    // 转向：有速度才好转弯（低速转向较弱，高速更灵活）
+    const sp01 = Math.min(1, Math.abs(nF) / 5);
+    const target = ((A ? 1 : 0) - (D ? 1 : 0)) * v.maxSteer * (0.25 + 0.75 * sp01) * (nF < -0.5 ? -1 : 1);
+    v.steer += (target - v.steer) * Math.min(1, h * 2.6);
+    const nYaw = yaw + v.steer * h * 1.15 + (v._yawExtra || 0);
+    v._yawExtra = 0;
+    // 侧向漂移收敛
+    const nfx = Math.sin(nYaw), nfz = Math.cos(nYaw);
+    let nx = t.x + nfx * nF * h, nz = t.z + nfz * nF * h;
+    // 不能开上岸：沿角度推回岸线外 1.1m（岛屿对中心星形）
+    const ang = Math.atan2(nz, nx), r = Math.hypot(nx, nz);
+    const minR = this.map.islandRadius ? this.map.islandRadius(ang) + 1.1 : 0;
+    if (r < minR) { nx = Math.cos(ang) * minR; nz = Math.sin(ang) * minR; nF *= 0.35; }
+    // 航行边界：以岛心为圆心 1080m 的航行圈（外海 3400m 见方，足够绕岛一圈 + 去远海）
+    const rr = Math.hypot(nx, nz);
+    if (rr > 1080) { nx *= 1080 / rr; nz *= 1080 / rr; nF *= 0.5; }
+    const fy = this._boatFloatY(v);
+    const bobY = fy + Math.sin(performance.now() / 1000 * 1.5 + v.bob) * 0.035 + Math.min(0.08, Math.abs(nF) * 0.004);
+    const roll = clamp(-v.steer * sp01 * 0.16, -0.16, 0.16) + Math.sin(performance.now() / 1000 * 0.9 + v.bob) * 0.018;
+    const pitch = Math.sin(performance.now() / 1000 * 1.3 + v.bob * 2) * 0.02 + clamp(-nF * 0.003, -0.05, 0.05);
+    const qq = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, nYaw, roll));
+    v.rb.setTranslation({ x: nx, y: bobY, z: nz }, true);
+    v.rb.setRotation({ x: qq.x, y: qq.y, z: qq.z, w: qq.w }, true);
+    v.rb.setLinvel({ x: nfx * nF, y: 0, z: nfz * nF }, true);
+    v.rb.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    v.speed = nF;
   }
 
   // v2.2：直升机（无轮、重力 0、速度控制；联机复用同一套 veh claim / pose / release）
@@ -836,12 +1070,14 @@ export class VehicleManager {
   /* ───────────── 查询 / 上下车 ───────────── */
   findNear(p) {
     if (!p || !p.alive || p.inVehicle) return null;
-    let best = null, bd = 3.6 * 3.6;
+    let best = null, bd = 8.0 * 8.0;   // v4.16：统一的搜索上限取船的距离 8m（陆车仍按 3.6m 判定）
     for (const v of this.vehicles) {
       if (this._isRemote(v)) continue;                 // v1.8：别人正开着的车不能上
+      if (v.dmg && v.dmg.dead) continue;               // v4.16：报废残骸不能再上
       const t = v.rb.translation(); const dx = t.x - p.pos.x, dz = t.z - p.pos.z; const dy = Math.abs(t.y - p.pos.y - 0.8);
       if (dy > 2.6) continue;
-      const d2 = dx * dx + dz * dz; if (d2 < bd) { bd = d2; best = v; }
+      const lim = v.boat ? 8.0 : 3.6;                  // v4.16：船停在岸边浅水，从岸上隔 4~6m 也能招呼上船
+      const d2 = dx * dx + dz * dz; if (d2 < lim * lim && d2 < bd) { bd = d2; best = v; }
     }
     return best;
   }
@@ -852,6 +1088,19 @@ export class VehicleManager {
     const hx = v.hx, hz = v.hz, B = -v.hy, k = v.kind, TOP = 1.86, out = [];
     const yWin = (top) => top - TOP;
     if (k === 'heli') return out;                       // 直升机座舱球壳特殊，不载客
+    if (k === 'speedboat') {                            // v4.16 快艇：开放式座舱 —— 前双座 + 后排长椅
+      const y = B - 0.42;
+      out.push({ x: 0.36, y, z: -hz * 0.12, side: 1 }, { x: -0.36, y, z: -hz * 0.12, side: -1 });
+      out.push({ x: 0.38, y, z: -hz * 0.62, side: 1 }, { x: -0.38, y, z: -hz * 0.62, side: -1 });
+      return out;
+    }
+    if (k === 'cruiser') {                              // v4.16 游艇：后甲板沙发 + 驾驶舱 + 艏甲板
+      const y = B - 0.30;
+      out.push({ x: 0.45, y, z: -hz * 0.52, side: 1 }, { x: -0.45, y, z: -hz * 0.52, side: -1 });
+      out.push({ x: 0.40, y, z: -hz * 0.10, side: 1 }, { x: -0.40, y, z: -hz * 0.10, side: -1 });
+      out.push({ x: 0.34, y: y + 0.14, z: hz * 0.62, side: 1 }, { x: -0.34, y: y + 0.14, z: hz * 0.62, side: -1 });
+      return out;
+    }
     if (k === 'bus') {
       const y = yWin(B + 1.50);
       for (const z of [3.4, 2.2, 1.0, -0.2, -1.4, -2.6]) for (const s of [-1, 1]) out.push({ x: s * 0.72, y, z, side: s });
@@ -921,6 +1170,7 @@ export class VehicleManager {
 
   enter(v) {
     const p = this.player; if (!v || this.active || !p.alive) return false;
+    if (v.dmg && v.dmg.dead) { this.hud.notify(`「${v.name}」已经报废了，开不动`, 'warn'); this.sfx.play('deny', { vol: 0.5 }); return false; }   // v4.16：残骸不可驾驶
     this.active = v; v.occupied = true;
     p.inVehicle = v;
     p.vel.set(0, 0, 0);
@@ -935,7 +1185,9 @@ export class VehicleManager {
     const t = v.rb.translation();
     this.camPos.set(t.x + fwd.x * 7, t.y + 3, t.z + fwd.z * 7);
     this.sfx.play('pickup', { vol: 0.6 });
-    this.hud.notify(v.heli ? '驾驶 直升机「海鹰」 · W/S 前进后退 · A/D 转向 · 空格 上升 · Shift/C 下降 · 降落后 F 下机' : `驾驶 ${v.name} · W/S 油门倒车 · A/D 转向 · 空格 手刹 · F 下车`, '');
+    this.hud.notify(v.heli ? '驾驶 直升机「海鹰」 · W/S 前进后退 · A/D 转向 · 空格 上升 · Shift/C 下降 · 降落后 F 下机'
+      : v.boat ? `驾驶 ${v.name} · W/S 油门倒车 · A/D 转向 · 空格 刹停 · 靠岸后 F 下船`
+      : `驾驶 ${v.name} · W/S 油门倒车 · A/D 转向 · 空格 手刹 · F 下车`, '');
     // v1.8：联机 → 向服务器申请占用这辆车（被占用会收到 vehDeny 并自动下车）
     if (this.netSend) {
       const ps = this._pose(v);
@@ -952,6 +1204,11 @@ export class VehicleManager {
       const t0 = v.rb.translation();
       if (t0.y - v.restY > 2.0) { this.hud.notify('直升机还在空中 —— 先按 Shift / C 降落再下机', 'warn'); this.sfx.play('deny', { vol: 0.5 }); return; }
     }
+    if (v.boat && !force) {            // v4.16：船必须靠岸（离岸 ≤14m）才能下船 → 直接上岸
+      const t0 = v.rb.translation(); const ang = Math.atan2(t0.z, t0.x);
+      const R = this.map.islandRadius ? this.map.islandRadius(ang) : 100;
+      if (Math.hypot(t0.x, t0.z) - R > 14) { this.hud.notify('离岸太远 —— 先把船开回岸边再按 F 下船', 'warn'); this.sfx.play('deny', { vol: 0.5 }); return; }
+    }
     this.active = null; v.occupied = false; p.inVehicle = null;
     if (this.onPlayerExit) this.onPlayerExit(v, force);   // v4.13：玩家下车 → 乘客跟着下车
     // v1.8：联机 → 上报最终位姿 + 速度（别人那边恢复动态物理，车按惯性滑行后驻停）
@@ -964,6 +1221,26 @@ export class VehicleManager {
     }
     if (v.ctrl) { v.ctrl.setWheelEngineForce(0, 0); v.ctrl.setWheelEngineForce(1, 0); v.ctrl.setWheelEngineForce(2, 0); v.ctrl.setWheelEngineForce(3, 0); }
     if (v.heli) { const t0 = v.rb.translation(); v.rb.setLinvel({ x: 0, y: 0, z: 0 }, true); v.rb.setAngvel({ x: 0, y: 0, z: 0 }, true); v.rb.setTranslation({ x: t0.x, y: v.restY, z: t0.z }, true); }
+    if (v.boat) {                      // v4.16：下船 → 直接上岸（放到最近的海岸线内侧）
+      const t0 = v.rb.translation(); v.rb.setLinvel({ x: 0, y: 0, z: 0 }, true); v.rb.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      if (!force && p.alive) {
+        const ang = Math.atan2(t0.z, t0.x);
+        const R = (this.map.islandRadius ? this.map.islandRadius(ang) : 100) - 2.4;
+        const ok = { x: Math.cos(ang) * R, z: Math.sin(ang) * R, y: 0 };
+        if (this.map.collideXZ) this.map.collideXZ(ok, 0.4, 1.7, 0.35);
+        if (this.map.constrainIsland) this.map.constrainIsland(ok, 1.2);
+        let gy = 0; if (this.map.floorHeight) { const f = this.map.floorHeight(ok.x, ok.z, 0.35, 4.0); if (f > -900) gy = f; }
+        p.pos.set(ok.x, gy + 0.06, ok.z); p.vel.set(0, 0, 0); p.onGround = true;
+        if (p.char) this.physics.teleportCharacter(p.char, p.pos.x, p.pos.y, p.pos.z);
+        p._px = p.pos.x; p._pz = p.pos.z;
+        p.yaw = Math.atan2(-(t0.x - ok.x), -(t0.z - ok.z)); p.pitch = -0.05;
+        if (p.vm) p.vm.visible = true;
+        if (p.hud && p.hud.el && p.hud.el.crosshair) p.hud.el.crosshair.classList.remove('off');
+        p.fov = 75; p.camera.fov = 75; p.camera.updateProjectionMatrix();
+      }
+      if (!silent) { this.sfx.play('click', { vol: 0.5 }); this.hud.notify('已靠岸下船', ''); }
+      return;
+    }
     if (!force && p.alive) {
       const t = v.rb.translation();
       const fwd = this._fwd(v);
@@ -1004,14 +1281,35 @@ export class VehicleManager {
   preStep(h) {
     for (const v of this.vehicles) {
       if (this._isRemote(v)) { this._remoteStep(v, h); continue; }     // v1.8：别人开的车走运动学回放，不跑车辆控制
+      if (v.boat) {                                                    // v4.16：水上载具（快艇 / 游艇）
+        if (v === this.active && this.player.enabled && this.player.alive) this._driveBoat(v, h); else this._idleBoat(v, h);
+        continue;
+      }
       if (v.heli) {                                                    // v2.2：直升机
+        if (v.dmg && v.dmg.dead) { this._wreckFall(v, h); continue; }  // v4.16：被击毁 → 失控坠落
         if (v === this.active && this.player.enabled && this.player.alive) this._fly(v, h); else this._idleHeli(v, h);
         continue;
       }
+      if (v.dmg && v.dmg.dead) { this._wreckCycle(v, h); continue; }   // v4.16：报废残骸 —— 抱死手刹驻停
       if (v === this.active && this.player.enabled && this.player.alive) this._drive(v, h);
       else this._idle(v, h);
       v.ctrl.updateVehicle(h);
     }
+  }
+  // v4.16：残骸驻停（抱死四轮 + 强阻尼，不再响应油门）
+  _wreckCycle(v, h) {
+    for (let i = 0; i < 4; i++) { v.ctrl.setWheelEngineForce(i, 0); v.ctrl.setWheelSteering(i, 0); v.ctrl.setWheelBrake(i, 3); }
+    const lv = v.rb.linvel(), k = Math.min(1, h * 2.6) * v.mass * 0.4;
+    v.rb.applyImpulse({ x: -lv.x * k, y: 0, z: -lv.z * k }, true);
+    v.ctrl.updateVehicle(h);
+    v.speed = 0;
+  }
+  // v4.16：直升机被击毁 → 螺旋桨停转、失控旋转坠落
+  _wreckFall(v, h) {
+    const lv = v.rb.linvel();
+    v.rb.setLinvel({ x: lv.x * 0.97, y: Math.max(-16, lv.y - 15 * h), z: lv.z * 0.97 }, true);
+    v.rb.setAngvel({ x: 0.35, y: 0, z: 0.55 }, true);
+    v.speed = 0;
   }
 
   /* ══════════ v2.2：直升机飞行 / 悬停 ══════════ */
@@ -1129,7 +1427,7 @@ export class VehicleManager {
         if (v.tailRotor) v.tailRotor.rotation.x += dt * sp * 1.3;
       }
       // v2.2：岛边界 —— 车 / 直升机不许开出海岸线（远端载具由对方约束）
-      if (!remote && this.map.island && !this.map.inIsland(t.x, t.z, 1.2)) {
+      if (!remote && !v.boat && this.map.island && !this.map.inIsland(t.x, t.z, 1.2)) {   // v4.16：水上载具不受岛内约束
         const p2 = { x: t.x, y: t.y, z: t.z }; this.map.constrainIsland(p2, 1.6);
         v.rb.setTranslation({ x: p2.x, y: t.y, z: p2.z }, true);
         const lv0 = v.rb.linvel(); v.rb.setLinvel({ x: lv0.x * 0.15, y: lv0.y, z: lv0.z * 0.15 }, true);
@@ -1244,6 +1542,7 @@ export class VehicleManager {
     const pc = this.active.passengers ? this.active.passengers.length : 0;
     const pax = pc ? ` · 👥 乘客 ×${pc}` : '';
     if (this.active.heli) { const y = this.active.rb.translation().y - this.active.restY; return `${this.active.name}${pax} · 高度 ${Math.max(0, Math.round(y))}m · ${Math.round(Math.abs(this.speed) * 3.6)} km/h = 降落后下机 (F)`; }
+    if (this.active.boat) return `${this.active.name}${pax} · ${Math.round(Math.abs(this.speed) * 3.6)} km/h = 靠岸后下船 (F)`;   // v4.16 水上载具
     return `${this.active.name}${pax} · ${Math.round(Math.abs(this.speed) * 3.6)} km/h = 下车 (F)`;
   }
 }

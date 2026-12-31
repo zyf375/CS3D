@@ -3231,3 +3231,56 @@ v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 Capsu
 - **殉职回收**：击毙 1 名跟班 → 10 帧后 `deaths=1`、50 帧（2.5s）仍留场、95 帧（4.75s）后回收为 **1/2**，HUD 变「巡警 12 · 殉职 1」；面板「召回全部跟班」DOM 点击 → 跟班 0、召回累计 2、HUD 隐藏；`KeyF` / `Escape` 均可关闭面板。
 - **F 交互 / 复位**：亭前 `tryUse()` 返回 true 且面板显示（3 个操作卡、4 条规则）；远处 `tryUse()` false 且无提示；`stop()` → `enabled=false / followers 0 / sgt null / 亭子 0`，`init()` → 重建成功、警长存活、遗址一致。
 - **截图**：`v415-screenshots/`（轻量视图页 `_v415view.html`，复用真实 `copbuddy.js` 的 `_buildBooth / _spawnSergeant` 与 `remote.js buildCharacter / pickVariant`、`effects.js` 枪口焰 / 曳光弹、真实 `#copbuddy-panel` / `#copbuddy-hud`，交付前已删除）：`01_dispatch_booth.png` 派遣亭全景、`02_sergeant_closeup.png` 值班警长与亭内终端近景、`03_followers_escort.png` 两名持枪巡警跟班、`04_followers_vs_terror.png` 跟班与 T 守卫对射、`05_dispatch_panel.png` 派遣面板（2/2 已到位）、`06_panel_wanted.png` 通缉拒绝态（★2 红框 + 按钮置灰）。
+
+## 四十四、v4.16 载具耐久 · 破碎 · 车窗可碎 · 车内乘员可击杀 + 水上载具（`public/js/vehdmg.js` · `vehicles.js` · `player.js` · `main.js` · `style.css`）
+
+> 用户要求：「增加载具耐久以及破碎方式，车窗可以被打碎，车内的人可以被打死」＋「加入水中的载具，比如船、快艇之类」。
+> 本版新增模块 `public/js/vehdmg.js`（`VehicleDamageSystem`），并扩展 `vehicles.js` 加入两种水上载具。
+
+### 1. 载具耐久四态（`vehdmg.js`：`_ensure / _hurt / _ignite / _destroy`）
+- 全部载具在启动时自动挂上 `v.dmg = { hp, hpMax, state, panes[], dead, burning, … }`，按车型单独定耐久：
+  `sports 115 · suv 195 · pickup 185 · van 170 · taxi 140 · bus 340 · truck 280 · police 170 · heli 210 · speedboat 120 · cruiser 210`。
+- **完好 `ok`** → 耐久 ≤66% **受损 `hurt`**（车头每 0.22~0.32s 冒一股灰烟，耐久越低烟越黑）→ ≤34% **起火 `crit`**（`_ignite`：`break_metal` 声 + 橙红火舌 / 黑烟 / 火星粒子每 0.065s 喷一次 + 硝烟声）→ 耐久 0 **报废 `wreck`**。
+- **起火自燃**：`BURN_DPS = 2.4/s` 持续掉耐久（约 14 秒烧到爆炸）；车内乘员每 0.7s 被熏烧 6 点（`remote.soloDamage`，掉血会触发疼痛 / 流血）。
+- **爆炸报废 `_destroy`**：`effects.explosion(8.2)` + 地面焦痕贴花 `scorch` + 爆炸音效 + `physics.applyExplosion(8.6, 8.2)` + 金属 / 焦黑碎片 16+8 块；
+  陆车 / 直升机被冲量掀飞打转；`_char(v)` 把整车材质克隆后压暗（颜色 ×0.13、粗糙度 +0.3、金属度 ×0.4、自发光 ×0.05）→ **焦黑残骸**；全部车窗震碎；
+  车内乘员全灭（炸飞布娃娃）；玩家在车里先被炸出车外，9.5m 内吃气浪 + `16 + 58·f` 爆炸伤害；残留残骸前 14s 余火猛烧、之后余烟，40s 后熄灭；残骸不可再进入（`enter` 拒绝并提示「已经报废了，开不动」）。
+- **残骸物理**：`vehicles.preStep` 新增 `_wreckCycle`（陆车四轮抱死 + 强阻尼驻停）、`_wreckFall`（直升机失控坠落）；水中由 `_idleBoat/_driveBoat → _boatSinkStep` 做下沉 + 侧倾 + 水花。
+
+### 2. 分块车窗（每车 6 块独立玻璃，先打裂 → 再打碎）
+- `_ensure` 隐藏原「按材质合并」的整块车玻璃网格，按 `_paneDefs(v)` 重建独立窗片（`PlaneGeometry` + 独立 `MeshPhysicalMaterial`，透明度每帧跟随 `v.glass.opacity`，载客降到 0.26 时窗也同步变透）：
+  轿车 / 出租 / 警车（左前·右前·左后·右后·前挡·后窗）、SUV、皮卡、面包车、大巴、卡车（无后窗）、超跑、直升机（左窗·右窗·前挡）、快艇（挡风）、游艇（左舷前/后·右舷前/后·前风挡）。
+- 每块玻璃 `GLASS_HP = 52`：子弹命中按武器倍率扣玻璃（狙击 ×1.25 一枪碎、霰弹单粒 ×0.36、手枪 ×0.88、微冲 ×0.8、步枪 ×0.95）。
+  - **未碎**：`cracked = true` → 显示程序化生成的**放射状裂纹贴图**（`crackTexture()`：中心弹孔白斑 + 两圈环裂 + 11 条带分叉的射线）+ `glass_hit` 声 + 冷白玻璃星屑 + 玻璃粉雾，子弹被挡住。
+  - **打碎 `_breakPane`**：窗片隐藏、`glass_break` 声 + `effects.glassBurst` + 向外 / 向内两蓬玻璃碴；碎窗计数进入统计。
+- 爆炸 / 燃烧瓶：爆心 0.62R 内玻璃直接震碎、0.95R 内震裂；`_breakPane(… silent)` 可用于整车殉爆。
+
+### 3. 车内乘员可被击杀（`bulletHit → _occupantInRay → _hitOccupant`）
+- 只有**玻璃已碎（或刚被打碎）**的窗才放子弹进座舱：把子弹射线转到车身局部坐标，找第一块命中的窗 → 仍在就用玻璃耐久挡 → 碎了就走 `_occupantInRay`：
+  遍历 `v.passengers`（`npc.js` 上车后的 `{ n, seat }`），胸点 = 座位局部坐标 `(sx, sy + 1.12, sz)`，射线垂直距离 < 0.46m、t < 2.9m 判命中；垂直距离 < 0.17m 判**爆头**。
+- `_hitOccupant`：伤害 = 武器伤害 × 0.85（爆头 ×2.35）；命中前把布娃娃落点**先挪到破舱外**（侧窗 → 车侧外 0.9m，前后挡 → 车头/车尾外 0.8m），调用 `remote.soloDamage(r.id, dmg, { dir, part, hs, dmg, weapon, point })` → 掉血 / 流血 / 断肢 / 击毙布娃娃从**车窗甩出去**，再把实体坐标还回座位（若不调用 / 未死则继续坐车）；
+  反馈：`bloodSpray`（爆头 / 重击加强）、`hitMarker`、`damageNumber`、`hit` 声；击毙 → `kill` 声 + `notify('击杀 +$300 · 车内乘员被击毙','kill')` + `killfeed('你', 乘员名, '武器 · 车内', hs, true)`。
+- 子弹打穿座舱（没打中人）还会继续飞到对面车窗：对侧窗按 ×0.85 再判定一次裂纹 / 击碎。
+- 车身铁皮直接命中：`_bodyDmg(def)`（步枪 0.40、狙击 0.72、霰弹 0.20、手枪 0.32、微冲 0.34、穿透力 ≥34 的枪 0.56）→ 火花 + 粉尘 + `armor_hit` 声 + 小冲量 + `_hurt(v, …)`。残骸只冒火花。
+
+### 4. 范围伤害 / 撞击 / 火区（持续伤害）
+- `areaDamage(x, y, z, radius, maxDmg, isFire)`：`player._explodeDamage` 开头调用（`maxDmg × 1.35`）→ 手雷 / 破片雷 / C4 / 火箭筒都能炸车（距离衰减 0.85 次方、`_inBlast` 防递归、可连环殉爆）；非火源爆炸同时震碎 / 震裂靠近爆心的玻璃。
+- 高速撞击（`update` 内，仅陆车 / 本地车）：`prevSp > 8.5 && dv > 6.5 && crashCd ≤ 0` → 伤害 `min(72, (dv − 5.5) × 3.4)`，`break_metal` + 火花 + 尘烟 + 随机震碎一块车窗；玩家驾驶时 `notify('💥 撞车！X 耐久 -n','warn')` + 画面抖动 + `land` 声；0.8s 冷却防连算。
+- 燃烧瓶火区：车辆位于 `player.fireZones` 内每 0.42s `_hurt(v, 9)` + 火星，离开清零。
+- 修车：本版不提供野外修车，换车 / 回商店重买即可。
+
+### 5. 水上载具（`vehicles.js` 扩展）
+- `VEHICLE_SPECS` 新增：`speedboat` 快艇「浪尖」（hx 0.92 · hy 0.42 · hz 2.55 · 900kg · 27 m/s 前进 / 7 m/s 倒车 · 转向 1.45 · float 0.30 · 4 座）、`cruiser` 游艇「海风」（hx 1.15 · hy 0.60 · hz 3.60 · 2600kg · 17 / 5 m/s · 转向 1.15 · float 0.40 · 6 座）。
+- `buildBoatModel(g, spec, kind)`：船体 / 甲板 / 座舱 / 座椅 / 挡风玻璃 / 护栏 / 舷外机 / 雷达拱 / 旗杆 / 航行灯 / 船名贴（`浪尖 · LOTUS 07`、`海风 · SEA BREEZE 08`），按材质合并 `_mergeByMat` 保持低 draw call。
+- `init()` 自动下水：`_boatSpot(a0)` 在岛屿外海试 26 个角度（`60 < islandRadius < 430`、落点 `R + 4.4`、`map.collideXZ` 查占位），船头朝外海；共 2 艘快艇 + 1 艘游艇（`boat0 / boat1 / boat2`），`_spawnBoat` 建 Rapier 动态刚体（`gravityScale 0`、CCD、高阻尼、`ctrl:null`、`boat:true`）。
+- 操作：`_driveBoat` —— W/S 油门倒车、A/D 速度相关转向、空格刹停；每个物理子步强制浮在水面（`water + float`）+ 正弦起伏 bob / 侧倾 roll / 纵倾 pitch；不能开上岸（`islandRadius(ang) + 1.1` 推回）、世界边界 ±448；静止 `_idleBoat` 随波漂浮；报废 `_boatSinkStep` 下沉 1.75m + 侧倾 0.62rad。
+- 上下船：`findNear` 对船用 8.0m 上限（其余 3.6m）；`enter` 提示「驾驶 X · W/S 油门倒车 · A/D 转向 · 空格 刹停 · 靠岸后 F 下船」；`exit` 直接把玩家放到最近岸边（`islandRadius(ang) − 2.4`，`collideXZ` 校验、`constrainIsland` 兜底、取 `floorHeight`），提示「已靠岸下船」。
+- `seatLayout`：快艇 4 座（前双座 + 后排双座）、游艇 6 座（后甲板双座 y+0.14、主舱双座、前舱双座）；`promptText` 船显示 `km/h · 靠岸后下船 (F)`；尾迹浪花 `_wakeFx`（速度 > 2.6 m/s 时船尾白浪 + 高速两舷浪花）。
+
+### 6. 载具耐久 HUD（`style.css` 末尾 `#veh-hud` / `.vh-*`）
+- 驾驶时屏幕底部居中显示：🚗/🚤/🚁 图标 + 载具名 + 状态胶囊（完好绿 / 受损黄 / 起火·报废红且闪烁）+ 耐久条（绿→黄→红三段渐变）+ `耐久 hp / hpMax` + 6 格车窗状态（`ok` 青 / `crk` 黄 / `brk` 灰且划线）；离开载具或阵亡自动隐藏；仅数值变化时重绘（`_hudCache`）。
+
+### 7. 接线
+- `player.js`：`fire()` 子弹循环在 `prop` 分支后 `else if (res.dyn && res.dyn.kind === 'vehicle' && this.vehdmg) this.vehdmg.bulletHit(res.dyn.ref, res.hit.point, dir, def, res.dist);`；`_explodeDamage` 开头 `this.vehdmg.areaDamage(x, y, z, radius, maxDmg * 1.35, isFire)`；构造加 `this.vehdmg = null`。
+- `main.js`：`import { VehicleDamageSystem } from './vehdmg.js'`；在 `G.copbuddy` 之后 `G.vehdmg = new VehicleDamageSystem({…})` 并 `G.player.vehdmg = G.vehdmg; G.vehicles.vehdmg = G.vehdmg`；主循环 `G.copbuddy.update` 之后 `G.vehdmg.update(dt, t)`。
+- 版本号：`server.js` 4.16 + 变更注释、`package.json` 4.16.0、`start.js` 注释 + fallback 4.16、`index.html` tagline + footer、本 README 第四十四节。
