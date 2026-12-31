@@ -1,6 +1,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // v4.17：异形建筑 —— 城市不再只有方盒子
-//   ① 明珠塔（东方明珠式电视塔）：三根斜撑 + 三根立柱 + 下球 / 中球 / 上球 / 太空舱 + 天线桅杆 + 霓虹光环
+//   ① 明珠塔（东方明珠式电视塔）v4.26：三条大斜撑（脚墩外扩到 r=15.6 基座外 + 霓虹腰环 + 三角环梁）
+//      + 三根立柱 + 下球 / 中球 / 上球 / 太空舱 + 天线桅杆 + 霓虹光环 —— 从任何角度看都是完整的三条腿
 //   ② 三角大厦 ×3：三棱柱玻璃塔（三面幕墙 + 顶冠 + 霓虹环 + 尖塔）
 //   ③ 圆柱塔 ×2：24 边圆柱玻璃塔（腰线灯带 + 观景层玻璃带 + 屋顶停机坪 + 桅杆）
 //   ④ 八角塔 ×2：八面棱柱塔 + 八棱攒尖顶 + 转角霓虹立柱
@@ -125,7 +126,7 @@ export function buildShapes(m) {
   // 通用：把异形基地登记为碰撞盒（含 Rapier 由 physics 在 init 时统一读 map.colliders）
   const col = (minX, minY, minZ, maxX, maxY, maxZ, mat = 'concrete') => m.addBox(minX, minY, minZ, maxX, maxY, maxZ, mat);
 
-  /* ═══════ ① 明珠塔（东方明珠式电视塔）═══════ */
+  /* ═══════ ① 明珠塔（东方明珠式电视塔）v4.26：三条大斜撑 + 脚墩外扩到基座外，任何角度看都是三条腿 ═══════ */
   function buildPearlTower(site) {
     const { x, z } = site;
     const g = new THREE.Group(); g.position.set(x, 0, z); g.name = 'pearlTower';
@@ -135,32 +136,59 @@ export function buildShapes(m) {
     const matBase = new THREE.MeshStandardMaterial({ color: 0x8f9aa6, roughness: 0.7, metalness: 0.25 });
     const matMast = new THREE.MeshStandardMaterial({ color: 0xc8d0da, roughness: 0.35, metalness: 0.7 });
     const PINK = '#ff3d81', CYAN = '#3ee6ff', GOLD = '#ffc23d';
+    const TAU = Math.PI * 2;
 
-    // 基座（圆形裙楼 + 台阶 + 雨棚）
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(14.5, 15.5, 1.2, 40), matBase); base.position.y = 0.6; base.receiveShadow = true; g.add(base);
-    const base2 = new THREE.Mesh(new THREE.CylinderGeometry(10.5, 11.2, 2.4, 36), matBase); base2.position.y = 2.4; g.add(base2);
-    g.add(ringY(15.4, 0.16, 1.22, CYAN, 56, 1.5));
-    g.add(ringY(11.1, 0.14, 3.62, PINK, 48, 1.5));
+    // 基座（v4.26：半径收小到 14.2 / 9.6，让三条腿的脚墩落在基座外沿，任何角度都不被球体/立柱挡住）
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(13.4, 14.2, 1.2, 40), matBase); base.position.y = 0.6; base.receiveShadow = true; g.add(base);
+    const base2 = new THREE.Mesh(new THREE.CylinderGeometry(9.0, 9.6, 2.4, 36), matBase); base2.position.y = 2.4; base2.receiveShadow = true; base2.castShadow = true; g.add(base2);
+    g.add(ringY(14.1, 0.16, 1.22, CYAN, 56, 1.5));
+    g.add(ringY(9.55, 0.14, 3.62, PINK, 48, 1.5));
     for (let k = 0; k < 24; k++) {                      // 基座四周的灯柱
-      const a = k / 24 * Math.PI * 2, px = Math.cos(a) * 14.0, pz = Math.sin(a) * 14.0;
+      const a = k / 24 * TAU, px = Math.cos(a) * 12.6, pz = Math.sin(a) * 12.6;
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 1.5, 6), matMast); post.position.set(px, 1.95, pz); g.add(post);
       const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), glowMat(k % 2 ? CYAN : PINK)); bulb.position.set(px, 2.8, pz); g.add(bulb);
     }
-    // 三根斜撑（地面 r=11 → 柱底 y=22, r=4）
+
+    // 三条巨型斜撑（v4.26 重做）：脚落在 r=15.6（基座外），顶接到 r=4.4 / y=26 的立柱根部；底 2.9m → 顶 1.85m
+    const LEG_FOOT_R = 15.6, LEG_TOP_R = 4.4, LEG_FOOT_Y = 1.0, LEG_TOP_Y = 26.0, LEG_A0 = 0.5;
+    const legTop = [];
     for (let k = 0; k < 3; k++) {
-      const a = k / 3 * Math.PI * 2 + 0.5;
-      const foot = V3(Math.cos(a) * 11, 1.2, Math.sin(a) * 11), top = V3(Math.cos(a) * 4.0, 22, Math.sin(a) * 4.0);
-      const leg = new THREE.Mesh(cylBetween(foot, top, 1.7, 1.25, 12), matShell); leg.castShadow = true; g.add(leg);
-      const footBlk = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.9, 1.6, 12), matBase); footBlk.position.set(foot.x, 2.4, foot.z); g.add(footBlk);
-      const neon = new THREE.Mesh(cylBetween(V3(foot.x, 1.6, foot.z), V3(foot.x, 5.2, foot.z), 2.62, 2.55, 12), neonMat(PINK, 1.2)); g.add(neon);
+      const a = LEG_A0 + k / 3 * TAU, ca = Math.cos(a), sa = Math.sin(a);
+      const foot = V3(ca * LEG_FOOT_R, LEG_FOOT_Y, sa * LEG_FOOT_R), top = V3(ca * LEG_TOP_R, LEG_TOP_Y, sa * LEG_TOP_R);
+      legTop.push(top);
+      // 斜撑主体（下粗上细）
+      const leg = new THREE.Mesh(cylBetween(foot, top, 2.9, 1.85, 14), matShell); leg.castShadow = true; g.add(leg);
+      // 斜撑霓虹腰环（沿腿轴套 2 圈，夜里三条腿都醒目）
+      const dir = top.clone().sub(foot).normalize();
+      for (const [t, hex] of [[0.30, PINK], [0.64, CYAN]]) {
+        const rr = 2.9 + (1.85 - 2.9) * t + 0.10;
+        const band = new THREE.Mesh(new THREE.CylinderGeometry(rr, rr, 0.36, 14, 1, true), neonMat(hex, 1.7));
+        band.material.side = THREE.DoubleSide;
+        band.quaternion.setFromUnitVectors(V3(0, 1, 0), dir.clone()); band.position.copy(foot).lerp(top, t); g.add(band);
+      }
+      // 脚墩（基座外 · 大号圆柱 + 顶盖 + 粉色霓虹环 + 四向地灯）
+      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.9, 2.6, 18), matBase); plinth.position.set(foot.x, 1.3, foot.z); plinth.castShadow = true; g.add(plinth);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(2.95, 3.05, 0.4, 18), matShell); cap.position.set(foot.x, 2.8, foot.z); g.add(cap);
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(3.46, 0.14, 8, 28), neonMat(PINK, 1.6)); collar.rotation.x = Math.PI / 2; collar.position.set(foot.x, 2.42, foot.z); g.add(collar);
+      for (let j = 0; j < 4; j++) {
+        const la = a + j * Math.PI / 2 + Math.PI / 4;
+        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), glowMat(j % 2 ? CYAN : '#ffffff'));
+        lamp.position.set(foot.x + Math.cos(la) * 4.35, 0.22, foot.z + Math.sin(la) * 4.35); g.add(lamp);
+      }
     }
-    // 三根垂直立柱（y 22 → 64, r=4）
+    // 三条腿顶端的三角环梁（把三根立柱在 y=26 处连成整体，结构更完整）
     for (let k = 0; k < 3; k++) {
-      const a = k / 3 * Math.PI * 2 + 0.5;
-      const colm = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.75, 44, 14), matShell); colm.position.set(Math.cos(a) * 4.0, 44, Math.sin(a) * 4.0); colm.castShadow = true; g.add(colm);
+      const p = legTop[k], q = legTop[(k + 1) % 3];
+      const beam = new THREE.Mesh(cylBetween(p, q, 0.52, 0.52, 10), matShell); beam.castShadow = true; g.add(beam);
+      g.add(new THREE.Mesh(cylBetween(V3(p.x, p.y - 0.66, p.z), V3(q.x, q.y - 0.66, q.z), 0.13, 0.13, 6), neonMat(CYAN, 1.5)));
+    }
+    // 三根垂直立柱（y 26 → 67, r=4.4）
+    for (let k = 0; k < 3; k++) {
+      const a = LEG_A0 + k / 3 * TAU, ca = Math.cos(a), sa = Math.sin(a);
+      const colm = new THREE.Mesh(new THREE.CylinderGeometry(1.65, 1.85, 41, 14), matShell); colm.position.set(ca * LEG_TOP_R, 46.5, sa * LEG_TOP_R); colm.castShadow = true; g.add(colm);
       // 立柱竖向霓虹灯带（朝外一侧）
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.22, 42, 0.1), neonMat(CYAN, 1.4));
-      strip.position.set(Math.cos(a) * 5.62, 44, Math.sin(a) * 5.62); strip.rotation.y = Math.PI / 2 - a; g.add(strip);
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.24, 39, 0.12), neonMat(CYAN, 1.4));
+      strip.position.set(ca * (LEG_TOP_R + 1.66), 46.5, sa * (LEG_TOP_R + 1.66)); strip.rotation.y = Math.PI / 2 - a; g.add(strip);
     }
     // 球体：下球 / 腰球 / 中球 / 上球 / 太空舱
     const sphere = (r, y, mat, ringHex, glassBand) => {
@@ -184,15 +212,15 @@ export function buildShapes(m) {
     for (const yy of [76, 82, 90, 97, 108]) {
       const b = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), glowMat('#ff2b3c')); b.position.y = yy; g.add(b); addFlash(b, yy * 0.37, 2.4);
     }
-    // 塔名牌（朝市中心方向）
+    // 塔名牌（朝市中心方向 · 挂在脚墩外侧上方）
     const yaw = Math.atan2(-x, -z);
     const sign = m._signPlane('明珠塔', PINK, 9.0, 1.9, 'PEARL TOWER · 观景塔 468m');
-    sign.position.set(Math.sin(yaw) * 15.7, 5.6, Math.cos(yaw) * 15.7); sign.rotation.y = yaw; g.add(sign);
+    sign.position.set(Math.sin(yaw) * 17.8, 7.4, Math.cos(yaw) * 17.8); sign.rotation.y = yaw; g.add(sign);
     scene.add(g);
-    // 碰撞：基座十字（r≈15，高 3.6）
-    col(x - 15.2, 0, z - 8.6, x + 15.2, 3.6, z + 8.6); col(x - 8.6, 0, z - 15.2, x + 8.6, 3.6, z + 15.2); col(x - 11.6, 0, z - 11.6, x + 11.6, 3.6, z + 11.6);
-    // 三根斜撑脚（地面上 2.5m 高的柱脚）
-    for (let k = 0; k < 3; k++) { const a = k / 3 * Math.PI * 2 + 0.5, fx = x + Math.cos(a) * 11, fz = z + Math.sin(a) * 11; col(fx - 2.6, 0, fz - 2.6, fx + 2.6, 5.0, fz + 2.6); }
+    // 碰撞：基座十字（r≈14.2，高 3.6）
+    col(x - 14.0, 0, z - 7.9, x + 14.0, 3.6, z + 7.9); col(x - 7.9, 0, z - 14.0, x + 7.9, 3.6, z + 14.0); col(x - 10.2, 0, z - 10.2, x + 10.2, 3.6, z + 10.2);
+    // 三个外扩脚墩（r=15.6 · 3.7×3.7 · 高 4.4）
+    for (let k = 0; k < 3; k++) { const a = LEG_A0 + k / 3 * TAU, fx = x + Math.cos(a) * LEG_FOOT_R, fz = z + Math.sin(a) * LEG_FOOT_R; col(fx - 3.7, 0, fz - 3.7, fx + 3.7, 4.4, fz + 3.7); }
     return g;
   }
 
@@ -370,8 +398,8 @@ export function buildShapes(m) {
   const CYAN_STR = '#3ee6ff', PINK_STR = '#ff3d81';
 
   /* ═══════ 逐个选址 + 建造 ═══════ */
-  // ① 明珠塔：离市中心最近的大净空地（需 18m 净空）
-  const sTower = pickSite(17.5, { kind: 'pearlTower', anchor: [0, 0], minSep: 0 });
+  // ① 明珠塔：离市中心最近的大净空地（v4.26：脚墩外沿约 19.3m，需 ≥19.5m 净空）
+  const sTower = pickSite(19.5, { kind: 'pearlTower', anchor: [0, 0], minSep: 0 });
   if (sTower) buildPearlTower(sTower);
 
   // ② 三角大厦 ×3（彼此和明珠塔错开 ≥130m）

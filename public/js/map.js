@@ -14,6 +14,7 @@ import { addShopSignage, LEGACY_SHOP } from './shop_theme.js';   // v4.1：每�
 import { buildShopProp, isShopProp } from './shop_props.js';
 import { buildShapes } from './shapes.js';   // v4.17：异形建筑（明珠塔 / 三角大厦 / 圆柱塔 / 八棱塔 / 玻璃金字塔 / 扭转塔）
 import { buildBridge, extraSDF } from './bridge.js';   // v4.18：星港跨海大桥 + 雾隐岛（第二座岛）
+import { buildCityPlan } from './cityplan.js';   // v4.26：城市布局 3.0 —— 中环新城组团（自动净空选址 + 口袋广场 + 4 种新式楼宇）
 import { dressFacade3D } from './facade3d.js';   // v4.2：立面 3D 精修（窗台/腰线/壁柱/阳台/空调外机）   // v4.1：店铺专用家具/陈设构建库
 
 const MAT_RESIST = { brick: 1.0, wood: 0.55, metal: 1.6, concrete: 1.2, container: 1.45, sand: 0.9, glass: 0.35 };
@@ -140,6 +141,7 @@ export class GameMap {
     this.fleet = buildFleet(this);   // v2.9：新车型（公交 / 货车）+ 15 辆沿路网自动选址加车（不压碰撞盒）
     this.shapes = buildShapes(this);   // v4.17：异形建筑群（全岛净空场自动选址 + 碰撞盒）
     this.bridge = buildBridge(this);   // v4.18：星港跨海大桥 + 雾隐岛（碰撞盒 / 斜坡 / 地标建筑 / 岛面）
+    this.cityplan = buildCityPlan(this);   // v4.26：城市布局 3.0 —— 中环新城 6 组团（广场 + 新式楼宇，自动避开既有建筑 / 道路 / 海岸）
     this._finalizeWindows();         // v3.8：全部建筑的窗框 / 玻璃实例合批（InstancedMesh），并把玻璃可破坏件绑定到实例
   }
 
