@@ -14,6 +14,8 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 // 水平后坐力（左右摆动）模板：让每个弹匣的扫射轨迹可背
 const H_PATTERN = [0, 0.2, -0.3, 0.7, -0.5, 0.9, -1.2, 0.6, 1.3, -0.9, 1.0, -1.4, 0.8, 1.2, -0.7, 1.5, -1.1, 0.9];
 
+const _rideOut = { x: 0, y: 0, z: 0, roll: 0 };
+
 export class Player {
   constructor(engine, map, effects, sfx, remote, hud, opts = {}) {
     this.engine = engine; this.camera = engine.camera;
@@ -34,6 +36,7 @@ export class Player {
     this.yaw = 0; this.pitch = 0;
     this.onGround = true; this.crouch = false; this.crouchT = 0; this.eyeH = 1.66;
     this.pose = 'stand'; this.sit = null;   // v4.6：姿态（stand / crouch / prone 趴 / supine 仰躺）与就座状态
+    this.ride = null;                       // v4.17：列车乘坐状态（由 RailsSystem 驱动位置与镜头）
     this.aaman = false;   // v4.8：正在操控屋顶防空炮（roofpro.js 接管，锁定移动与常规开火）
     this.bobPhase = 0; this.bobAmp = 0; this.speedH = 0; this.stepDist = 0;
     this.jumpHeld = false;
@@ -775,7 +778,7 @@ export class Player {
     if (this.char) this.physics.teleportCharacter(this.char, x, y, z);
     this._px = x; this._pz = z;
     this.yaw = yaw || 0; this.pitch = 0; this.onGround = true; this.crouch = false; this.crouchT = 0; this.eyeH = 1.66;
-    this.pose = 'stand'; this.sit = null;   // v4.6：重生恢复站姿 / 清除就座 this.aaman = false;
+    this.pose = 'stand'; this.sit = null; this.ride = null;   // v4.6：重生恢复站姿 / 清除就座；v4.17：清列车乘坐 this.aaman = false;
     this.recoverPitch = 0; this.recoverYaw = 0; this.alive = true; this.hp = 100;
     this.wounds = {}; this.severedLocal = {}; this.painFx = 0; this.painRoll = 0; this.heartT = 0;   // v3.9：重生清除疼痛 / 断肢
     this.st = {}; this.regenT = 0; this.kdK = 0; this._stCoughT = 0;                                   // v4.0：重生清除全部状态 / 持续伤害
@@ -1671,6 +1674,28 @@ export class Player {
       this.camera.position.set(this.pos.x, this.pos.y + this.eyeH, this.pos.z);
       this.camera.rotation.set(this.pitch, this.yaw, 0.35 * (1 - this.eyeH / 1.0));
       this.effects.update && 0;
+      return;
+    }
+
+    /* ---------- v4.17：列车乘坐（位置 / 镜头交给 RailsSystem.rideWorld） ---------- */
+    if (this.ride) {
+      this.mouse.left = false; this.mouse.right = false;
+      if (this.painT > 0) this.painT = Math.max(0, this.painT - dt);
+      if (this.adrenT > 0) this.adrenT = Math.max(0, this.adrenT - dt);
+      if (this.coffeeT > 0) this.coffeeT = Math.max(0, this.coffeeT - dt);
+      if (this.cloakT > 0) { this.cloakT = Math.max(0, this.cloakT - dt); if (!this.cloakT && this.netSend) this.netSend({ t: 'fx', kind: 'cloak', dur: 0 }); }
+      this._tickStatuses(dt, time);
+      this.crouch = false;
+      if (this.vm) this.vm.visible = false;
+      for (let i = this.fireZones.length - 1; i >= 0; i--) { if (time > this.fireZones[i].until) this.fireZones.splice(i, 1); }
+      const r = this.ride, w = r.sys.rideWorld(r, _rideOut);
+      const sp = r.sys.rideSpeed ? r.sys.rideSpeed(r) : 0;
+      this.pos.set(w.x, w.y, w.z); this.vel.set(0, 0, 0); this.onGround = true; this.speedH = sp;
+      this.eyeH += (1.62 - this.eyeH) * Math.min(1, dt * 9);
+      const bob = Math.sin(time * (6.5 + sp * 0.55)) * 0.011 * (0.3 + Math.min(1, sp / 4));
+      this.camera.position.set(w.x, w.y + this.eyeH + bob, w.z);
+      this.camera.rotation.set(this.pitch, this.yaw, w.roll || 0);
+      if (this.char && this.physics && this.physics.teleportCharacter) this.physics.teleportCharacter(this.char, w.x, w.y, w.z);
       return;
     }
 

@@ -11,6 +11,7 @@ import { buildFleet } from './fleet.js';   // v2.9：城市车队扩充（公交
 import { dressInterior } from './interiors.js';   // v2.9：室内装修（地板花纹 / 天花板 / 电灯 / 挂画挂钟等装饰，按材质合批）
 import { addShopSignage, LEGACY_SHOP } from './shop_theme.js';   // v4.1：每店独立招牌（图标/配色/造型/竖招/橱窗贴）
 import { buildShopProp, isShopProp } from './shop_props.js';
+import { buildShapes } from './shapes.js';   // v4.17：异形建筑（明珠塔 / 三角大厦 / 圆柱塔 / 八棱塔 / 玻璃金字塔 / 扭转塔）
 import { dressFacade3D } from './facade3d.js';   // v4.2：立面 3D 精修（窗台/腰线/壁柱/阳台/空调外机）   // v4.1：店铺专用家具/陈设构建库
 
 const MAT_RESIST = { brick: 1.0, wood: 0.55, metal: 1.6, concrete: 1.2, container: 1.45, sand: 0.9, glass: 0.35 };
@@ -135,6 +136,7 @@ export class GameMap {
     this._buildSkyline();
     buildUnderground(this);      // v2.5：地下世界（全部地面碰撞盒已就绪后，再挖井口 / 撒地下 NPC 与容器 / 地面补点）
     this.fleet = buildFleet(this);   // v2.9：新车型（公交 / 货车）+ 15 辆沿路网自动选址加车（不压碰撞盒）
+    this.shapes = buildShapes(this);   // v4.17：异形建筑群（全岛净空场自动选址 + 碰撞盒）
     this._finalizeWindows();         // v3.8：全部建筑的窗框 / 玻璃实例合批（InstancedMesh），并把玻璃可破坏件绑定到实例
   }
 

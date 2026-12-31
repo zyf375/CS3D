@@ -3284,3 +3284,68 @@ v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 Capsu
 - `player.js`：`fire()` 子弹循环在 `prop` 分支后 `else if (res.dyn && res.dyn.kind === 'vehicle' && this.vehdmg) this.vehdmg.bulletHit(res.dyn.ref, res.hit.point, dir, def, res.dist);`；`_explodeDamage` 开头 `this.vehdmg.areaDamage(x, y, z, radius, maxDmg * 1.35, isFire)`；构造加 `this.vehdmg = null`。
 - `main.js`：`import { VehicleDamageSystem } from './vehdmg.js'`；在 `G.copbuddy` 之后 `G.vehdmg = new VehicleDamageSystem({…})` 并 `G.player.vehdmg = G.vehdmg; G.vehicles.vehdmg = G.vehdmg`；主循环 `G.copbuddy.update` 之后 `G.vehdmg.update(dt, t)`。
 - 版本号：`server.js` 4.16 + 变更注释、`package.json` 4.16.0、`start.js` 注释 + fallback 4.16、`index.html` tagline + footer、本 README 第四十四节。
+
+---
+
+## 四十五、v4.17 异形建筑 + 火车可乘坐（`shapes.js` 新建 · `rails.js` 新建 · `map.js` / `main.js` / `player.js` 接线）
+
+> 用户需求：「房屋没必要是长方形的，可以有很多种形式，比如说三角形，像东方明珠塔一样的高塔形」+「各种各样的火车都要能够使用乘坐」。
+
+### 1. 异形建筑群（新建 `public/js/shapes.js` → `export function buildShapes(m)`）
+
+`map.js` 的 `build()` 末尾在 `_finalizeWindows()` 之前调用 `this.shapes = buildShapes(this);`（此时碰撞盒已齐 → 净空场准、`m.colliders` 里的新盒子在 `physics.init` 时一并进 Rapier）。
+
+**自动选址（全岛净空场）**
+- `buildClearField(m)`：5m 网格（-700..700，280×280）标脏 = 地面碰撞盒（`minY ≤ 2.9 且 maxY ≥ 0.45`，忽略地下层与屋顶）+ `roadNet` 全部路段（半宽 8.2m）+ 道路节点（半宽 10.5m）+ `m.lots` 抽样（3m）+ `m.npcSpots`（3m）+ 海岸线（`islandSDF > -28`）；再做多源 BFS 距离变换得到每格「净空半径」。
+- `pickSite(radius, {kind, anchor:[0,0], minSep})`：网格内净空 `≥ radius` 且离已放置的异形建筑 `≥ minSep`（默认 120~150m，彼此错开）→ 取离市中心最近的一格。`m.shapes.sites[]` 记录每个落点 `{kind,x,z,clear}`，`m.shapes.clearAt(x,z)` 可查任意点净空。
+
+**6 类 12 座（全部 AABB 碰撞）**
+
+| 建筑 | 数量 | 造型要点 | 碰撞近似 |
+|---|---|---|---|
+| ① 明珠塔（东方明珠式） | 1 | 圆形裙楼 r15 + 24 根灯柱 + 霓虹环；3 根斜撑（地面 r11 → y22 r4，柱脚发光）+ 3 根垂直立柱（外挂竖向灯带）；下球 r8.6@y30.5（赤道玻璃观景带 + 竖框 + 洋红霓虹环）、腰球 r3.6@y39.5、中球 r5.9@y52（金环）、上球 r3.9@y63、太空舱 r1.8@y70.5；桅杆到 y≈108 + 3 层横臂 + 5 个红色航标闪灯；`明珠塔 / PEARL TOWER · 观景塔 468m` 招牌朝市中心 | 基座十字 3 块（高 3.6）+ 3 个斜撑柱脚（2.6m 方块，高 5） |
+| ② 三角大厦 ×3（棱镜 40F / 星芒 31F / 琥珀 26F） | 3 | 3 边 CylinderGeometry 棱柱（旋转 1 面朝 +z 平边）+ `_facadeTexture(cols 6)` 幕墙 + 三棱裙楼 + 三棱顶冠 + 尖塔 + 航标灯 + 底/顶霓虹三角环（`ringY(...,seg=3, ry=π/2)` 对齐顶点）+ 3 条转角霓虹立柱 + 入口门 + 招牌 | 沿 z 分层 5 层 AABB（按该层三角形宽度取半宽 ×0.94，随 `yaw` 旋转变 4 角包围盒），高 H |
+| ③ 圆柱塔 ×2（圆环大厦 41F / 月轮公寓 33F） | 2 | 24 边圆柱 + `_facadeTexture(cols 8)` + 圆形裙楼 + 近顶观景玻璃带（自发光）+ 2 道霓虹环 + 屋顶停机坪（黄环）+ 桅杆 + 航标灯 + 竖招牌 | 十字 3 块（中心 ±0.62r、X 条 ±0.99r×±0.46r、Z 条 ±0.46r×±0.99r），高 H |
+| ④ 八棱塔 ×2（八棱大厦 36F / 八棱公寓 27F） | 2 | 8 边棱柱 + 8 根转角霓虹立柱（金/青交替）+ 八棱攒尖顶 + 金尖 + 航标灯 + 8 边底/顶霓虹环（`ry=π/2`）+ 招牌 | 同圆柱塔十字 3 块 |
+| ⑤ 玻璃金字塔 ×2（水晶 15m / 琥珀 12m） | 2 | 4 边 Cone 玻璃（transparent 0.42 + emissive 青）+ 内部发光核心 + 4 斜棱 + 4 底边发光棱 + 石台基座 + 招牌 | 4 层台阶式方盒（逐层 1- i/4） |
+| ⑥ 扭转塔 ×2（扭转塔 44F / 螺旋塔 33F） | 2 | 16 层 Box 逐层 `rotateY(i*0.075)` 且逐层收分 16% 合并（每层单独一张 `_facadeTexture(cols 4, floors 1)` → 每层 4 窗）+ 16 边圆裙楼 + 发光玻璃塔冠 + 四棱尖顶 + 桅杆 + 航标灯 + 招牌 | 3 层 AABB（下段 0.72w / 中段 0.66w / 上段 0.58w） |
+
+`m.shapes.update(dt,t)`：航标灯按 `sin(t*speed+phase) > -0.25` 闪烁（主循环 `G.map.shapes.update` 在 `G.cyber.update` 之前）。
+
+### 2. 全部列车都能坐（新建 `public/js/rails.js` → `export class RailsSystem`）
+
+构造 `new RailsSystem({ scene, map, player, hud, sfx, physics, effects })` → `init()`（`main.js` 在 `G.vehdmg` 创建之后执行，`m.rails = this`）。
+
+**A. 地铁 1 / 2 号线（包装 `map.subway.trains`）**
+- `METRO_LINES`：M1 轴 z「霓虹线」（青 `#3ee6ff`，站名：北终点站 / 北站 / 中央站 / 南站 / 南终点站）；M2 轴 x「琥珀线」（橙 `#ffb648`，西终点站 / 西站 / 中央站 / 东站 / 东终点站）。原 `subway.update(dt)` 继续跑列车运动；本系统只读取 `tr.{s,i,next,dir,dwell,moving,v}`。
+- 站台候车判定：`|p.y - (-10)| < 2.6`、沿轴 `|coord - tr.s| < 8.2`、垂直轴 `1.75 < |perp| < 12.5`、列车 `dwell > 0`（停稳）→ 自动选最近一节车厢 `car = clamp(round((coord - tr.s)/4.8), -1, 1)`，提示 `🚇 上地铁 X 号线（站名）→ 开往 下一站（F）`。
+- 上车后玩家 `p.ride = { sys, kind:'metro', train, line, lx:-0.55, ly:0.52, lz: car*4.8+0.6 }`，朝向车头；`rideWorld()` 取 `train.grp.matrixWorld` 变换到世界坐标（列车由 `subway.update` 每帧移动）；带轻微晃动 roll。
+- 下车：`dwell > 0` 时在车两侧 `±2.75 / ±3.5` 探站台（`map.floorHeight` 在 B2 平台高度范围内）→ `_dismount` 落站台；行驶中按 F → `🚇 列车行驶中 —— 到站停稳后再按 F 下车`（`hud.notify` + deny 音效）。
+
+**B. 环城路有轨电车 T1「霓虹环线」+ 复古蒸汽观光火车 S1「星港号」**
+- `_buildLoopPath()`：沿外城环城路 ±104 的方形圆角环路（转弯半径 13m，顺时针 A→B→C→D，10 段弧 ×4，弧长 `_L ≈ 810m`）；`posAt(s)` 二分查段返回 `{x,z,dx,dz,yaw}`；`_nearestS(x,z)` 200 点采样。
+- `_buildTrackVisual()`：1.6m 步长合并几何——路基 3.0×0.05 + 两条钢轨（±0.76 半轨距，金属 0.92）+ 每 5 段一个夜光道钉（青）。
+- `_buildLoopStops()`：4 站（东 (104,0) / 南 (0,104) / 西 (-104,0) / 北 (0,-104)），每站沿轨 13m×宽 3.0m 站台：在 `side ∈ [1,-1] × shift ∈ [0,±3,±6,±9]` 找 `_siteFree`（避地面碰撞盒）且 `islandSDF < -8` 的落点 → `_makePlatformVisual`（台面 0.30 + 黄警示线 + 4 柱候车亭 + 3.12m 顶棚 + 灯带 + 长椅 + 朝轨站名牌「有轨电车 T1 · 站名」）+ `m.addBox(...0.30)` 并 `physics.addStaticCollider`；`stop.boardX/boardZ` = 站台中心（无站台时轨道外 4m）。
+- `_buildLoopTrains()`：`GeoBag` 合批构建 4 种列车模型——
+  - `buildTramModel`：现代低地板有轨电车（18.4m 级），腰线霓虹青、两侧各 8 窗、3 门、受电弓、线路牌 canvas「T1 霓虹环线」；
+  - `buildSteamLoco`：复古蒸汽机车（锅炉 / 烟箱 / 铜烟囱 / 汽包 / 司机室 / 排障器 / 3 对红动轮 + 连杆 / 前照灯），`chimney=(0,4.7,2.5)`；
+  - `buildSteamTender` 煤水车；`buildSteamCoach` 客车厢（酒红 + 黄铜 + 木长椅 + 暖顶灯 + 护栏）。
+  - 列车对象：T1 `{dir:1, vmax:10.5, acc:3.2, dwellMax:6, lane:0.85, cars:[tram], rideY:0.56, rideX:0.55}`；S1 `{dir:-1, vmax:8.6, acc:2.3, dwellMax:7.5, lane:0.9, cars:[loco, tender@7.1, c1@14.4, c2@21.3], rideY:1.12}`。
+- `_stepLoop(tr,dt)`：停站倒计时 → 按 `ds=((tgt.s - tr.s)*dir mod L + L) mod L` 计算到下一站距离 → `vAllow = min(vmax, sqrt(2·acc·max(0,ds-0.02)) + 0.35)` 平滑制动 → `step ≥ ds` 时到站 `stopIdx=nextIdx; nextIdx=(nextIdx+dir+n)%n; dwell=dwellMax`；`_placeLoopTrain` 把每节车按 `tr.s - off*dir` 放在轨道右侧 `lane` 米处（`dir<0` 时车头反向）。
+- 蒸汽烟：每 0.085s（行驶）/ 0.42s（停站）在烟囱世界坐标调 `effects._puff([x,y,z],[drift,1.1,drift], 0xd9d6cf/0x8f8c86, 2/1, 1.15/0.7, 0.42/0.25)`。
+- 上车判定：站在站台 `boardX/boardZ` 半径 9m 内、`|p.y-0.3|<3.2`、列车 `dwell>0` → 提示 `${emoji} 上<车名>（站名）→ 开往 下一站（F）`；蒸汽火车上第 1 节客车厢（`cars[2]` 局部随机 z ±0.8），电车随机 z ±4。
+- 到站/发车通知：`hud.notify`（`🚋 到达「南站」—— 按 F 下车` / `🚂 蒸汽火车 S1 发车 —— 下一站「…」`）+ `sfx.play('click')`。
+- 下车：到站 → 落站台中心（`map.collideXZ` 轻推避让候车亭 + `floorHeight` 修正）；行驶中拒绝。
+- `info()` 返回 `{loopLen, stops[], loops[], metro[], stats}`；`stats = {boarded, exits, metroRides, tramRides, steamRides}`。
+
+### 3. 接线
+- `player.js`：`update()` 在 `if (this.inVehicle)` 之前插入 `if (this.ride) { … }` 分支——清空鼠标键、结算持续状态计时、`_tickStatuses`、隐藏第一人称模型 `vm`、清过期 `fireZones`、`rideWorld(r, _rideOut)` 写入 `pos/vel/speedH`、镜头 `camera.position=(x, y+eyeH+bob, z)`、`camera.rotation.set(pitch, yaw, roll)`、`teleportCharacter` 跟随；`spawnAt()` 与构造加 `this.ride = null`；模块级 `const _rideOut = {x:0,y:0,z:0,roll:0}`。
+- `main.js`：`import { RailsSystem } from './rails.js'`；`G.vehdmg` 之后 `G.rails = new RailsSystem({...}); G.rails.init();`；主循环 `if (G.active)` 首行 `if (G.rails) G.rails.update(dt, t);`（先于 `player.update`）；`G.cyber.update` 前 `if (G.map.shapes) G.map.shapes.update(dt, t);`；F 键链 `G.copbuddy.tryUse()` 之后 `if (G.rails && G.rails.tryUse()) return;`；`updatePrompt()` 在 `p.sit` 分支之后插 `else if (G.rails && G.rails.promptText && G.rails.promptText()) txt = G.rails.promptText();`。
+- `map.js`：`import { buildShapes } from './shapes.js'`；`build()` 里 `buildFleet(this)` 之后 `this.shapes = buildShapes(this);`。
+
+### 4. 验证（无头 Chromium + SwiftShader，`G.engine.render = () => {}` 后同步推帧；`/tmp/mv/v417_test.py` / `v417_test2.py`）
+- 初始化：`shapes.count = 12`（pearlTower@-30,130 · 三角×3 · 圆柱×2 · 八棱×2 · 金字塔×2 · 扭转×2），`colliders 20172 → 20223`；`rails.loopLen 809.6`、4 站全部 `plat:true`（东站 98,2 / 南站 -2,98 / 西站 -98,-2 / 北站 2,-98）。
+- 地铁 M1（z 轴）：中央站台候车提示 → `tryUse()` 上车 `lz 0.6, ly 0.52`，`p.pos.y = -9.78`（车内地板）；到站停稳 `exit()` 成功落站台 `y = -9.97`；M2（x 轴）东站同流程通过（`x 60.6, z -2.8`）。
+- 有轨电车 T1：东站提示「上有轨电车 T1「霓虹环线」（东站）→ 开往 南站」→ 上车 → 行驶 52.1m、峰值 10.5 m/s、「有轨电车 T1 行驶中 → 下一站「南站」」→ 行驶中 `exit()` 被拒 → 310 步后到南站 `exit()` 成功落站台 (-1.9, 0.3, 97.7)。
+- 蒸汽火车 S1：西站上车（客车厢，ly 1.12）→ 行驶 8.6 m/s、烟囱冒烟（`effects` 粒子池有产出）→ 302 步到南站下车；`stats = {boarded 4, exits 4, metroRides 2, tramRides 1, steamRides 1}`。
+- 全程 0 pageerror / 0 console error；版本号 5 处 + 本节 README。

@@ -20,6 +20,7 @@ import { TradeSystem } from './trade.js';   // v4.13：NPC 交易（随身摊 / 
 import { TerrorIndustry } from './terror.js';   // v4.14：T 组织产业网络（8 处据点）+ 支援呼叫（援军 / 补给 / 空投 / 火力覆盖）
 import { CopBuddySystem } from './copbuddy.js';   // v4.15：警察局 · 警员跟班派遣（山脊新城警察局东门外派遣亭 · F 申请 · 持枪跟班）
 import { VehicleDamageSystem } from './vehdmg.js';   // v4.16：载具耐久 / 破碎 / 车窗可碎 / 车内乘员可击杀（+ 水上载具快艇 / 游艇）
+import { RailsSystem } from './rails.js';   // v4.17：列车乘坐（地铁 1/2 号线 + 有轨电车 T1 + 复古蒸汽观光火车 S1）
 import { DestructSystem } from './destruct.js';   // v2.0：可破坏场景
 import { BuildSystem } from './build.js';        // v2.0：搭建掩体
 import { StorySystem } from './story.js';         // v2.6：故事模式《黑箱档案》
@@ -174,6 +175,10 @@ async function boot() {
   // —— v4.16：载具耐久 / 破碎 / 车窗分块 / 车内乘员可击杀（随 main 启动即套在全部载具与水上载具上）——
   G.vehdmg = new VehicleDamageSystem({ scene: engine.scene, map: G.map, physics: G.physics, player: G.player, remote: G.remote, vehicles: G.vehicles, npcs: G.npcs, police: G.police, hud: G.hud, sfx: G.sfx, effects: G.effects });
   G.player.vehdmg = G.vehdmg; G.vehicles.vehdmg = G.vehdmg;
+
+  // —— v4.17：列车乘坐系统（全部列车可乘坐：地铁 1 / 2 号线 · 有轨电车 T1「霓虹环线」· 复古蒸汽观光火车 S1「星港号」）——
+  G.rails = new RailsSystem({ scene: engine.scene, map: G.map, player: G.player, hud: G.hud, sfx: G.sfx, physics: G.physics, effects: G.effects });
+  G.rails.init();
   // —— v3.7：C4 爆破系统（按住左键埋设 3.2s → 35s 倒计时 → 爆炸；CT 按住 F 拆弹 5s）——
   G.c4 = new C4System(G);
   G.player.onPlantC4 = (pos) => { if (G.c4) G.c4.requestPlant(pos); };
@@ -405,6 +410,7 @@ function bindWorldInput() {
       if (G.citylife && G.citylife.tryUse()) return;                            // v4.6：城市生活交互（消防栓 / 长椅 / 躺椅 / 售货机 / 邮筒 / 电话亭 / 起身）
       if (G.terror && G.terror.tryUse()) return;                                // v4.14：拾取军火空投 / CT 突袭产业核心
       if (G.copbuddy && G.copbuddy.tryUse()) return;                            // v4.15：警察局派遣亭 —— 申请警员跟班 / 召回
+      if (G.rails && G.rails.tryUse()) return;                                  // v4.17：列车 —— 候车时 F 上车 / 乘车时 F 到站下车
       if (G.items.search) { G.items.cancelSearch('已取消搜索'); return; }      // v1.7：搜索中再按 F = 打断
       if (G.items.lootOpen) { G.items.closeLoot(false); if (!G.items.anyOpen() && !document.pointerLockElement) relock(); return; }
       if (G.items.invOpen) return;
@@ -471,6 +477,7 @@ function updatePrompt() {
   else if (G.vehicles.active) txt = G.vehicles.promptText ? G.vehicles.promptText() : `${G.vehicles.active.name} · 下车`;
   else if (!p.alive) txt = '';
   else if (p.sit) txt = G.citylife && G.citylife.promptText ? G.citylife.promptText() : '按 F 起身';
+  else if (G.rails && G.rails.promptText && G.rails.promptText()) txt = G.rails.promptText();   // v4.17：列车上下车提示 / 到站提示
   else if (G.items.search) txt = '';
   else if (G.story && G.story.active && G.story.promptText()) txt = G.story.promptText();
   else if (G.tomb && G.tomb.active && G.tomb.prompt()) txt = G.tomb.prompt();
@@ -1146,6 +1153,7 @@ function frame(now) {
   const t = now / 1000;
 
   if (G.active) {
+    if (G.rails) G.rails.update(dt, t);   // v4.17：有轨电车 / 蒸汽观光火车推进 + 蒸汽烟（先于 player.update：乘车镜头用本帧列车位置）
     if (!G.spec) G.player.update(dt, t);   // v3.3：观战时不跑玩家逻辑（镜头交给 spectator.update），避免玩家倒地镜头每帧重置相机
     if (G.story && G.story.active) {
       // v2.6：故事模式 —— 章节逻辑 / 对话 / 目标 / 敌人 AI / 阵亡后在章节起点重新部署
@@ -1171,6 +1179,7 @@ function frame(now) {
     if (G.services) G.services.update(dt);   // v2.8：功能区最近柜台检测
     if (G.citylife) G.citylife.update(dt, t);
     if (G.roofpro) G.roofpro.update(dt, t);   // v4.8：屋顶电梯 / 防空炮操控   // v4.6：城市道具交互 / 消防栓水柱 / 洒水器 / 水洼 / 信号灯 / 水声
+    if (G.map.shapes) G.map.shapes.update(dt, t);   // v4.17：异形建筑航标灯闪烁
     if (G.cyber) G.cyber.update(dt, t, G.engine.camera);
     if (G.coast) G.coast.update(dt, t, G.engine.camera);   // v4.11：周边地标 2.0 动画（光束 / 旗帜 / 风机 / 浮标 / 货轮）   // v4.9：赛博朋克层（天轨车流 / 霓虹雨 / LED 巨幕 / 障碍灯 / 光柱）
     G.interiorLights.update(dt, t);           // v2.9：室内灯光池随玩家进入的楼栋切换
