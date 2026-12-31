@@ -3,26 +3,31 @@ on:
   push:
     paths:
       - '.github/workflows/import.yml'
-      - 'docs/SYNC_PING'
 permissions:
   contents: write
 jobs:
   sync:
     if: contains(github.event.head_commit.message, '[import]')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Import zip
+      - name: Import
         run: |
           set -e
-          curl -L -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36" --retry 6 --retry-delay 6 --retry-all-errors -o /tmp/pkg.zip "https://aka.doubaocdn.com/s/Uu9qx7G126"
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36"
+          rm -rf /tmp/pkg && mkdir -p /tmp/pkg
+          curl -L --max-time 420 -A "$UA" --retry 3 -o /tmp/pkg.zip "https://aka.doubaocdn.com/s/9DDTmeKlaR"
           ls -la /tmp/pkg.zip
-          rm -rf /tmp/pkg && mkdir -p /tmp/pkg && unzip -q -o /tmp/pkg.zip -d /tmp/pkg
+          unzip -q -o /tmp/pkg.zip -d /tmp/pkg
           rsync -a --delete --exclude .git --exclude .github --exclude node_modules/three --exclude node_modules/@dimforge /tmp/pkg/ ./
+          curl -L --max-time 90 -A "$UA" --retry 3 -o public/js/rails.js "https://aka.doubaocdn.com/s/UETx7Gk8zK"
+          curl -L --max-time 150 -A "$UA" --retry 3 -o README.md "https://aka.doubaocdn.com/s/GXbAqYUzxK"
+          grep -c "mats\[matKey\]" public/js/rails.js
           git config user.name "sync-bot"
           git config user.email "sync-bot@users.noreply.github.com"
           git add -A
-          git commit -m "CS3D v4.17 sync" || echo nothing
+          git commit -m "CS3D v4.17 sync (GeoBag material fix)" || echo nothing
           git push
