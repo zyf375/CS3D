@@ -1,6 +1,10 @@
 // v1.7：NPC 系统 —— 办公室职员（坐姿打字 / 站立前台、访客）+ 街头行人（绕街区人行道步行）
 // 复用 remote.js 的 buildCharacter('civilianN') 便装风格；位置 / 姿态由本系统驱动，remote.update 负责落位与摆腿
+import * as THREE from 'three';
 import { roleUniform, npcStyleFor, roleCat } from './shop_theme.js';   // v4.1：按身份给制服色（商场导购/收银/保安/厨师…）
+const _v3 = new THREE.Vector3();
+const _q0 = new THREE.Quaternion();
+const _qFlip = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);   // v4.13：人物面向车头（车体局部 +Z）
 const ROAD_C = [-60, -30, 0, 30, 60];
 const ROAD_HW = 4;
 const BLOCK_INSET = 2.2;           // 人行道距离街区边缘的内缩（避开楼体）
@@ -20,6 +24,11 @@ export class NpcSystem {
     this.npcs = []; this.seq = 0; this.t = 0;
     this.enabled = true;
     this.items = null;   // v2.2：击杀 NPC → items.addCorpse(r) 生成可搜刮尸体（main.js 注入）
+    // v4.13：交易 + 上车
+    this.vehicles = null;    // main.js 注入 VehicleManager
+    this.trade = null;       // main.js 注入 TradeSystem
+    this.nearNpc = null; this.nearDist = 99;
+    this._hailT = 0;
   }
 
   /* 清掉旧 NPC，按地图点位（map.npcSpots）+ 街头路线重新生成 */
@@ -73,6 +82,8 @@ export class NpcSystem {
       r.npcData = n;
       this.npcs.push(n);
     }
+    for (const n of this.npcs) { n.ride = null; n.board = null; n.rideCd = 0; n._nearVeh = null; }   // v4.13：乘员 / 上车状态
+    this.nearNpc = null; this.nearDist = 99; this._hailT = 0;
   }
 
   _add(id, name, x, y, z, yaw, styleIdx, styleStr) {
@@ -91,6 +102,8 @@ export class NpcSystem {
   // 被玩家击杀（soloDamage → remote.onKilled → 这里）：摆布娃娃在 remote 里已经处理，这里安排 40 秒后原位重生
   onKilled(r) {
     const n = r.npcData; if (!n) return;
+    if (n.ride) this._leaveRide(n, false);        // v4.13：车上被打死 → 脱离座位（布娃娃落在车旁）
+    if (n.board) { n.board = null; n.rideCd = this.t + 10; }
     n.respawnT = this.t + 40;
     // v2.2：尸体可以搜刮（按 NPC 身份 + 所在区域生成掉落；90 秒后消失）
     if (this.items && this.items.addCorpse) this.items.addCorpse(r, n.role, n.region);
@@ -105,6 +118,7 @@ export class NpcSystem {
     const lodEvery = (this._lodTick % 3) === 0;
     for (const n of this.npcs) {
       const r = n.r;
+      if (n.ride) { if (r.alive) this._rideFrame(n, dt, t); else this._leaveRide(n, false); continue; }   // v4.13：乘员跟随载具（不受距离 LOD）
       const far = ((n.x - px) * (n.x - px) + ((n.y || 0) - py) * ((n.y || 0) - py) + (n.z - pz) * (n.z - pz)) > 72 * 72;
       if (far) {
         if (!r.alive) {
@@ -133,9 +147,229 @@ export class NpcSystem {
         }
         continue;
       }
+      if (n.board) { this._boardMove(n, dt, t); if (n.board) this._pose(n, dt, t); continue; }   // v4.13：走向车门 → 入座
       if (n.kind === 'walk') this._walkNpc(n, dt, t);
       this._pose(n, dt, t);
     }
+    this._hailTick(dt, t);
+    this._updateNear(playerPos);
+  }
+
+  /* ══════════════ v4.13：NPC 交易 / 上车 交互 ══════════════ */
+  // 最近可交易的 NPC：街头行人（walk）或坐在停稳车里的乘客
+  nearest(pos, maxD = 2.5) {
+    if (!pos) return null;
+    let best = null, bd = maxD * maxD;
+    for (const n of this.npcs) {
+      const r = n.r; if (!r.alive || n.board) continue;
+      if (n.kind !== 'walk' && !n.ride) continue;
+      if (Math.abs((r.y || 0) - (pos.y || 0)) > 2.4) continue;
+      if (n.ride) {
+        const v = n.ride.veh; if (!v || !v.rb) continue;
+        const lv = v.rb.linvel(); if (Math.hypot(lv.x, lv.z) > 1.3) continue;   // 行驶中不能隔着车窗交易
+      }
+      const dx = r.x - pos.x, dz = r.z - pos.z; const d2 = dx * dx + dz * dz;
+      if (d2 < bd) { bd = d2; best = n; }
+    }
+    this.nearDist = best ? Math.sqrt(bd) : 99;
+    return best;
+  }
+
+  _updateNear(playerPos) {
+    const p = this.player;
+    if (!playerPos || !p || !p.alive || p.inVehicle) { this.nearNpc = null; this.nearDist = 99; return; }
+    const nn = this.nearest(playerPos, 2.5);
+    this.nearNpc = nn;
+    if (nn && this.vehicles) {   // 他身边（玩家 6m 内）最近的、还有空位的载具 → 交易面板「请他上车」
+      let v = null, vd = 36;
+      for (const vv of this.vehicles.vehicles) {
+        if (this.vehicles._isRemote(vv) || vv.heli) continue;
+        if (!this.vehicles.freeSeats(vv).length) continue;
+        const t = vv.rb.translation(); const d2 = (t.x - p.pos.x) ** 2 + (t.z - p.pos.z) ** 2;
+        if (d2 < vd) { vd = d2; v = vv; }
+      }
+      nn._nearVeh = v;
+    }
+  }
+
+  // 停车招呼：玩家把车停稳（<1.6 m/s）在路人 8.5m 内 → 路人主动走过来搭车
+  _hailTick(dt, t) {
+    const p = this.player, vs = this.vehicles;
+    if (!p || !vs) return;
+    const v = p.inVehicle;
+    if (!v || v.heli || !v.rb) return;
+    this._hailT = (this._hailT || 0) - dt; if (this._hailT > 0) return;
+    this._hailT = 0.4;
+    const lv = v.rb.linvel(); if (Math.hypot(lv.x, lv.z) > 1.6) return;
+    if (!vs.freeSeats(v).length) return;
+    const tr = v.rb.translation();
+    let best = null, bd = 8.5 * 8.5;
+    for (const n of this.npcs) {
+      if (n.kind !== 'walk' || n.ride || n.board || !n.r.alive) continue;
+      if (t < (n.rideCd || 0)) continue;
+      if (Math.abs((n.r.y || 0) - tr.y) > 2.4) continue;
+      const d2 = (n.x - tr.x) ** 2 + (n.z - tr.z) ** 2;
+      if (d2 < bd) { bd = d2; best = n; }
+    }
+    if (best) {
+      this._hailT = 1.6;
+      if (this._startBoard(best, v)) {
+        this.hud.notify(`👋 ${best.role || '路人'}：「捎我一段？」正朝你的车走来…`, 'info');
+        this.sfx.play('pickup', { vol: 0.35 });
+      }
+    }
+  }
+
+  // 交易面板「请他上车」按钮
+  inviteToVehicle(n) {
+    const vs = this.vehicles, p = this.player;
+    if (!vs || !p) return { ok: false, why: '载具系统未就绪' };
+    if (!n || !n.r.alive) return { ok: false, why: '对方现在没法上车' };
+    if (n.ride) return { ok: false, why: '已经在车上了' };
+    if (n.board) return { ok: false, why: '他正在往车那边走' };
+    let v = p.inVehicle || null;
+    if (!v) {
+      let bd = 6 * 6;
+      for (const vv of vs.vehicles) {
+        if (vs._isRemote(vv) || vv.heli) continue;
+        if (!vs.freeSeats(vv).length) continue;
+        const t = vv.rb.translation(); const d2 = (t.x - p.pos.x) ** 2 + (t.z - p.pos.z) ** 2;
+        if (d2 < bd) { bd = d2; v = vv; }
+      }
+    }
+    if (!v) return { ok: false, why: '附近 6m 内没有能坐的载具（先站到车旁）' };
+    if (v.heli) return { ok: false, why: '直升机座舱坐不下路人' };
+    if (!vs.freeSeats(v).length) return { ok: false, why: '车已经坐满了' };
+    if (!this._startBoard(n, v)) return { ok: false, why: '没找到空座位' };
+    this.sfx.play('click', { vol: 0.5 });
+    this.hud.notify(`👋 招呼 ${n.role || '路人'} 上车 —— 他正走向「${v.name}」`, 'kill');
+    return { ok: true };
+  }
+
+  _startBoard(n, v) {
+    const vs = this.vehicles; if (!vs || !v || !v.rb || n.ride || n.board) return false;
+    const seat = vs.freeSeat(v); if (seat < 0) return false;
+    const dp = vs.doorPoint(v, seat); if (!dp) return false;
+    n.board = { veh: v, seat, tx: dp.x, tz: dp.z, t: 0 };
+    n.pause = 0; n.r.flags = 8;
+    return true;
+  }
+
+  // 走向车门 → 到达后入座
+  _boardMove(n, dt, t) {
+    const r = n.r, b = n.board, v = b.veh, vs = this.vehicles;
+    if (!v || !v.rb || !r.alive) { n.board = null; if (!n.kind) n.kind = 'walk'; return; }
+    const dp = vs.doorPoint(v, b.seat) || { x: b.tx, z: b.tz };
+    const lv = v.rb.linvel(); const vspd = Math.hypot(lv.x, lv.z);
+    let dx = dp.x - n.x, dz = dp.z - n.z; const d = Math.hypot(dx, dz);
+    b.t += dt;
+    if (vspd > 2.5 || b.t > 11) { n.board = null; n.rideCd = t + 6; r.flags = 0; return; }   // 车又开走了 / 太久走不到 → 放弃
+    if (d < 0.8) { this._seatNow(n, v, b.seat, t, dp); return; }
+    const step = Math.min(3.2 * dt, d);
+    const pos = { x: n.x + dx / d * step, y: r.y, z: n.z + dz / d * step };
+    if (this.map.collideXZ) this.map.collideXZ(pos, 0.34, 1.75, 0.35);
+    n.x = pos.x; n.z = pos.z; r.x = pos.x; r.z = pos.z;
+    const want = Math.atan2(-dx, -dz);
+    let dy = want - r.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+    r.yaw += dy * Math.min(1, dt * 8);
+    if (this.map.floorHeight) { const fy = this.map.floorHeight(n.x, n.z, 0.3, r.y + 0.45); if (fy > -1000) { r.y = fy; n.y = fy; } }
+    r.group.position.set(r.x, r.y, r.z); r.group.rotation.y = r.yaw;
+    r.flags = 8;
+    // 卡住检测：被墙 / 路沿挡住走不动 → 已到车边就跨一步上车，否则放弃
+    const moved = Math.hypot(pos.x - (b.lx === undefined ? pos.x : b.lx), pos.z - (b.lz === undefined ? pos.z : b.lz));
+    b.lx = pos.x; b.lz = pos.z;
+    if (moved < step * 0.35) b.stuck = (b.stuck || 0) + 1; else b.stuck = 0;
+    if (b.stuck >= 6) {
+      if (d < 2.8) this._seatNow(n, v, b.seat, t, dp);
+      else { n.board = null; n.rideCd = t + 6; r.flags = 0; }
+    }
+  }
+
+  // 入座（到达车门 / 被挡在车旁）
+  _seatNow(n, v, seatIdx, t, dp) {
+    const vs = this.vehicles, r = n.r;
+    const seat = vs.addPassenger(v, n, seatIdx);
+    if (seat < 0) { n.board = null; n.rideCd = t + 6; r.flags = 0; return; }
+    n.board = null;
+    n.ride = { veh: v, seat, t0: t };
+    n.x = dp.x; n.z = dp.z; r.flags = 0;
+    this.hud.notify(`🚗 ${n.role || '路人'} 上了「${v.name}」（${vs.passengerCount(v)}/${vs.seatCount(v)}）`, 'kill');
+    this.sfx.play('pickup', { vol: 0.6 });
+  }
+
+  // 乘员每帧：贴到座位（跟随车体位姿 / 朝向车头 / 隐藏腿避免穿模）→ 坐姿
+  _rideFrame(n, dt, t) {
+    const r = n.r, rd = n.ride, v = rd.veh, vs = this.vehicles;
+    if (!v || !v.rb || !vs) { this._leaveRide(n, false); return; }
+    const L = vs._seats(v); const s = L[rd.seat] || L[0]; if (!s) { this._leaveRide(n, false); return; }
+    const t0 = v.rb.translation(), q0 = v.rb.rotation();
+    _v3.set(s.x, s.y, s.z).applyQuaternion(_q0.set(q0.x, q0.y, q0.z, q0.w));
+    const wx = t0.x + _v3.x, wy = t0.y + _v3.y, wz = t0.z + _v3.z;
+    r.x = wx; r.y = wy; r.z = wz; n.x = wx; n.y = wy; n.z = wz;
+    r.group.position.set(wx, wy, wz);
+    const fx = 2 * (q0.x * q0.z + q0.w * q0.y), fz = 1 - 2 * (q0.x * q0.x + q0.y * q0.y);
+    r.yaw = Math.atan2(-fx, -fz);
+    r.group.quaternion.set(q0.x, q0.y, q0.z, q0.w).multiply(_qFlip);
+    r.legL.visible = false; r.legR.visible = false;    // 腿部在车门以下 → 隐藏（否则从车底穿出来）
+    r.flags = 0;
+    this._pose(n, dt, t);
+  }
+
+  _ridePose(n, dt, t) {
+    const r = n.r, v = n.ride.veh;
+    const lv = v.rb ? v.rb.linvel() : null; const spd = lv ? Math.hypot(lv.x, lv.z) : 0;
+    const scared = spd > 13;
+    r.legL.rotation.x = 1.42; r.legR.rotation.x = 1.42; r.legL.rotation.z = -0.05; r.legR.rotation.z = 0.05;
+    r.arms.rotation.x = 0;
+    const wob = Math.sin(t * 2.1 + n.phase) * 0.04 + (spd > 2 ? Math.sin(t * 11) * 0.02 * Math.min(1, spd / 9) : 0);
+    if (scared) {   // 车速太快：双手举起抓扶手 / 撑顶棚
+      r.armL.rotation.x = 2.45 + wob; r.armR.rotation.x = 2.45 - wob; r.armL.rotation.z = 0.3; r.armR.rotation.z = -0.3;
+      if (r.armL.userData.fore) r.armL.userData.fore.rotation.x = 0.5;
+      if (r.armR.userData.fore) r.armR.userData.fore.rotation.x = 0.5;
+    } else {        // 正常：双手搭在腿上
+      r.armL.rotation.x = 0.62 + wob; r.armR.rotation.x = 0.62 - wob; r.armL.rotation.z = 0.2; r.armR.rotation.z = -0.2;
+      if (r.armL.userData.fore) r.armL.userData.fore.rotation.x = 0.78;
+      if (r.armR.userData.fore) r.armR.userData.fore.rotation.x = 0.78;
+    }
+    r.torso.rotation.z = Math.sin(t * 1.3 + n.phase) * 0.03;
+    r.headG.rotation.y = Math.sin(t * 0.9 + n.phase) * 0.3;   // 看窗外风景
+    r.headG.rotation.x = scared ? -0.12 : (r.headG.userData.tilt || 0);
+  }
+
+  // 离开座位（dropToGround=true 时放到车门旁地面并恢复步行路线）
+  _leaveRide(n, dropToGround) {
+    const rd = n.ride; if (!rd) return;
+    const v = rd.veh, vs = this.vehicles, r = n.r;
+    if (vs && v) vs.removePassenger(v, n);
+    n.ride = null; n.rideCd = (this.t || 0) + 8;
+    r.legL.visible = true; r.legR.visible = true;
+    if (dropToGround && v && v.rb && vs) {
+      const sp = vs.doorPoint(v, rd.seat) || { x: r.x, z: r.z };
+      let x = sp.x, z = sp.z;
+      if (this.map.collideXZ) { const pos = { x, y: 0, z }; this.map.collideXZ(pos, 0.36, 1.75, 0.3); x = pos.x; z = pos.z; }
+      let y = 0;
+      if (this.map.floorHeight) { const t1 = v.rb.translation(); const fy = this.map.floorHeight(x, z, 0.35, t1.y + 1.2); if (fy > -1000) y = fy; }
+      n.x = x; n.z = z; n.y = y;
+      r.x = x; r.y = y; r.z = z; r.flags = 0;
+      if (n.path && n.path.length) {   // 回到步行路线：找最近的路点继续走
+        let bi = 0, bd = 1e9;
+        for (let i = 0; i < n.path.length; i++) { const q = n.path[i]; const d2 = (q[0] - x) ** 2 + (q[1] - z) ** 2; if (d2 < bd) { bd = d2; bi = i; } }
+        n.pi = bi;
+      }
+      r.group.position.set(x, y, z);
+    }
+  }
+  dismount(n) {
+    if (!n || !n.ride) return false;
+    this._leaveRide(n, true);
+    this.sfx.play('click', { vol: 0.4 });
+    this.hud.notify(`${n.role || '路人'} 下了车`, '');
+    return true;
+  }
+  // 玩家下车时把所有乘客请下车
+  ejectAll(v) {
+    if (!v || !v.passengers || !v.passengers.length) return;
+    for (const p of v.passengers.slice()) if (p.n) this._leaveRide(p.n, true);
   }
 
   _walkNpc(n, dt, t) {
@@ -171,6 +405,11 @@ export class NpcSystem {
   // 姿态修正（在 remote.update 之后调用，覆盖其写入的腿 / 手臂角度）
   _pose(n, dt, t) {
     const r = n.r;
+    if (n.ride) {                       // v4.13：乘车坐姿（位置 / 朝向已由 _rideFrame 写好）
+      this._ridePose(n, dt, t);
+      if (r.painT > 0 && this.remote && this.remote.applyPainPose) this.remote.applyPainPose(r);
+      return;
+    }
     if (n.kind === 'sit') {
       // 坐姿：身体下沉 0.385m（臀部落在椅面），大腿前伸，双臂搭在桌面交替敲键盘，头偶尔左右看
       r.group.position.set(r.x, r.y - 0.385, r.z); r.group.rotation.y = r.yaw;

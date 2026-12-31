@@ -16,6 +16,7 @@ import { ROLES, ROLE_ORDER, DEFAULT_ROLE } from './roles.js';
 import { VehicleManager } from './vehicles.js';
 import { PoliceSystem } from './police.js';
 import { NpcSystem } from './npc.js';
+import { TradeSystem } from './trade.js';   // v4.13：NPC 交易（随身摊 / 买卖 / 好感 / 邀请上车）
 import { DestructSystem } from './destruct.js';   // v2.0：可破坏场景
 import { BuildSystem } from './build.js';        // v2.0：搭建掩体
 import { StorySystem } from './story.js';         // v2.6：故事模式《黑箱档案》
@@ -150,6 +151,13 @@ async function boot() {
   // —— v1.7：NPC 系统（办公室职员 / 前台 / 访客 + 街头行人；复用 remote 的市民便装模型）——
   G.npcs = new NpcSystem(G.remote, G.player, G.police, G.hud, G.sfx, G.map);
   G.npcs.items = G.items;   // v2.2：击杀 NPC → 生成可搜刮尸体
+  // —— v4.13：NPC 交易系统 + NPC 上车（乘员）——
+  G.trade = new TradeSystem(G.player, G.hud, G.items, G.sfx);
+  G.npcs.vehicles = G.vehicles; G.npcs.trade = G.trade;
+  G.vehicles.onPlayerExit = (v) => { if (G.npcs) G.npcs.ejectAll(v); };     // 玩家下车 → 乘客跟着下车
+  G.trade.onInvite = (n) => { const r = G.npcs.inviteToVehicle(n); if (!r.ok) { G.hud.notify(r.why, 'warn'); G.sfx.play('deny', { vol: 0.5 }); } };
+  G.trade.onDismount = (n) => { G.npcs.dismount(n); };
+  G.trade.onClose = () => { if (G.active && !overlayOpen()) { hidePause(); tryLock(); } };   // 关闭交易面板 → 重新锁定鼠标
   // —— v3.7：C4 爆破系统（按住左键埋设 3.2s → 35s 倒计时 → 爆炸；CT 按住 F 拆弹 5s）——
   G.c4 = new C4System(G);
   G.player.onPlantC4 = (pos) => { if (G.c4) G.c4.requestPlant(pos); };
@@ -218,7 +226,7 @@ async function boot() {
   G.player.lives = 5;
   G.doors = { near: (pos) => nearLockedDoor(pos || G.player.pos), open: openLockedDoor, use: tryUseLockedDoor };   // v2.3：调试 / 测试入口
   window.__CS3D = G;   // 调试入口
-  G.player.blocked = () => G.hud.buyOpen || G.hud.chatOpen || G.items.anyOpen();
+  G.player.blocked = () => G.hud.buyOpen || G.hud.chatOpen || G.items.anyOpen() || (G.trade && G.trade.isOpen);
 
   loadLanInfo();
   bindLanPanel();                    // v3.3：局域网联机平台面板（本机房间 / 发现的其他电脑 / 一键加入 / 手动地址）
@@ -315,7 +323,7 @@ function bindMenu() {
   $('btn-leave').addEventListener('click', (e) => { e.stopPropagation(); location.reload(); });
 }
 
-const overlayOpen = () => !!(G.hud && (G.hud.buyOpen || G.hud.chatOpen)) || !!(G.items && G.items.anyOpen());
+const overlayOpen = () => !!(G.hud && (G.hud.buyOpen || G.hud.chatOpen)) || !!(G.items && G.items.anyOpen()) || !!(G.trade && G.trade.isOpen);
 // v2.2：玩家当前站在哪块空地（内城废弃工地 / 外城各区空地）
 const lotAt = (x, z) => { const ls = (G.map && G.map.lots) || []; for (const L of ls) if (x > L.x0 && x < L.x1 && z > L.z0 && z < L.z1) return L; return null; };
 
@@ -350,6 +358,7 @@ function bindWorldInput() {
     const inInput = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
     if (inInput) return;
     if (G.hud.chatOpen) return;
+    if (G.trade && G.trade.isOpen) return;   // v4.13：交易面板打开时交给面板自己的按键处理（ESC / F 关闭）
     if (e.code === 'KeyI') {
       if (G.hud.buyOpen) return;
       e.preventDefault();
@@ -359,14 +368,14 @@ function bindWorldInput() {
     }
     if (e.code === 'Space' && G.story && G.story.active && G.story.dialogue) { e.preventDefault(); G.story.interact(); return; }
     if (e.code === 'KeyH') {
-      if (G.hud.buyOpen || G.items.anyOpen()) return;
+      if (G.hud.buyOpen || G.items.anyOpen() || (G.trade && G.trade.isOpen)) return;
       e.preventDefault();
       G.items.quickHeal();
       return;
     }
     // v3.1：Z = 快捷使用功能道具（指南针 / 御空锁 / 抓钩 / 隐身 …；想用指定道具就在背包 I 里点它）
     if (e.code === 'KeyZ') {
-      if (G.hud.buyOpen || G.items.anyOpen() || G.hud.chatOpen) return;
+      if (G.hud.buyOpen || G.items.anyOpen() || G.hud.chatOpen || (G.trade && G.trade.isOpen)) return;
       e.preventDefault();
       G.items.quickFunc();
       return;
@@ -382,10 +391,13 @@ function bindWorldInput() {
       if (G.items.lootOpen) { G.items.closeLoot(false); if (!G.items.anyOpen() && !document.pointerLockElement) relock(); return; }
       if (G.items.invOpen) return;
       if (G.vehicles.active) { G.vehicles.exit(); return; }
-      const v = G.vehicles.findNear(G.player);
-      if (v) { G.vehicles.enter(v); return; }
       const c = G.items.nearContainer;
       if (c) { G.items.startSearch(c); return; }                                // v1.7：搜索需要时间（进度条 + 双手翻找）
+      const v = G.vehicles.findNear(G.player);
+      const nearNpc = G.npcs && G.npcs.nearNpc;
+      const vd = v ? Math.hypot(v.rb.translation().x - G.player.pos.x, v.rb.translation().z - G.player.pos.z) : 99;
+      if (nearNpc && G.trade && G.npcs.nearDist <= vd) { G.trade.open(nearNpc); return; }   // v4.13：与路人 / 车内乘客交易（F）
+      if (v) { G.vehicles.enter(v); return; }
       const dr = nearLockedDoor(G.player.pos);                                  // v2.3：门禁卡刷开锁着的门
       if (G.services && G.services.tryUse()) return;                            // v2.8：在功能建筑柜台前办事（F）
       if (dr) { tryUseLockedDoor(dr); return; }
@@ -437,7 +449,7 @@ function updatePrompt() {
   const el = G.items && G.items.elPrompt; if (!el) return;
   if (G.spec) { if (_lastPrompt !== '') { _lastPrompt = ''; el.classList.add('hidden'); } return; }   // v3.3：观战不显示交互提示
   const p = G.player; let txt = '';
-  if (G.hud.buyOpen || G.hud.chatOpen || G.items.anyOpen()) txt = '';
+  if (G.hud.buyOpen || G.hud.chatOpen || G.items.anyOpen() || (G.trade && G.trade.isOpen)) txt = '';
   else if (G.vehicles.active) txt = G.vehicles.promptText ? G.vehicles.promptText() : `${G.vehicles.active.name} · 下车`;
   else if (!p.alive) txt = '';
   else if (p.sit) txt = G.citylife && G.citylife.promptText ? G.citylife.promptText() : '按 F 起身';
@@ -451,7 +463,10 @@ function updatePrompt() {
   else {
     const dr = nearLockedDoor(p.pos);
     const v = G.vehicles.findNear(p);
-    if (G.services && G.services.near) txt = G.services.promptText();       // v2.8：功能建筑柜台提示
+    const nearNpc = G.npcs && G.npcs.nearNpc;
+    const vdP = v ? Math.hypot(v.rb.translation().x - p.pos.x, v.rb.translation().z - p.pos.z) : 99;
+    if (nearNpc && G.npcs.nearDist <= vdP) txt = nearNpc.ride ? `💬 敲车窗与 ${nearNpc.role || '路人'} 交易（F）` : `💬 与 ${nearNpc.role || '路人'} 交易 / 招呼上车（F）`;   // v4.13
+    else if (G.services && G.services.near) txt = G.services.promptText();       // v2.8：功能建筑柜台提示
     else if (dr) txt = G.items.inv.count('keycard') ? `刷门禁卡打开「${dr.name}」（F · 消耗 1 张门禁卡）` : `${dr.name} · 已上锁 —— 需要「门禁卡」（保险柜 / 军需箱 / 尸体里能找到）`;
     else if (v) txt = `驾驶 ${v.name}`;
     else if (G.mode === 'trench' && G.trench && G.trench.active) {
@@ -461,7 +476,7 @@ function updatePrompt() {
     } else { const lot = lotAt(p.pos.x, p.pos.z); if (lot) txt = `空地 · ${lot.name || '废弃工地'}：按 V 打开搭建菜单（建筑材料 ×2 可搭掩体）`; }
   }
   // v3.1：有功能道具且当前无其他交互提示 → 提示 Z 键快捷使用
-  if (!txt && p.alive && !G.hud.buyOpen && !G.hud.chatOpen && !G.items.anyOpen() && !G.items.search && G.items.quickFuncName) {
+  if (!txt && p.alive && !G.hud.buyOpen && !G.hud.chatOpen && !G.items.anyOpen() && !(G.trade && G.trade.isOpen) && !G.items.search && G.items.quickFuncName) {
     const fn = G.items.quickFuncName(); if (fn) txt = `按 Z 使用功能道具：${fn}（背包 I 可选用其他道具）`;
   }
   if (txt === _lastPrompt) return;
@@ -1121,6 +1136,7 @@ function frame(now) {
     if (G.npcs) G.npcs.update(dt, t, G.player.pos);   // v1.7：NPC（职员坐姿打字 / 行人绕街区步行 / 被击杀后布娃娃 + 重生）；v2.5 传入玩家坐标做距离 LOD
     G.physics.update(dt);          // Rapier 固定步长 1/60 求解：动态道具 / 投掷物 / 弹壳 / 碎屑 / 布娃娃 / 载具
     G.items.update(dt, t);         // 搜刮容器标记旋转 + 最近容器检测 + 单人容器刷新
+    if (G.trade) G.trade.update(dt);   // v4.13：NPC 货摊补货 + 交易面板按钮状态刷新
     if (G.services) G.services.update(dt);   // v2.8：功能区最近柜台检测
     if (G.citylife) G.citylife.update(dt, t);
     if (G.roofpro) G.roofpro.update(dt, t);   // v4.8：屋顶电梯 / 防空炮操控   // v4.6：城市道具交互 / 消防栓水柱 / 洒水器 / 水洼 / 信号灯 / 水声

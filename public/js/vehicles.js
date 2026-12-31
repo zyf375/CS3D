@@ -226,8 +226,11 @@ export function buildModel(spec, kind) {
   } else if (kind === 'suv') {
     rb(W * 0.97, 0.58, hz * 1.95, 0.13, paint, 0, B + 0.36, 0);                        // 车身
     rb(W * 0.90, 0.10, 1.3, 0.04, paint, 0, B + 0.69, hz * 0.60, -0.03);                // 引擎盖
-    rb(W * 0.87, 0.64, 2.92, 0.09, paint, 0, B + 0.97, -0.42);                          // 座舱
-    rb(W * 0.90, 0.34, 2.56, 0.06, glass, 0, B + 1.0, -0.42);                           // 侧窗带
+    rb(W * 0.87, 0.20, 2.92, 0.06, paint, 0, B + 0.75, -0.42);                          // 座舱下半
+    rb(W * 0.85, 0.10, 2.90, 0.04, paint, 0, B + 1.225, -0.42);                         // 座舱上沿（窗框）
+    rb(W * 0.90, 0.34, 2.56, 0.06, glass, 0, B + 1.0, -0.42);                           // 侧窗带（镂空，可看窗内乘客）
+    for (const s of [-1, 1]) { addBox(g, 0.06, 0.34, 0.10, paint, s * hx * 0.87, B + 1.0, 1.0); addBox(g, 0.06, 0.34, 0.10, paint, s * hx * 0.87, B + 1.0, -1.84); }
+    rb(W * 0.80, 0.04, 2.80, 0.02, dark, 0, B + 0.865, -0.42);                          // 座舱内地板
     for (const s of [-1, 1]) { addBox(g, 0.03, 0.36, 0.09, paint, s * hx * 0.888, B + 1.0, 0.28); addBox(g, 0.03, 0.36, 0.08, paint, s * hx * 0.888, B + 1.0, -0.92); addBox(g, 0.03, 0.36, 0.09, paint, s * hx * 0.888, B + 1.0, -1.72); }
     rb(W * 0.86, 0.055, 0.50, 0.015, glass, 0, B + 1.0, hz * 0.72 - 0.27, -0.40);        // 前挡风
     rb(W * 0.88, 0.42, 0.06, 0.015, glass, 0, B + 1.0, -hz * 0.86, 0.12);               // 后窗
@@ -259,8 +262,11 @@ export function buildModel(spec, kind) {
   } else if (kind === 'pickup') {
     rb(W * 0.97, 0.56, hz * 1.97, 0.12, paint, 0, B + 0.33, 0);                        // 底盘车身
     rb(W * 0.90, 0.11, 1.32, 0.04, paint, 0, B + 0.655, hz * 0.66, -0.03);              // 引擎盖
-    rb(W * 0.87, 0.68, 1.85, 0.09, paint, 0, B + 0.96, 0.52);                           // 驾驶室
-    rb(W * 0.90, 0.34, 1.50, 0.06, glass, 0, B + 1.02, 0.52);                           // 侧窗带
+    rb(W * 0.87, 0.24, 1.85, 0.06, paint, 0, B + 0.74, 0.52);                           // 驾驶室下半
+    rb(W * 0.85, 0.10, 1.83, 0.04, paint, 0, B + 1.24, 0.52);                           // 驾驶室上沿（窗框）
+    rb(W * 0.90, 0.34, 1.50, 0.06, glass, 0, B + 1.02, 0.52);                           // 侧窗带（镂空）
+    for (const s of [-1, 1]) { addBox(g, 0.06, 0.34, 0.10, paint, s * hx * 0.87, B + 1.02, 1.36); addBox(g, 0.06, 0.34, 0.10, paint, s * hx * 0.87, B + 1.02, -0.34); }
+    rb(W * 0.80, 0.04, 1.76, 0.02, dark, 0, B + 0.865, 0.52);                           // 驾驶室内地板
     for (const s of [-1, 1]) { addBox(g, 0.03, 0.36, 0.09, paint, s * hx * 0.888, B + 1.02, 0.62); addBox(g, 0.03, 0.36, 0.08, paint, s * hx * 0.888, B + 1.02, -0.20); }
     rb(W * 0.86, 0.055, 0.52, 0.015, glass, 0, B + 1.02, 1.36, -0.36);                  // 前挡风
     rb(W * 0.86, 0.42, 0.06, 0.015, glass, 0, B + 1.02, -0.40, 0.10);                   // 后窗
@@ -296,7 +302,11 @@ export function buildModel(spec, kind) {
     rb(0.05, 0.07, 0.17, 0.028, dark, 0, B + 1.39, -0.1);
     plate(hz * 0.99, B + 0.2); plate(-hz * 1.02, B + 0.34);
   } else if (kind === 'van') {
-    rb(W * 0.97, 1.0, hz * 1.94, 0.12, paint, 0, B + 0.57, 0);                         // 大厢体
+    rb(W * 0.97, 0.65, hz * 1.94, 0.10, paint, 0, B + 0.395, 0);                       // 大厢体下半（窗以下）
+    rb(W * 0.97, 0.34, 1.41, 0.05, paint, 0, B + 0.89, 0.215);                         // 中段侧围（前门窗/后侧窗之间实心墙）
+    rb(W * 0.96, 0.34, 0.95, 0.05, paint, 0, B + 0.89, -1.88);                         // 后段侧围（后侧窗之后）
+    rb(W * 0.94, 0.05, hz * 1.9, 0.02, paint, 0, B + 1.06, -0.02);                     // 窗框上沿（贴车顶）
+    rb(W * 0.80, 0.04, hz * 1.6, 0.02, dark, 0, B + 0.71, -0.2);                       // 车厢内地板
     rb(W * 0.93, 0.3, 0.44, 0.08, paint, 0, B + 0.21, hz * 0.985);                     // 短车头
     rb(W * 0.88, 0.56, 0.055, 0.015, glass, 0, B + 0.86, hz * 0.925, -0.30);            // 大挡风
     rb(W * 0.975, 0.36, 0.95, 0.03, glass, 0, B + 0.90, hz * 0.58);                    // 前门窗
@@ -323,7 +333,10 @@ export function buildModel(spec, kind) {
   } else if (kind === 'bus') {
     // 城市公交「12 路」：低地板长车厢 + 侧窗带 + 腰线色带 + 线路牌 + 顶置空调 + 外伸大后视镜
     rb(W * 0.98, 0.5, hz * 1.97, 0.12, paint, 0, B + 0.32, 0);                         // 底盘裙边
-    rb(W * 0.985, 1.02, hz * 1.985, 0.10, paint, 0, B + 1.06, 0);                      // 车厢主体
+    rb(W * 0.985, 0.40, hz * 1.985, 0.07, paint, 0, B + 0.75, 0);                      // 车厢主体下半（窗以下）
+    rb(W * 0.95, 0.06, hz * 1.94, 0.02, paint, 0, B + 1.57, 0);                        // 窗框上沿（贴车顶）
+    rb(W * 0.96, 0.18, 0.08, 0.02, paint, 0, B + 1.0, -hz * 0.982);                    // 后围下横梁（后窗下方）
+    rb(W * 0.80, 0.04, hz * 1.8, 0.02, dark, 0, B + 0.955, 0);                         // 车厢内地板
     rb(W * 0.99, 0.60, hz * 1.90, 0.04, glass, 0, B + 1.24, 0.05);                     // 侧窗带
     for (const s of [-1, 1]) for (let i = 0; i < 7; i++) addBox(g, 0.035, 0.64, 0.11, paint, s * hx * 0.992, B + 1.24, -hz * 0.80 + i * hz * 0.27);  // 窗柱
     rb(W * 0.93, 0.84, 0.06, 0.02, glass, 0, B + 1.22, hz * 0.965, -0.08);            // 前挡风
@@ -357,7 +370,10 @@ export function buildModel(spec, kind) {
   } else if (kind === 'truck') {
     // 厢式货车「疾风」：独立驾驶室 + 大货厢 + 品牌字样 + 油箱 + 大轮弧
     rb(W * 0.96, 0.36, hz * 1.96, 0.06, dark, 0, B + 0.22, 0);                         // 大梁
-    rb(W * 0.96, 1.05, hz * 0.34, 0.09, paint, 0, B + 0.86, hz * 0.80);                // 驾驶室
+    rb(W * 0.96, 0.42, hz * 0.34, 0.07, paint, 0, B + 0.545, hz * 0.80);               // 驾驶室下半
+    rb(W * 0.94, 0.14, hz * 0.33, 0.05, paint, 0, B + 1.315, hz * 0.80);               // 驾驶室上沿（窗框）
+    for (const s of [-1, 1]) { addBox(g, 0.06, 0.50, 0.10, paint, s * hx * 0.955, B + 1.02, 3.02); addBox(g, 0.06, 0.50, 0.10, paint, s * hx * 0.955, B + 1.02, 1.80); }
+    rb(W * 0.80, 0.04, hz * 0.3, 0.02, dark, 0, B + 0.76, hz * 0.80);                  // 驾驶室内地板
     rb(W * 0.90, 0.55, 0.06, 0.02, glass, 0, B + 1.02, hz * 0.965, -0.16);             // 前挡风
     for (const s of [-1, 1]) rb(W * 0.02, 0.50, 0.62, 0.02, glass, s * hx * 0.955, B + 1.02, hz * 0.66);
     rb(W * 0.86, 0.10, hz * 0.33, 0.04, paint, 0, B + 1.42, hz * 0.80);                // 驾驶室顶
@@ -394,8 +410,11 @@ export function buildModel(spec, kind) {
     const blue = new THREE.MeshPhysicalMaterial({ color: 0x143a7a, metalness: 0.5, roughness: 0.3, clearcoat: 1 });
     rb(W * 0.97, 0.5, hz * 1.95, 0.12, paint, 0, B + 0.27, 0);
     rb(W * 0.90, 0.10, 0.98, 0.04, paint, 0, B + 0.555, hz * 0.60, -0.03);
-    rb(W * 0.86, 0.48, 2.02, 0.08, paint, 0, B + 0.72, -0.18);
-    rb(W * 0.90, 0.30, 1.76, 0.05, glass, 0, B + 0.80, -0.18);
+    rb(W * 0.86, 0.20, 2.02, 0.06, paint, 0, B + 0.58, -0.18);      // 座舱下半（车窗以下）
+    rb(W * 0.84, 0.06, 1.98, 0.03, paint, 0, B + 0.98, -0.18);      // 窗框上沿（车顶下方）
+    rb(W * 0.90, 0.30, 1.76, 0.05, glass, 0, B + 0.80, -0.18);      // 车窗玻璃（中间镂空 → 可看见乘客头肩）
+    for (const s of [-1, 1]) { addBox(g, 0.06, 0.32, 0.10, paint, s * hx * 0.86, B + 0.805, 0.72); addBox(g, 0.06, 0.32, 0.10, paint, s * hx * 0.86, B + 0.805, -1.08); }
+    rb(W * 0.80, 0.04, 1.72, 0.02, dark, 0, B + 0.665, -0.18);      // 座舱内地板（深色）
     for (const s of [-1, 1]) { addBox(g, 0.03, 0.32, 0.08, paint, s * hx * 0.888, B + 0.80, 0.32); addBox(g, 0.03, 0.32, 0.07, paint, s * hx * 0.888, B + 0.80, -0.62); }
     rb(W * 0.82, 0.05, 0.5, 0.015, glass, 0, B + 0.79, 0.72, -0.46);
     rb(W * 0.82, 0.42, 0.06, 0.015, glass, 0, B + 0.78, -1.08, 0.42);
@@ -436,8 +455,11 @@ export function buildModel(spec, kind) {
     // taxi：三厢轿车
     rb(W * 0.97, 0.5, hz * 1.95, 0.12, paint, 0, B + 0.27, 0);
     rb(W * 0.90, 0.10, 0.98, 0.04, paint, 0, B + 0.555, hz * 0.60, -0.03);
-    rb(W * 0.86, 0.48, 2.02, 0.08, paint, 0, B + 0.72, -0.18);
-    rb(W * 0.90, 0.30, 1.76, 0.05, glass, 0, B + 0.80, -0.18);
+    rb(W * 0.86, 0.20, 2.02, 0.06, paint, 0, B + 0.58, -0.18);      // 座舱下半（车窗以下）
+    rb(W * 0.84, 0.06, 1.98, 0.03, paint, 0, B + 0.98, -0.18);      // 窗框上沿（车顶下方）
+    rb(W * 0.90, 0.30, 1.76, 0.05, glass, 0, B + 0.80, -0.18);      // 车窗玻璃（中间镂空 → 可看见乘客头肩）
+    for (const s of [-1, 1]) { addBox(g, 0.06, 0.32, 0.10, paint, s * hx * 0.86, B + 0.805, 0.72); addBox(g, 0.06, 0.32, 0.10, paint, s * hx * 0.86, B + 0.805, -1.08); }
+    rb(W * 0.80, 0.04, 1.72, 0.02, dark, 0, B + 0.665, -0.18);      // 座舱内地板（深色）
     for (const s of [-1, 1]) { addBox(g, 0.03, 0.32, 0.08, paint, s * hx * 0.888, B + 0.80, 0.32); addBox(g, 0.03, 0.32, 0.07, paint, s * hx * 0.888, B + 0.80, -0.62); }
     rb(W * 0.82, 0.05, 0.5, 0.015, glass, 0, B + 0.79, 0.72, -0.46);
     rb(W * 0.82, 0.42, 0.06, 0.015, glass, 0, B + 0.78, -1.08, 0.42);
@@ -477,7 +499,7 @@ export function buildModel(spec, kind) {
     const wh = wheelParts(r, ww); g.add(wh.pivot);
     wheels.push({ ...wh, wx, wz });
   }
-  return { group: g, wheels };
+  return { group: g, wheels, glass };
 }
 // v2.2 直升机「海鹰」模型（机头朝 +Z；机身中心 = 原点；起落橇底在 y = -1.75）
 function buildHeliModel(g, spec) {
@@ -523,7 +545,7 @@ function buildHeliModel(g, spec) {
   // 舱门把手 / 侧面涂装条
   for (const sx of [-1, 1]) { const st = add(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.16, 2.4), ylw), false); st.position.set(sx * 1.2, -0.05, 0.2); }
   _mergeByMat(g);
-  return { group: g, wheels: [], rotor, tailRotor };
+  return { group: g, wheels: [], rotor, tailRotor, glass: glassM };
 }
 // 皮卡货斗里的货物（木箱 + 油桶 + 绑绳）
 function rboxCargo(g, B, rb) {
@@ -563,6 +585,9 @@ export class VehicleManager {
     this.myId = '';           // 本机玩家 id
     this._netAcc = 0;         // 上报节流
     this._netAccNum = 0;
+    // —— v4.13：NPC 乘员 ——
+    this.onPlayerExit = null; // 玩家下车时回调（main.js 注入 → 车上乘客一并下车）
+    this._passFreeT = 0;
   }
 
   /* ══════════════ v1.8：载具位置联机同步 ══════════════ */
@@ -732,6 +757,7 @@ export class VehicleManager {
       ...v, spec: v, rb: body, col, ctrl: null, group: model.group, wheels: [], defs: [], rotor: model.rotor, tailRotor: model.tailRotor,
       steer: 0, speed: 0, restY, occupied: false,
       net: { owner: '', ownerName: '', mode: '', cur: null, tgt: null, spd: 0, vx: 0, vz: 0 },
+      passengers: [], glass: model.glass || null, glassBase: model.glass ? model.glass.opacity : 0.78,   // v4.13：NPC 乘员
     };
     this.physics.bodyOwner.set(col.handle, { kind: 'vehicle', ref: veh });
     this.physics.vehicles.push({ rb: body, mass: v.mass, ref: veh });
@@ -777,6 +803,7 @@ export class VehicleManager {
       ...v, spec: v, rb: body, col, ctrl, group: model.group, wheels: model.wheels, defs,
       steer: 0, speed: 0, restY, suspRest, occupied: false,
       net: { owner: '', ownerName: '', mode: '', cur: null, tgt: null, spd: 0, vx: 0, vz: 0 },
+      passengers: [], glass: model.glass || null, glassBase: model.glass ? model.glass.opacity : 0.78,   // v4.13：NPC 乘员
     };
     this.physics.bodyOwner.set(col.handle, { kind: 'vehicle', ref: veh });
     this.physics.vehicles.push({ rb: body, mass: v.mass, ref: veh });
@@ -819,6 +846,79 @@ export class VehicleManager {
     return best;
   }
 
+  /* ══════════════ v4.13：NPC 乘员（座位表 / 上下车 / 玻璃） ══════════════ */
+  // 座椅表：车身局部坐标（车身中心为原点）。y = 人物 origin（头顶对齐侧窗上沿 → 只露头肩，身体被车门遮挡），side = 下车侧
+  seatLayout(v) {
+    const hx = v.hx, hz = v.hz, B = -v.hy, k = v.kind, TOP = 1.86, out = [];
+    const yWin = (top) => top - TOP;
+    if (k === 'heli') return out;                       // 直升机座舱球壳特殊，不载客
+    if (k === 'bus') {
+      const y = yWin(B + 1.50);
+      for (const z of [3.4, 2.2, 1.0, -0.2, -1.4, -2.6]) for (const s of [-1, 1]) out.push({ x: s * 0.72, y, z, side: s });
+      return out;
+    }
+    if (k === 'van') {
+      const y = yWin(B + 1.02);
+      out.push({ x: hx - 0.46, y, z: 1.30, side: 1 }, { x: -(hx - 0.46), y, z: 1.30, side: -1 });
+      out.push({ x: hx - 0.58, y, z: -0.95, side: 1 }, { x: -(hx - 0.58), y, z: -0.95, side: -1 });
+      return out;
+    }
+    if (k === 'suv') {
+      const y = yWin(B + 1.15);
+      for (const z of [0.22, -0.82]) for (const s of [-1, 1]) out.push({ x: s * (hx - 0.48), y, z, side: s });
+      return out;
+    }
+    if (k === 'pickup') {
+      const y = yWin(B + 1.17);
+      for (const z of [0.45, -0.12]) for (const s of [-1, 1]) out.push({ x: s * (hx - 0.50), y, z, side: s });
+      return out;
+    }
+    if (k === 'truck') {
+      const y = yWin(B + 1.25);
+      out.push({ x: hx - 0.46, y, z: 2.2, side: 1 }, { x: -(hx - 0.46), y, z: 2.2, side: -1 });
+      return out;
+    }
+    if (k === 'sports') { out.push({ x: 0.34, y: yWin(B + 0.73), z: -0.05, side: 1 }); return out; }
+    // 出租车 / 警车 / 轿车：副驾 + 后排两座
+    const y = yWin(B + 0.94);
+    out.push({ x: hx - 0.44, y, z: 0.20, side: 1 }, { x: hx - 0.44, y, z: -0.72, side: 1 }, { x: -(hx - 0.44), y, z: -0.72, side: -1 });
+    return out;
+  }
+  _seats(v) { return v._seats || (v._seats = this.seatLayout(v)); }
+  seatCount(v) { return this._seats(v).length; }
+  freeSeats(v) { const ps = (v && v.passengers) || []; const out = []; const L = this._seats(v); for (let i = 0; i < L.length; i++) if (!ps.some((p) => p.seat === i)) out.push(i); return out; }
+  freeSeat(v) { const f = this.freeSeats(v); return f.length ? f[0] : -1; }
+  // 世界坐标：把车体局部点转到世界
+  localToWorld(v, lx, ly, lz, out) {
+    const t = v.rb.translation(), q = v.rb.rotation();
+    const p = (out || new THREE.Vector3()).set(lx, ly, lz).applyQuaternion(q);
+    p.x += t.x; p.y += t.y; p.z += t.z;
+    return p;
+  }
+  addPassenger(v, n, idx) {
+    if (!v || !v.passengers) return -1;
+    const L = this._seats(v); if (!L.length) return -1;
+    if (idx === undefined || idx < 0) idx = this.freeSeat(v);
+    if (idx < 0 || idx >= L.length || v.passengers.some((p) => p.seat === idx)) return -1;
+    v.passengers.push({ n, seat: idx });
+    if (v.glass) v.glass.opacity = Math.min(v.glassBase || 0.78, 0.26);   // 载客 → 车窗更透，能看清窗内乘客
+    return idx;
+  }
+  removePassenger(v, n) {
+    if (!v || !v.passengers) return;
+    const i = v.passengers.findIndex((p) => p.n === n); if (i >= 0) v.passengers.splice(i, 1);
+    if (v.glass && !v.passengers.length) v.glass.opacity = v.glassBase || 0.78;
+  }
+  passengerCount(v) { return (v && v.passengers) ? v.passengers.length : 0; }
+  // 车门落点（车外地面点 x/z）
+  doorPoint(v, seatIdx) {
+    const L = this._seats(v); const s = L[seatIdx] || L[0]; if (!s) return null;
+    const side = s.side || (s.x >= 0 ? 1 : -1);
+    const lx = side * (v.hx + 0.95);
+    const w = this.localToWorld(v, lx, 0, s.z);
+    return { x: w.x, z: w.z };
+  }
+
   enter(v) {
     const p = this.player; if (!v || this.active || !p.alive) return false;
     this.active = v; v.occupied = true;
@@ -853,6 +953,7 @@ export class VehicleManager {
       if (t0.y - v.restY > 2.0) { this.hud.notify('直升机还在空中 —— 先按 Shift / C 降落再下机', 'warn'); this.sfx.play('deny', { vol: 0.5 }); return; }
     }
     this.active = null; v.occupied = false; p.inVehicle = null;
+    if (this.onPlayerExit) this.onPlayerExit(v, force);   // v4.13：玩家下车 → 乘客跟着下车
     // v1.8：联机 → 上报最终位姿 + 速度（别人那边恢复动态物理，车按惯性滑行后驻停）
     if (this.netSend && v.net.mode === 'mine') {
       const ps = this._pose(v);
@@ -1140,7 +1241,9 @@ export class VehicleManager {
   // 提示条文案（车速）
   promptText() {
     if (!this.active) return '';
-    if (this.active.heli) { const y = this.active.rb.translation().y - this.active.restY; return `${this.active.name} · 高度 ${Math.max(0, Math.round(y))}m · ${Math.round(Math.abs(this.speed) * 3.6)} km/h = 降落后下机 (F)`; }
-    return `${this.active.name} · ${Math.round(Math.abs(this.speed) * 3.6)} km/h = 下车 (F)`;
+    const pc = this.active.passengers ? this.active.passengers.length : 0;
+    const pax = pc ? ` · 👥 乘客 ×${pc}` : '';
+    if (this.active.heli) { const y = this.active.rb.translation().y - this.active.restY; return `${this.active.name}${pax} · 高度 ${Math.max(0, Math.round(y))}m · ${Math.round(Math.abs(this.speed) * 3.6)} km/h = 降落后下机 (F)`; }
+    return `${this.active.name}${pax} · ${Math.round(Math.abs(this.speed) * 3.6)} km/h = 下车 (F)`;
   }
 }
