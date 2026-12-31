@@ -3643,3 +3643,78 @@ v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 Capsu
 - 全程 **0 pageerror / 0 console error**。
 - 实拍截图：`v423-screenshots/01_背包_T视角_识破掺毒品.png`、`02_背包_CT视角_掺毒品被伪装.png`、`03_戒断发作_恶心眩晕画面.png`、`04_CT误服掺毒假药_中毒戒断.png`、`05_CT警力支援_巡警跟班.png`、`06_CT开局_警用配发与提示.png`。
 - 版本号 5 处：`server.js` `VERSION = '4.23'` + 顶注释 v4.23 行、`package.json` `4.23.0` + description、`start.js` 头注释 + 兜底版本、`public/index.html` tagline + footer。
+
+## 五十二、v4.24 网络层 3.0 —— 更稳 · 更人性化 · 更易用（`p2p.js` / `net.js` 整文件重写 · `server.js` / `main.js` / `index.html` / `style.css` 补丁）
+
+> 用户要求：继续优化网络层，让 P2P 以及各种各样的网络连接功能更为稳定、更为人性化、更为易使用。
+
+### 1. P2P 3.0 `public/js/p2p.js`（协议版 `version = 2`）
+
+| 机制 | 说明 |
+|---|---|
+| 无限退避重试 | `RETRY_DELAYS = [1.5, 2, 3, 5, 8, 12] s`（到顶后固定 12 s 一次，**永不放弃**）；旧版「试 3 次就永久放弃」取消；`want` 期望集合由 roster 驱动，只要对端还在房间且开着 P2P 就一直重试 |
+| 双向兜底 | 新目标：id 较小的一方立刻发 offer，id 较大的一方等 3 s 没等到 offer 也自己发起（旧版只看 id，反向被封就永远建不起来） |
+| offer 撞车消解 | 双方同时发 offer：impolite（id 较小）且自己 offer 在 4 s 内 → 坚持自己的（`stats.glare++`）；否则让路，按对方 offer 重建应答端 |
+| 应答端 sid 统一 | 应答端沿用发起方 offer 里的 `sid`，answer / ICE / bye 全部同 sid —— 发起方才会把 answer 认作本次握手的（这是 v4.24 实测发现并修掉的建连失败根因） |
+| ICE 断开快速恢复 | `disconnected/lost` → 不拆连接，先 `pc.restartIce()`（`stats.iceRestarts++`），3.5 s 仍 lost 才退避重建；恢复成功提示「ICE 快速恢复成功」 |
+| 建连超时 / failed | `connecting` 超 8 s、`failed` → 走退避重建，`stats.rebuilt++` |
+| 心跳 | 1 s 一次 ping / pong 算对等端 RTT；8 s 无消息判 lost |
+| 背压 + 丢帧 | `dc.bufferedAmount > 48 KB` 跳过这一帧（`stats.backpressured++`）；状态消息带序号 `q`，接收端统计 `lostIn / recvIn`，面板显示丢帧 |
+| 诊断 / 报告 | `diagnose(net)` 返回 `[{ok/warn/bad, 标题, 详情}]`；`report(net)` 生成纯文本报告（可一键复制） |
+| 关闭回执 `gone` | 服务器在目标已离开时回 `kind:'gone'` → 发起方秒清理该对等端（`stats.goneSignals++`，不再干等 12 s 超时） |
+| 新 API | `setStun(on)` · `forceRebuild(id)` · `rebuildAll()` · `diagnose(net)` · `report(net)` · `statsSummary()` 每对等端增 loss / attempts / cands(host·srflx·relay) / remoteCands / backpressure / iceRestartedAt / initiator |
+
+### 2. 客户端连接 `public/js/net.js`（整文件重写）
+
+- **状态机**：`idle → connecting → open → reconnecting → closed`，`status` 事件通知界面；`window offline` 置 `online=false`。
+- **指数退避 + 抖动**：250 ms → 5 s（±20% 抖动）；`nextRetryAt` 供界面显示「重连中 3s」。
+- **自适应看门狗**：判死阈值 `max(3500, RTT×4+1500) ms`；页面切后台（`document.hidden`）重置计时不误判；需连续 2 个周期静默才判僵死（修掉「加载卡顿时误重连」）。
+- **首次连接失败不自动重连**（旧版会空转泄漏）；成功连上后才记住 `everJoined`，断线自动 `rejoin` 带原 join 包 → 服务端按 IP 席位续接。
+- **发送背压**：`ws.bufferedAmount > 256 KB` 丢弃并返回 false。
+- **质量分级** `quality()`：good / fair / poor / offline（按 RTT · 抖动 · 丢包），面板与徽标同源。
+- **手动重连**：`reconnectNow(why, force)` —— `force=true` 时即使当前连着也强制断开重连（面板「🔌 重连服务器」按钮）。
+
+### 3. 服务器 `server.js`
+
+| 改动 | 说明 |
+|---|---|
+| 心跳 5 s | `HEARTBEAT_MS = 5000`，连续 2 轮无 pong 才 `terminate`（旧版 15 s 单次判死，弱网易误杀） |
+| `rtc` 信令 | 目标不存在 / 是观战 → 回 `{kind:'gone'}`；非法 kind 丢弃；限频 150 → **400 条/秒/玩家**（STUN 候选多也够用） |
+| **空房保留** | 最后一名玩家掉线 / 离开时不再立刻销毁房间：保留 `SEAT_TTL`（默认 180 s）等席位续接，期间 `tickRoom` 冻结回合进度；有人进来即解除保留继续原局；超时扫除。**修掉「单人掉线 → 房间关闭 → 重连变新 id / 命数清零」** |
+| 能力宣告 | welcome `net` 与 `/api/info` `feature` 增 `p2pVer: 2`、`hbMs: 5000` |
+
+### 4. 界面 `main.js` / `index.html` / `style.css`
+
+- **网络徽标 `#net-chip`**：可点击（`pointer-events:auto`），按质量变色（good 绿 / fair 黄 / poor 红 / offline 灰 + 呼吸动画）；文字显示 `P2P open/总 RTT`，服务器重连中显示 `重连中 3s`。
+- **F9 / 点徽标 → 网络面板 3.0**：质量条 + **健康度分**（0-100 合成）、服务器链路（状态 / 在线 / RTT / 抖动 / 丢包 / 重连次数 / 下次重试倒计时）、P2P 汇总（发 收 / 丢帧 / 重建 / ICE 恢复 / 背压丢帧）、**对等端表**（直连状态 / RTT / 丢帧 / 发-收 / 候选 host·srflx·relay / 来源）、5 个按钮 **🩺 网络诊断 · 🔄 重建 P2P · 🔌 重连服务器 · 📋 复制报告 · P2P 直连：开/关**、诊断结果区。面板 900 ms 重绘一次且内容哈希不变不替换 DOM（不打断按钮点击）；**点按钮 / 开面板走 `netForceRender()` 同步立即重绘**（CPU 档掉帧也能立刻看到反馈）。
+- **跨网段增强（STUN）**：主菜单新增 `#stun-check` 复选框，记忆到 `localStorage('cs3d_stun')`；开启后新握手 `iceServers` 带 `stun.l.google.com:19302 / stun.qq.com:3478 / stun.miwifi.com:3478`。
+- **房间码**：局域网面板显示 `IP:端口#房间号` 一键复制；手动连接框支持 `ip:port#room`、`?room=xx`、`/room`，省略端口自动补 `:8090`，连上自动跳转加入。
+- **人性化系统消息**：直连建立 / ICE 快速恢复成功 / P2P 闪断回退中继并后台恢复 / 第 n 次重试（约 x 秒后）/ 服务器重连成功（RTT x ms，席位与命数已自动续接）。
+
+### 5. 验证
+
+**A. 单页全流程（无头 Chromium + SwiftShader，CPU 档 1280×720，房间 `nettest`）**
+- 徽标 `q-good`，点徽标 / F9 立刻打开面板 → 点「网络诊断」立即出 3 条结论（WebRTC 可用 · 服务器链路已连接 RTT 14 ms · 房间里没有其他开启 P2P 的玩家）；「复制报告」生成完整文本报告；健康度 93。
+- 运行中开关 P2P：`en false → true`，`localStorage cs3d_p2p` 与 `p2pWanted` 同步。
+- 「🔌 重连服务器」：`reconnects 0 → 1`，重连后玩家 id **不变**（`558f3b4be085 → 558f3b4be085`，席位 / 命数续接成功）。
+- 直接 `ws.close()` 模拟异常掉线：`reconnecting:174 → open`（0.25 s 内恢复，`reconnects 2`），id **不变**（空房保留生效）。
+- `rtc` 发给不存在的目标 → `goneSignals 0 → 1`。
+- 连续 12 s 心跳兼容检查：`reconnects` 不增（心跳 5 s×2 未误判），RTT 3–4 ms / 抖动 4 / 丢包 0。
+- 全程 **0 pageerror / 0 console error**。
+
+**B. 双端真实 WebRTC 直连（两页各一条真 WebSocket + 真 `RTCPeerConnection`，源 IP 用 127.0.0.2 代理区分，房间 `p2ptest`）**
+- 建连：双方 `open 1 / total 1`，RTT 1–2 ms，ping/pong 正常，候选 host 1；`open` 事件各 1 次。
+- 状态通道：A `sendState ×5` → B 收到 5 帧（`recv 5 / rxBytes 205`，序号 q=1..5 连续，丢帧 0）。
+- `forceRebuild` → 双方重新 `open`（opens 2；B 侧 `iceRestarts 1 + glare 1` 自动收敛）。
+- `rebuildAll` → opens 3。
+- `bye` → 对端 `lost → retry → open` 自动重连（opens 4）。
+- STUN 开启后重建：候选 `host 1 / srflx 1`、`remoteCands 2`，仍成功直连；诊断显示「已直连：直连测试B · 候选[host 1 / srflx 1 / relay 0]」。
+- B 离开房间 → A `want 0 / total 0`，对等端自动清理；全程 0 pageerror。
+- 注：本机 8 GB 内存跑不动「两个完整游戏页」（每页渲染 ≈2.3 GB），故双端直连用轻量页加载同一份 `public/js/p2p.js` 实测 —— 信令、ICE、DataChannel 全是真的。
+
+**C. 实拍截图（`v424-screenshots/`）**
+- `01_主菜单_局域网平台房间码与STUN开关.png`
+- `02_F9网络面板_诊断_单人无对等端.png`
+- `03_重连后_网络面板归位.png`
+
+- 版本号 5 处：`server.js` `VERSION = '4.24'` + 顶注释 v4.24 行、`package.json` `4.24.0` + description、`start.js` 头注释 + 兜底版本、`public/index.html` tagline + footer。

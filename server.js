@@ -11,6 +11,7 @@
  *  - v4.21：T 组织产业楼 —— 新建 public/js/indbuilding.js（8 种产业据点改为真正可进入的楼房：地坪 / 墙 / 玻璃门 / 窗 / 屋顶造型 / 招牌 / 旗帜 / 光柱 / 室外道具 / 室内陈设 / 核心终端 + 碰撞盒），terror.js 接入
  *  - v4.22：CPU 极速渲染 —— engine.js detectGPU() 自动识别软件渲染并默认切到 cpu 画质档；新建 public/js/cpufast.js（Standard/Phong → Lambert 降级、点光限流 3 盏、扫描跳过不可见子树）；新建 public/js/fastworld.js（静态合批按 40m 格子烘成顶点色大网格 + 大地图三角按格拆块 + 角色远近 LOD 替身（远景单网格、原模型移出场景图）+ 动态刚体道具融成单网格 + 可破坏墙件碎后重烘 + 小物件组/可破坏件/上层楼体距离与视锥剔除）；main.js 主循环在 cpu 档对重逻辑分频（2/3 帧一次，累加 dt）；culling.js cpu 档关闭自适应分辨率**
  *  - v4.23：毒品 / 戒断系统 + 掺毒假药 + CT 补偿 —— status.js 新增 high_coke / high_meth / high_heroin / withdraw / nausea 与 DRUGS 表；items.js 新增可卡因 / 冰毒 / 海洛因 / 纳洛酮 / 掺毒止痛药（按阵营显示：T 识破 ⚠，CT 伪装成普通止痛药），T 产业楼室内加黑帮补给柜；player.js 毒瘾窗口 / 戒断到期（恶心 · 眩晕 · 掉血）· 复吸缓解 · CT 制式火力（伤害 +15% / 射速 +10% / 备弹 +40%）；copbuddy.js CT 城内警力支援（按 J 呼叫巡警跟班，最多 4 名）
+ *  - v4.24：网络层 3.0「更稳 · 更人性化 · 更易用」—— rtc 信令：目标已离开房间立刻回 gone（发起方秒清理，不再干等超时）· 信令限频 150→400 条/秒（STUN 候选多也够用）· WebSocket 心跳 15 秒 → 5 秒一轮、连续 2 轮没回 pong 才判死（死连接最迟 10 秒清掉）· welcome / /api/info 能力宣告增加 p2pVer:2 / snapHz / hbMs
 
  *  - v4.8：屋顶系统 3.0 —— 14 套屋面贴图；16 部外挂钢结构楼梯 + 10 部观光电梯直达屋顶；42 根屋顶避雷针；5 座可操控双联 37mm 屋顶防空炮
  *  - v4.19：任务交互 2.0 —— quest.js 新增 6 类任务目标与对应 3D 交互道具（terminal 终端 / valve 阀门 / rune 符石 / beacon 祭坛灯 / pedestal 基座 / battery 电池 / lantern 提灯 / generator 发电机）：interact 按住 F / mash 连按 F（0.55s 回落）/ multi 多点任意顺序 / seq 多点按序（错序全灭重来，带 Ⅰ~Ⅴ 标签）/ carry 搬运（F 抱起 → 按住 F 放置）/ zone 区域坚守 T 秒（可触发增援）；第 12~18 章全部改为多类型目标组合；HUD 进度条 + 进度文字
@@ -39,7 +40,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { LanDiscovery } = require('./lan-discovery');
 
-const VERSION = '4.23';
+const VERSION = '4.24';
 const PORT = parseInt(process.env.PORT || '8090', 10);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const TICK_MS = 50;               // 20Hz 逻辑帧
@@ -52,6 +53,7 @@ const BOX_LIMIT = 40;             // v2.3：房间内死亡掉落盒上限
 //       （同 IP 新连接会顶掉旧连接；离线席位保留 SEAT_TTL；CS3D_IP_SEAT=0 可关掉席位记忆，每次重进都是全新 5 条命）
 const IP_SEAT_RESUME = process.env.CS3D_IP_SEAT !== '0';
 const SEAT_TTL = +(process.env.CS3D_SEAT_TTL || 180);           // 离线席位保留秒数（超时释放，避免队伍命数被永不回来的席位拖住）
+const ROOM_HOLD_MS = SEAT_TTL * 1000;                            // v4.24：最后一名玩家掉线后房间不立刻销毁 —— 保留到席位超时（期间进度冻结），断线重连 / 刷新还能续接原局原命数
 const SEAT_TTL_MS = SEAT_TTL * 1000;
 const ROOM_MOVE_ENABLED = process.env.CS3D_ROOM_MOVE !== '0';    // v3.2：允许服务器改房间（/room、/move、HTTP /api/move）
 const WIN_REWARD = 3250;
@@ -285,6 +287,7 @@ function newId() { return crypto.randomBytes(6).toString('hex'); }
 class Room {
   constructor(id) {
     this.id = id;
+    this.holdUntil = 0;         // v4.24：无人在线时的保留截止时间（ms），0 = 正常
     this.players = new Map();   // id -> player
     this.phase = 'waiting';     // waiting | live | end（v2.3 起不再有 freeze 冻结期）
     this.round = 0;
@@ -718,6 +721,7 @@ class Room {
   }
 
   tickRoom(dt) {
+    if (this.players.size === 0) return;   // v4.24：房间保留期内（所有玩家都掉线 / 已离开）冻结回合推进，等有人回来续接再继续
     this.tick++;
     const now = Date.now();
 
@@ -837,7 +841,7 @@ function welcomeMsg(room, p, extra) {
   return Object.assign({
     t: 'welcome', id: p.id, room: room.id, team: p.team, name: p.name, role: p.role,
     resumed: false, seat: null,
-    net: { p2p: true, rtc: true, seatTtl: SEAT_TTL },               // v3.2：网络层能力宣告
+    net: { p2p: true, rtc: true, seatTtl: SEAT_TTL, p2pVer: 2, snapHz: 10, hbMs: HEARTBEAT_MS },   // v3.2 网络层能力宣告 · v4.24 加 P2P 协议版本 / 快照频率 / 心跳
     charms: Array.isArray(p.charms) ? p.charms : [],                // v3.5：本人佩戴的徽章（进房 / 续接时恢复）
     mode,                                                          // v2.6：房间玩法模式
     players: room.roster(),
@@ -947,6 +951,7 @@ function handleJoin(ws, msg) {
   ws.playerId = p.id;
   ws.roomId = room.id;
   room.players.set(p.id, p);
+  room.holdUntil = 0;   // v4.24：有人进来了，解除房间保留（继续原局 / 原回合）
   room.saveSeat(p);
 
   const alreadyRunning = room.phase !== 'waiting';
@@ -1676,15 +1681,17 @@ function onMessage(ws, raw) {
     }
     case 'rtc': {
       // P2P 信令：把 offer / answer / ICE candidate「用房间当信令聊天室」定向转给同房间的目标玩家
-      const to = String(msg.to || '');
+      // v4.24：目标已不在房间 → 立刻回一条 gone，让发起方马上清理该对等端（不再干等 12 秒超时）
+      const to = String(msg.to || '').slice(0, 40);
       const tgt = room.players.get(to);
-      if (!tgt || tgt.id === p.id) return;
+      const kind = String(msg.kind || '');
+      if (!to || tgt === p) return;
+      const sid = String(msg.sid || '').slice(0, 40);
+      if (!tgt || tgt.spec) { room.send(p, { t: 'rtc', from: to, kind: 'gone', sid, data: null }); return; }
       const nowR = Date.now();
       if (!p.rtcAt || nowR - p.rtcAt.t > 1000) p.rtcAt = { t: nowR, n: 0 };
-      if (++p.rtcAt.n > 150) return;                        // 信令限频：每玩家每秒最多 150 条
-      const kind = String(msg.kind || '');
+      if (++p.rtcAt.n > 400) return;                        // 信令限频：每玩家每秒最多 400 条（v4.24：STUN 候选较多时也够用）
       if (kind !== 'offer' && kind !== 'answer' && kind !== 'ice' && kind !== 'bye') return;
-      const sid = String(msg.sid || '').slice(0, 40);
       room.send(tgt, { t: 'rtc', from: p.id, fromName: p.name, kind, sid, data: msg.data });
       break;
     }
@@ -1709,7 +1716,7 @@ function onClose(ws) {
       room.players.delete(p.id);
       room.broadcast({ t: 'sys', text: `👁 观战者 ${p.name} 离开了（当前 ${room.specCount()} 人观战）` });
       console.log(`[room ${room.id}] 👁 观战者 ${p.name} 离开（观战 ${room.specCount()} 人 · 场上 ${room.humanCount()} 人）`);
-      if (room.players.size === 0) { rooms.delete(room.id); console.log(`[room ${room.id}] 房间已关闭`); }
+      if (room.players.size === 0) { room.holdUntil = Date.now() + ROOM_HOLD_MS; console.log(`[room ${room.id}] 无人在线：房间保留 ${Math.round(ROOM_HOLD_MS / 1000)}s 等待续接`); }
       else if (room.phase === 'live') room.tickRoom(0);
       roomsChanged();
       return;
@@ -1725,8 +1732,9 @@ function onClose(ws) {
     room.broadcast({ t: 'roster', players: room.roster() });
     console.log(`[room ${room.id}] - ${p.name} 剩余 ${room.players.size} 人（席位保留 ${p.lives} 命）`);
     if (room.players.size === 0) {
-      rooms.delete(room.id);
-      console.log(`[room ${room.id}] 房间已关闭`);
+      // v4.24：最后一名玩家离开 / 掉线 —— 房间不立刻销毁，保留 ROOM_HOLD_MS 等席位续接（期间进度冻结）
+      room.holdUntil = Date.now() + ROOM_HOLD_MS;
+      console.log(`[room ${room.id}] 无人在线：房间保留 ${Math.round(ROOM_HOLD_MS / 1000)}s 等待席位续接（第 ${room.round} 局 · ${room.phase}）`);
     } else if (room.phase === 'live') {
       room.tickRoom(0);   // 立即重新判定回合胜负（v3.2：离线席位仍计入队伍命数，不会因为有人刷新 / 掉线就误判团灭）
     }
@@ -1743,7 +1751,7 @@ const server = http.createServer((req, res) => {
   if (u.pathname === '/api/info') {
     const body = JSON.stringify({ ips: lanIPs(), port: PORT, version: VERSION,
       lan: { nodeId: NODE_ID, name: NODE_NAME, udpPort: lan.udpPort, discovery: !!lan.sock },
-      feature: { p2p: true, rtc: true, seatResume: IP_SEAT_RESUME, seatTtl: SEAT_TTL, roomMove: ROOM_MOVE_ENABLED, spec: true, lanDiscovery: true, snapHz: 10 },
+      feature: { p2p: true, rtc: true, p2pVer: 2, seatResume: IP_SEAT_RESUME, seatTtl: SEAT_TTL, roomMove: ROOM_MOVE_ENABLED, spec: true, lanDiscovery: true, snapHz: 10, hbMs: HEARTBEAT_MS },
       rooms: [...rooms.values()].map(r => ({ id: r.id, players: r.humanCount(), specs: r.specCount(), phase: r.phase, round: r.round, mode: r.mode || 'classic', seats: r.seats.size, names: [...r.players.values()].filter(x => !x.spec).map(p => p.name) })), time: Date.now() });
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end(body);
@@ -1798,28 +1806,45 @@ const server = http.createServer((req, res) => {
 
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
 wss.on('connection', (ws, req) => {
-  ws.isAlive = true;
+  ws.isAlive = true; ws.missed = 0;
   ws.ip = normIp(req && req.socket ? req.socket.remoteAddress : '');   // v2.4：记录来源 IP（同 IP 一局只能进一次）
-  ws.on('pong', () => { ws.isAlive = true; });
+  ws.on('pong', () => { ws.isAlive = true; ws.missed = 0; });
   ws.on('message', (data) => onMessage(ws, data.toString()));
   ws.on('close', () => onClose(ws));
   ws.on('error', () => {});
 });
 
 // 每 50ms 驱动所有房间
+let _lastHoldSweep = 0;
 setInterval(() => {
   const dt = TICK_MS / 1000;
+  const nowS = Date.now();
   for (const room of rooms.values()) room.tickRoom(dt);
+  // v4.24：每秒清理一次超过保留期的空房间（席位也一并过期）
+  if (nowS - _lastHoldSweep > 1000) {
+    _lastHoldSweep = nowS;
+    for (const [id, room] of [...rooms]) {
+      if (room.players.size === 0 && room.holdUntil && nowS > room.holdUntil) {
+        rooms.delete(id);
+        console.log(`[room ${id}] 保留期结束，房间已关闭`);
+        roomsChanged();
+      }
+    }
+  }
 }, TICK_MS);
 
-// 心跳检测（清理僵尸连接）
+// 心跳检测（清理僵尸连接）—— v4.24：15 秒一轮 → 5 秒一轮，连续 2 轮没回 pong 才判死（死连接最迟 10 秒清掉，比原来快 3 倍）
+const HEARTBEAT_MS = 5000;
 setInterval(() => {
   for (const ws of wss.clients) {
-    if (ws.isAlive === false) { try { ws.terminate(); } catch (e) {} continue; }
+    if (ws.isAlive === false) {
+      ws.missed = (ws.missed || 0) + 1;
+      if (ws.missed >= 2) { try { ws.terminate(); } catch (e) {} continue; }
+    }
     ws.isAlive = false;
     try { ws.ping(); } catch (e) {}
   }
-}, 15000);
+}, HEARTBEAT_MS);
 
 server.listen(PORT, '0.0.0.0', () => {
   const ips = lanIPs();

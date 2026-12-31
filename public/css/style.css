@@ -489,7 +489,11 @@ kbd { font-family: var(--mono); font-size: 11.5px; padding: 3px 7px; border-radi
 .p2p-label input { margin-top: 2px; accent-color: #3ee6ff; width: 15px; height: 15px; flex: none; }
 .p2p-label b { color: #3ee6ff; font-family: var(--mono); letter-spacing: .5px; }
 
-#net-chip { position: absolute; right: 14px; top: 88px; display: flex; align-items: center; gap: 6px; padding: 4px 10px 4px 8px; border-radius: 10px; background: rgba(6, 12, 20, .78); border: 1px solid rgba(120, 200, 255, .3); font-family: var(--mono); font-size: 11.5px; color: #cfe6f5; letter-spacing: .4px; pointer-events: none; }
+#net-chip { position: absolute; right: 14px; top: 88px; display: flex; align-items: center; gap: 6px; padding: 4px 10px 4px 8px; border-radius: 10px; background: rgba(6, 12, 20, .78); border: 1px solid rgba(120, 200, 255, .3); font-family: var(--mono); font-size: 11.5px; color: #cfe6f5; letter-spacing: .4px; pointer-events: auto; cursor: pointer; z-index: 47; transition: border-color .2s, box-shadow .2s; }
+#net-chip:hover { border-color: rgba(62, 230, 255, .85); box-shadow: 0 0 12px rgba(62, 230, 255, .35); }
+#net-chip.q-good { border-color: rgba(109, 255, 156, .55); } #net-chip.q-fair { border-color: rgba(255, 194, 61, .6); } #net-chip.q-poor { border-color: rgba(255, 93, 93, .7); box-shadow: 0 0 12px rgba(255, 93, 93, .3); } #net-chip.q-offline { border-color: rgba(255, 93, 93, .9); animation: np-blink 1s infinite; }
+@keyframes np-blink { 50% { opacity: .45; } }
+#net-chip .nc-state { color: #ff8f6b; font-weight: 700; }
 #net-chip.hidden { display: none; }
 #net-chip .nc-dot { width: 7px; height: 7px; border-radius: 50%; background: #7c8a99; display: inline-block; }
 #net-chip .nc-dot.ok { background: #6dff9c; box-shadow: 0 0 8px #6dff9c; }
@@ -513,6 +517,22 @@ kbd { font-family: var(--mono); font-size: 11.5px; padding: 3px 7px; border-radi
 #net-panel .np-ok { color: #6dff9c; font-style: normal; }
 #net-panel .np-mid { color: #ffc23d; font-style: normal; }
 #net-panel .np-bad { color: #ff5d5d; font-style: normal; }
+#net-panel { pointer-events: auto; z-index: 46; }
+#net-panel .np-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#net-panel .np-btns .btn { padding: 4px 9px; font-size: 11px; }
+#net-panel .np-btns .btn.on { border-color: #6dff9c; color: #6dff9c; }
+#net-panel .np-diag { margin-top: 8px; display: flex; flex-direction: column; gap: 3px; max-height: 168px; overflow-y: auto; padding-right: 2px; }
+#net-panel .np-diag .dg-row { display: flex; gap: 6px; font-size: 11px; line-height: 1.4; padding: 3px 6px; border-radius: 6px; background: rgba(3, 10, 18, .55); border-left: 2px solid #7c8a99; }
+#net-panel .np-diag .dg-row b { flex: none; font-weight: 700; }
+#net-panel .np-diag .dg-row.ok { border-left-color: #6dff9c; } #net-panel .np-diag .dg-row.ok b { color: #6dff9c; }
+#net-panel .np-diag .dg-row.warn { border-left-color: #ffc23d; } #net-panel .np-diag .dg-row.warn b { color: #ffc23d; }
+#net-panel .np-diag .dg-row.bad { border-left-color: #ff5d5d; } #net-panel .np-diag .dg-row.bad b { color: #ff5d5d; }
+#net-panel .np-diag .dg-row span { flex: 1; color: #cfe6f5; word-break: break-word; }
+#net-panel .np-qbar { display: flex; align-items: center; gap: 8px; margin: 6px 0 4px; font-size: 11px; color: #cfe6f5; }
+#net-panel .np-qbar .qb { flex: 1; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+#net-panel .np-qbar .qb i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #6dff9c, #3ee6ff); }
+#net-panel .np-tag { display: inline-block; padding: 0 5px; border-radius: 4px; background: rgba(62, 230, 255, .16); color: #3ee6ff; font-family: var(--mono); font-size: 10.5px; margin-left: 4px; }
+.p2p-label.p2p-sub { margin-top: 5px; padding-left: 22px; opacity: .86; font-size: 12px; }
 @media (max-width: 900px) { #net-chip { top: 72px; right: 8px; } #net-panel { width: min(430px, 92vw); right: 8px; top: 100px; } }
 
 /* ══════════════════ v3.3：局域网联机平台面板（主菜单） ══════════════════ */

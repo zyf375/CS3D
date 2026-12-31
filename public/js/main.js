@@ -223,6 +223,9 @@ async function boot() {
   // v3.2：P2P 直连开关（默认开启；跨网段 / 浏览器禁用 WebRTC 时可关掉改走服务器中继）
   G.p2pWanted = LS.get('p2p', true) !== false;
   const p2pCk = $('p2p-check'); if (p2pCk) { p2pCk.checked = G.p2pWanted; p2pCk.addEventListener('change', () => { G.p2pWanted = p2pCk.checked; LS.set('p2p', G.p2pWanted); }); }
+  // v4.24：跨网段增强（STUN）开关 —— 同一 Wi-Fi 不需要；跨路由器 / 手机热点互连时勾上
+  G.stunWanted = LS.get('stun', false) === true;
+  const stunCk = $('stun-check'); if (stunCk) { stunCk.checked = G.stunWanted; stunCk.addEventListener('change', () => { G.stunWanted = stunCk.checked; LS.set('stun', G.stunWanted); if (G.p2p) G.p2p.setStun(G.stunWanted); }); }
 
   bindMenu();
   bindPointer();
@@ -264,6 +267,7 @@ async function boot() {
 
   loadLanInfo();
   bindLanPanel();                    // v3.3：局域网联机平台面板（本机房间 / 发现的其他电脑 / 一键加入 / 手动地址）
+  bindNetUi();                       // v4.24：网络徽标可点击 + F9 面板按钮（诊断 / 重建 P2P / 重连服务器 / 复制报告 / P2P 开关）
   refreshLanPanel();
   _lanTimer = setInterval(() => { const m = $('menu'); if (m && !m.classList.contains('hidden') && !G.active) refreshLanPanel(); }, 2500);
 
@@ -394,7 +398,7 @@ function bindWorldInput() {
   const relock = () => { setTimeout(() => { tryLock(); }, 40); };
   window.addEventListener('keydown', (e) => {
     if (!G.active || !G.player) return;
-    if (e.code === 'F9') { e.preventDefault(); G.netPanelOpen = !G.netPanelOpen; G.netHudT = 0; return; }   // v3.2：F9 开关网络状态面板
+    if (e.code === 'F9') { e.preventDefault(); G.netPanelOpen = !G.netPanelOpen; netForceRender(); if (G.netPanelOpen && document.pointerLockElement) { try { document.exitPointerLock(); } catch (err) {} } return; }   // v3.2：F9 开关网络状态面板（v4.24：打开时自动解锁鼠标，方便直接点按钮）
     if (e.code === 'F10') { e.preventDefault(); toggleCullHud(); return; }   // v4.20：F10 开关渲染剔除/帧率面板
     const inInput = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
     if (inInput) return;
@@ -658,10 +662,16 @@ async function enterGame(solo) {
   G.player.setRole(roleSel);
   // v3.2：P2P 直连管理器 —— 收到对等端状态 → remote.applyP2PState；建连 / 断开状态变化 → 写系统消息
   G.p2p = new P2PManager({
+    stun: !!G.stunWanted,
     onState: (from, msg) => { if (G.remote) G.remote.applyP2PState((msg && msg.id) || from, msg, performance.now()); },
-    onStatus: (id, state) => {
-      if (state === 'open') { const r = G.remote && G.remote.players.get(id); G.hud.addChat(null, `⇄ P2P 直连已建立：${r ? r.info.name : id.slice(0, 6)}`, 'sys'); }
-      else if (state === 'lost' && G.net && G.net.connected) { const r = G.remote && G.remote.players.get(id); G.hud.addChat(null, `⇄ P2P 断开（自动回退服务器中继）：${r ? r.info.name : id.slice(0, 6)}`, 'sys'); }
+    onStatus: (id, state, info) => {
+      const r = G.remote && G.remote.players.get(id);
+      const nm = r ? r.info.name : ((info && info.pr && info.pr.name) || id.slice(0, 6));
+      // v4.24：状态消息人性化 —— 建连 / 快速恢复 / 断线回退 / 重试进度 / 放弃
+      if (state === 'open') G.hud.addChat(null, info && info.pr && info.pr.iceRestartedAt ? `⇄ P2P 已恢复直连：${nm}（ICE 快速恢复成功）` : `⇄ P2P 直连已建立：${nm}（延迟更低，状态走点对点）`, 'sys');
+      else if (state === 'connecting' && info && info.recovered) G.hud.addChat(null, `⇄ P2P 正在恢复：${nm}…`, 'sys');
+      else if (state === 'lost' && G.net && G.net.connected) G.hud.addChat(null, `⇄ P2P 闪断：${nm} —— 已自动回退服务器中继，同时后台尝试 ICE 快速恢复…`, 'sys');
+      else if (state === 'retry') G.hud.addChat(null, `⇄ P2P 重连 ${nm}：第 ${info && info.attempt || 1} 次（约 ${((info && info.wait || 1500) / 1000).toFixed(1)} 秒后，期间走服务器中继）`, 'sys');
     },
   });
   if (specWanted) { try { G.p2p.closeAll(); G.p2p.setEnabled(false); } catch (e) {} G.p2p = null; G.hud.setHint('正在以观战身份进入房间…', 5); }   // v3.3：观战不需要 P2P 状态通道
@@ -821,8 +831,9 @@ function wireNet(net) {
     G.myId = m.id; G.team = m.team; G.phase = (m.round && m.round.phase) || 'waiting';
     G.hud.roomId = m.room; G.myName = m.name;
     // v3.2：P2P 直连 —— 用房间当信令聊天室；向服务器宣告自己支持 P2P，按 roster 建立 mesh
+    G._roster = m.players || [];
     if (G.p2p) {
-      G.p2p.setNet(net); G.p2p.setMyId(m.id);
+      G.p2p.setNet(net); G.p2p.setMyId(m.id); G.p2p.setStun(!!G.stunWanted);
       const p2pOn = G.p2p.setEnabled(G.p2pWanted);
       G.p2p.updateRoster(m.players || []);
       if (p2pOn) net.send({ t: 'p2p', on: true });
@@ -897,6 +908,7 @@ function wireNet(net) {
   });
   net.on('roster', (m) => {
     G.hud.setRoster(m.players);
+    G._roster = m.players || [];   // v4.24：缓存名单（运行中开关 P2P 时用它重建）
     if (G.p2p) G.p2p.updateRoster(m.players);   // v3.2：玩家进出 → 建立 / 关闭 P2P 直连
     const ids = new Set(m.players.map(p => p.id));
     for (const p of m.players) if (p.id !== G.myId) G.remote.upsert(p.id, p);
@@ -1085,7 +1097,17 @@ function wireNet(net) {
     }
   });
   net.on('roundReward', (m) => G.hud.roundReward(m.win, m.reward, m.streak));
+  net.on('status', (info) => {
+    // v4.24：连接状态机 —— 断线 / 重连成功都给玩家明确反馈（徽标同步变色）
+    if (!G.active || G.solo || !info) return;
+    if (info.state === 'open' && G._netWasDown) {
+      G._netWasDown = false;
+      G.hud.addChat(null, `✅ 服务器重新连接成功（RTT ${net.rtt} ms）—— 席位与命数已自动续接`, 'sys');
+      G.hud.notify('✅ 已重新连接服务器', 'kill');
+    } else if (info.state === 'reconnecting') G._netWasDown = true;
+  });
   net.on('close', () => {
+    G._netWasDown = true;
     if (G.active && !G.solo) G.hud.setHint('与服务器的连接已断开，正在自动重连（重连后按 IP 席位续接命数）…', 8);
     // v3.2：P2P 直连不跟着断 —— WebSocket 重连期间对等端仍能互相收到位置；重连后如果席位复用同一个玩家 id，P2P 连接原样续用
   });
@@ -1118,12 +1140,14 @@ async function refreshLanPanel() {
 }
 function renderLanPanel(j) {
   const self = j.self || {}, nodes = j.nodes || [];
+  const roomNow = (($('room-input') && $('room-input').value || '').trim() || 'main').slice(0, 16);
   const addr = `${(self.ips && self.ips[0]) || location.hostname || '127.0.0.1'}:${self.port || location.port || 8090}`;
-  const codeEl = $('lan-code'); if (codeEl) codeEl.textContent = addr;
+  const addrCode = `${addr}#${roomNow}`;   // v4.24：房间码 = ip:port#房间名（发给对方，粘贴到「手动连接」就能直达该房间）
+  const codeEl = $('lan-code'); if (codeEl) codeEl.textContent = addrCode;
   const selfEl = $('lan-self');
   if (selfEl) {
     const disc = self.discovery ? `<b>● 正在广播</b>（UDP ${self.udpPort || 45654} · 每 2 秒一次）` : `<span class="ls-warn">○ 未广播</span>（局域网发现套接字未启动，可用手动 IP:端口 连接）`;
-    selfEl.innerHTML = `🖥 本机节点：<b>${escHtml(self.name || 'CS3D 电脑')}</b> · <span class="ls-id">节点 ID ${escHtml(self.nodeId || '-')}</span> · ${disc} · 版本 v${escHtml(j.version || '3.3')}<br>联机地址：<span class="ls-id">http://${escHtml(addr)}/</span> · 同一 Wi-Fi 下的其他电脑打开 CS3D 后会在右侧自动看到这台电脑和它的房间；也可以把上面的房间码 / 地址发给对方手动连接`;
+    selfEl.innerHTML = `🖥 本机节点：<b>${escHtml(self.name || 'CS3D 电脑')}</b> · <span class="ls-id">节点 ID ${escHtml(self.nodeId || '-')}</span> · ${disc} · 版本 v${escHtml(j.version || '3.3')}<br>联机地址：<span class="ls-id">http://${escHtml(addr)}/</span> · 同一 Wi-Fi 下的其他电脑打开 CS3D 后会在右侧自动看到这台电脑和它的房间；也可以把上面的<span class="ls-id">房间码 ${escHtml(addrCode)}</span> 发给对方，粘贴到右下「手动连接」就能直达这个房间`;
   }
   const lr = $('lan-local-rooms');
   if (lr) {
@@ -1152,9 +1176,9 @@ function bindLanPanel() {
     const t = e.target.closest('button'); if (!t) return;
     if (t.id === 'btn-lan-refresh') { refreshLanPanel(); return; }
     if (t.id === 'btn-lan-copy') {
-      const txt = ($('lan-code') && $('lan-code').textContent) || location.host;
+      const txt = ($('lan-code') && $('lan-code').textContent) || (location.host + '#' + ((($('room-input') || {}).value || 'main').trim() || 'main'));
       try { navigator.clipboard.writeText(txt); } catch (err) {}
-      t.textContent = '已复制'; setTimeout(() => { t.textContent = '复制'; }, 1200);
+      t.textContent = '✅ 已复制房间码'; setTimeout(() => { t.textContent = '复制'; }, 1400);
       return;
     }
     if (t.dataset.lanLocal) { const ri = $('room-input'); if (ri) ri.value = t.dataset.lanLocal; const sc = $('spec-check'); if (sc) sc.checked = false; enterGame(false); return; }
@@ -1172,12 +1196,18 @@ function bindLanPanel() {
   });
   const manBtn = $('btn-lan-manual');
   if (manBtn) manBtn.addEventListener('click', () => {
-    let a = (($('lan-manual-addr').value || '').trim());
-    if (!a) { G.hud.notify('请输入对方的 IP:端口（例：192.168.1.23:8090）', 'warn'); return; }
-    a = a.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+    // v4.24：支持整段房间码 / 网址直接粘贴 —— 192.168.1.23:8090#sq1 · http://192.168.1.23:8090/?room=sq1 · 192.168.1.23:8090/sq1
+    let raw = (($('lan-manual-addr').value || '').trim());
+    if (!raw) { G.hud.notify('请输入对方的房间码（例：192.168.1.23:8090#lan1）或 IP:端口', 'warn'); return; }
+    let room = '', a = raw;
+    const mHash = a.match(/^(.*?)#(.+)$/); if (mHash) { a = mHash[1]; room = mHash[2]; }
+    a = a.replace(/^https?:\/\//i, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
+    const mQ = raw.match(/[?&]room=([^&#]+)/i); if (mQ) room = decodeURIComponent(mQ[1]);
+    const mSlash = a.match(/^([^/]+)\/(.+)$/); if (mSlash && !/^\d+$/.test(mSlash[2])) { a = mSlash[1]; room = room || mSlash[2]; }
     if (!/:\d+$/.test(a)) a += ':8090';
+    room = (room || 'main').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 16) || 'main';
     const wantSpec = ($('spec-check') && $('spec-check').checked) ? '&spec=1' : '';
-    location.href = `http://${a}/?autojoin=1${wantSpec}`;
+    location.href = `http://${a}/?room=${encodeURIComponent(room)}&autojoin=1${wantSpec}`;
   });
 }
 
@@ -1196,7 +1226,65 @@ function sendState() {
   if (G.p2p && G.p2p.enabled) G.p2p.sendState({ x, y, z, yaw, pitch, f, w, hp: Math.round(p.hp), armor: Math.round(p.armor || 0), helmet: p.helmet ? 1 : 0, alive: p.alive ? 1 : 0, team: G.team });
 }
 
-/* v3.2：网络状态 HUD（#net-chip 常驻小徽标 + F9 详细面板） */
+/* ══════════════════════════ v4.24 网络状态 HUD 3.0 ══════════════════════════
+ *   #net-chip 常驻徽标：可点击（开/关面板）· 按网络质量变色 · 断线显示「重连中 x 秒」倒计时
+ *   #net-panel 详细面板（F9 / 点徽标）：链路质量条 + 统计 + 对等端表 + 一排操作按钮
+ *     🩺 网络诊断 · 🔄 重建 P2P · 🔌 重连服务器 · 📋 复制报告 · P2P 开/关（运行中热切换）
+ */
+function netQualityInfo(net) {
+  const q = net.connected ? net.quality() : 'offline';
+  const map = { good: ['优秀', '#6dff9c'], fair: ['一般', '#ffc23d'], poor: ['差', '#ff5d5d'], offline: ['离线', '#ff5d5d'] };
+  return { q, label: map[q][0], color: map[q][1] };
+}
+function netPanelHtml(net) {
+  const ps = G.p2p ? G.p2p.statsSummary() : null;
+  const qi = netQualityInfo(net);
+  const st = net.st;
+  const open = ps && ps.enabled ? ps.open : 0, total = ps && ps.enabled ? ps.total : 0;
+  // 质量分（0~100）：以 RTT / 抖动 / 丢包合成
+  let score = 100;
+  if (net.connected) score = Math.max(5, Math.round(100 - Math.min(60, net.rtt * 0.45) - Math.min(20, net.jitter * 0.4) - net.loss * 40));
+  else score = 0;
+  let peerRows = '';
+  if (ps) {
+    for (const pr of ps.peers) {
+      const r = G.remote && G.remote.players.get(pr.id);
+      const nm = escHtml((r && r.info.name) || pr.name || pr.id.slice(0, 6));
+      const stTxt = pr.state === 'open' ? '<i class="np-ok">直连</i>' : pr.state === 'connecting' ? '<i class="np-mid">连接中…</i>' : pr.state === 'lost' ? '<i class="np-mid">闪断·恢复中</i>' : '<i class="np-bad">' + escHtml(pr.state) + '</i>';
+      const cands = pr.cands ? `h${pr.cands.host}${pr.cands.srflx ? ' s' + pr.cands.srflx : ''}${pr.cands.relay ? ' r' + pr.cands.relay : ''}` : '—';
+      peerRows += `<tr><td>${nm}${pr.attempts ? ` <span class="np-tag">重试 ${pr.attempts}</span>` : ''}</td><td>${stTxt}</td><td>${pr.rtt ? pr.rtt + ' ms' : '—'}</td><td>${(pr.loss * 100).toFixed(1)}%</td><td>${pr.sent}/${pr.recv}</td><td>${cands}</td><td>${r && G.remote.isP2P(pr.id, performance.now()) ? '<i class="np-ok">状态直连</i>' : '<i class="np-mid">走中继</i>'}</td></tr>`;
+    }
+  }
+  if (!peerRows) peerRows = '<tr><td colspan="7" style="opacity:.6">没有对等端（单人或对方未开启 P2P）</td></tr>';
+  const linkTxt = !net.connected ? `<span style="color:#ff8f6b">重连中…${net.nextRetryAt ? ' 约 ' + Math.max(0, Math.ceil((net.nextRetryAt - performance.now()) / 1000)) + ' 秒后重试' : ''}（第 ${net.retry} 次）</span>` : `已连接${net.st.reconnects ? `（已自动重连 ${net.st.reconnects} 次）` : ''}`;
+  const modeTxt = ps && ps.enabled ? `P2P 直连 · 就绪 ${open}/${total}` : (ps && !ps.available ? '服务器中继（浏览器无 WebRTC）' : '服务器中继（P2P 已关）');
+  let diagHtml = '';
+  const dg = G._netDiag;
+  if (dg) {
+    diagHtml = `<div class="np-diag">${dg.map(d => `<div class="dg-row ${d.level}"><b>${d.level === 'ok' ? '✔' : d.level === 'warn' ? '⚠' : '✖'}</b><span><b>${escHtml(d.title)}</b>${d.detail ? ' — ' + escHtml(d.detail) : ''}</span></div>`).join('') || '<div class="dg-row"><span>没有可显示的检查项</span></div>'}</div>`;
+  }
+  return `
+    <div class="np-head">📡 网络状态 <span>F9 / 点徽标 关闭</span></div>
+    <div class="np-qbar"><b style="color:${qi.color}">${qi.label}</b><div class="qb"><i style="width:${score}%;background:${qi.color}"></i></div><span>健康度 ${score}</span></div>
+    <div class="np-grid">
+      <div><b>服务器链路</b><span>${linkTxt} · ${net.online ? '在线' : '<b style="color:#ff8f6b">系统离线</b>'}${net.st.watchdog ? ' · 看门狗救回 ' + net.st.watchdog + ' 次' : ''}</span></div>
+      <div><b>P2P 直连</b><span>${modeTxt}${ps && ps.stun ? ' · 跨网段 STUN 已开' : ''}${ps ? ` · 发 ${ps.stats.sent} 收 ${ps.stats.recv} · 丢帧 ${ps.stats.lostStates} · 重建 ${ps.stats.rebuilt} · ICE恢复 ${ps.stats.iceRestarts} · 背压丢帧 ${ps.stats.backpressured}` : ''}</span></div>
+      <div><b>房间</b><span>${escHtml((G.hud.roomId || '-') + (G.mode && !G.solo ? ' · ' + G.mode : ''))}</span></div>
+      <div><b>延迟 RTT</b><span>${net.rtt} ms（上次 ${net.rttLast} · 抖动 ${net.jitter} ms · 丢包 ${(net.loss * 100).toFixed(1)}%${st.rttSpikes ? ' · 尖峰 ' + st.rttSpikes + ' 次' : ''}）</span></div>
+      <div><b>速率</b><span>↓ ${st.inRate} msg/s · ${st.kbpsIn} KB/s ｜ ↑ ${st.outRate} msg/s · ${st.kbpsOut} KB/s</span></div>
+      <div><b>累计</b><span>↓ ${st.rx} 条 / ${(st.rxBytes / 1024).toFixed(1)} KB ｜ ↑ ${st.tx} 条 / ${(st.txBytes / 1024).toFixed(1)} KB</span></div>
+    </div>
+    <table class="np-tbl"><thead><tr><th>对等端</th><th>直连</th><th>RTT</th><th>丢帧</th><th>发/收</th><th>候选</th><th>来源</th></tr></thead><tbody>${peerRows}</tbody></table>
+    <div class="np-btns">
+      <button type="button" class="btn tiny primary" data-np="diag">🩺 网络诊断</button>
+      <button type="button" class="btn tiny" data-np="rebuild">🔄 重建 P2P</button>
+      <button type="button" class="btn tiny" data-np="reconnect">🔌 重连服务器</button>
+      <button type="button" class="btn tiny" data-np="copy">📋 复制报告</button>
+      <button type="button" class="btn tiny ${G.p2pWanted ? 'on' : ''}" data-np="p2ptoggle">P2P 直连：${G.p2pWanted ? '开' : '关'}</button>
+    </div>
+    ${diagHtml}`;
+}
+
 function updateNetHud(now) {
   const chip = $('net-chip'), panel = $('net-panel');
   if (!chip) return;
@@ -1207,39 +1295,83 @@ function updateNetHud(now) {
   }
   const ps = G.p2p ? G.p2p.statsSummary() : null;
   chip.classList.remove('hidden');
-  const open = ps && ps.enabled ? ps.open : 0, total = ps && ps.enabled ? Math.max(ps.total, 0) : 0;
-  const mode = ps && ps.enabled ? (open > 0 ? 'P2P' : 'P2P…') : '中继';
-  const dot = !net.connected ? 'bad' : (open > 0 ? 'ok' : 'mid');
-  const chipHtml = `<b class="nc-dot ${dot}"></b><span class="nc-mode">${mode}</span>${ps && ps.enabled ? `<span class="nc-peers">${open}/${total}</span>` : ''}<span class="nc-rtt">${net.rtt}ms</span>`;
+  const qi = netQualityInfo(net);
+  chip.className = 'q-' + qi.q + (net.connected ? '' : ' q-offline');
+  const open = ps && ps.enabled ? ps.open : 0, total = ps && ps.enabled ? ps.total : 0, want = ps && ps.enabled ? ps.want : 0;
+  const mode = net.connected ? (ps && ps.enabled ? (open > 0 ? 'P2P' : 'P2P…') : '中继') : '重连中';
+  let chipHtml;
+  if (!net.connected) {
+    const cd = net.nextRetryAt ? Math.max(0, Math.ceil((net.nextRetryAt - performance.now()) / 1000)) : 0;
+    chipHtml = `<b class="nc-dot bad"></b><span class="nc-state">重连中${cd ? ' ' + cd + 's' : '…'}</span>`;
+  } else {
+    const dot = qi.q === 'good' ? 'ok' : qi.q === 'fair' ? 'mid' : 'bad';
+    chipHtml = `<b class="nc-dot ${dot}"></b><span class="nc-mode">${mode}</span>${ps && ps.enabled ? `<span class="nc-peers">${open}/${Math.max(total, want)}</span>` : ''}<span class="nc-rtt" style="color:${qi.color}">${net.rtt}ms</span>`;
+  }
   if (chip._h !== chipHtml) { chip.innerHTML = chipHtml; chip._h = chipHtml; }
+  chip.title = '点击或按 F9 打开网络面板（🩺 诊断 / 🔄 重建 P2P / 🔌 重连服务器）';
   if (!panel) return;
   if (!G.netPanelOpen) { panel.classList.add('hidden'); return; }
   panel.classList.remove('hidden');
-  const st = net.st;
-  let peerRows = '';
-  if (ps) {
-    for (const pr of ps.peers) {
-      const r = G.remote && G.remote.players.get(pr.id);
-      const stTxt = pr.state === 'open' ? '<i class="np-ok">直连</i>' : pr.state === 'connecting' ? '<i class="np-mid">连接中…</i>' : '<i class="np-bad">' + pr.state + '</i>';
-      peerRows += `<tr><td>${(r && r.info.name) || pr.name || pr.id.slice(0, 6)}</td><td>${stTxt}</td><td>${pr.rtt || '—'}${pr.rtt ? ' ms' : ''}</td><td>${pr.sent}/${pr.recv}</td><td>${r && G.remote.isP2P(pr.id, now) ? '状态直连' : '等待数据'}</td></tr>`;
-    }
+  // 面板 1 秒重绘一次，且内容有变化才替换 innerHTML（不打断按钮点击）；玩家点了按钮 / 打开面板时走 netForceRender 立刻重绘
+  if (!G._netForce && now - (G._npT || 0) < 900) return;
+  G._netForce = false;
+  G._npT = now;
+  const html = netPanelHtml(net);
+  if (panel._h !== html) { panel.innerHTML = html; panel._h = html; }
+}
+
+// v4.24：不依赖帧循环的即时刷新（CPU 档掉帧 / 暂停时点按钮也能立刻看到反馈）
+function netForceRender() { G._netForce = true; G.netHudT = 0; try { updateNetHud(performance.now()); } catch (e) {} }
+
+function netDiagNow(openPanel) {
+  G._netDiag = G.p2p ? G.p2p.diagnose(G.net) : [{ level: 'warn', title: 'P2P 管理器不可用', detail: '当前状态无法执行诊断' }];
+  G._npT = 0;
+  if (openPanel) { G.netPanelOpen = true; G.netHudT = 0; }
+  netForceRender();
+  return G._netDiag;
+}
+
+function netCopyReport(btn) {
+  let txt = '';
+  try { txt = G.p2p ? G.p2p.report(G.net) : `CS3D 网络报告 · 无 P2P · WS ${G.net && G.net.connected ? '已连接' : '断开'}`; } catch (e) { txt = '生成报告失败：' + (e && e.message); }
+  G._lastNetReport = txt;
+  const done = () => { if (btn) { const o = btn.textContent; btn.textContent = '✅ 已复制'; setTimeout(() => { btn.textContent = o; }, 1500); } };
+  try { navigator.clipboard.writeText(txt).then(done, () => { try { window.prompt('复制下面的网络报告：', txt); } catch (e) {} }); } catch (e) { try { window.prompt('复制下面的网络报告：', txt); } catch (e2) {} }
+  return txt;
+}
+
+function bindNetUi() {
+  const chip = $('net-chip');
+  if (chip && !chip._bound) { chip._bound = true; chip.addEventListener('click', (e) => { e.stopPropagation(); G.netPanelOpen = !G.netPanelOpen; netForceRender(); }); }
+  const panel = $('net-panel');
+  if (panel && !panel._bound) {
+    panel._bound = true;
+    panel.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b || !b.dataset.np) return;
+      e.stopPropagation();
+      const act = b.dataset.np;
+      if (act === 'diag') { netDiagNow(true); G.hud.notify('🩺 网络诊断已刷新，见右侧面板', 'info'); }
+      else if (act === 'rebuild') {
+        const n = G.p2p && G.p2p.enabled ? G.p2p.rebuildAll() : 0;
+        netDiagNow(true);
+        G.hud.notify(n ? `🔄 已重建 ${n} 条 P2P 直连（重新握手 / 重新收集候选）` : '现在没有可重建的 P2P 对等端（对方未开 P2P 或 P2P 已关闭）', n ? 'kill' : 'warn');
+      } else if (act === 'reconnect') {
+        if (G.net) { G.net.reconnectNow('手动重连', true); G.hud.notify('🔌 已手动触发服务器重连…', 'info'); }
+      } else if (act === 'copy') { netCopyReport(b); }
+      else if (act === 'p2ptoggle') {
+        G.p2pWanted = !G.p2pWanted; LS.set('p2p', G.p2pWanted);
+        const pc = $('p2p-check'); if (pc) pc.checked = G.p2pWanted;
+        if (G.p2p) {
+          const on = G.p2p.setEnabled(G.p2pWanted);
+          if (G.net && G.net.connected) G.net.send({ t: 'p2p', on });
+          if (on) G.p2p.updateRoster(G._roster || []);
+        }
+        netDiagNow(false);
+        G.hud.notify(G.p2pWanted ? '⇄ P2P 直连已开启（自动与房间内其他玩家握手）' : '⇄ P2P 已关闭，全部走服务器中继', 'info');
+      }
+      netForceRender();
+    });
   }
-  if (!peerRows) peerRows = '<tr><td colspan="5" style="opacity:.6">没有对等端（单人或对方未开启 P2P）</td></tr>';
-  const protoTxt = net.connected ? '已连接' : '重连中…';
-  panel.innerHTML = `
-    <div class="np-head">📡 网络状态 <span>F9 关闭</span></div>
-    <div class="np-grid">
-      <div><b>链路</b><span>${protoTxt} · ${ps && ps.enabled ? 'P2P 直连' : '服务器中继'}</span></div>
-      <div><b>房间</b><span>${(G.hud.roomId || '-')}${G.mode && !G.solo ? ' · ' + G.mode : ''}</span></div>
-      <div><b>延迟 RTT</b><span>${net.rtt} ms（上次 ${net.rttLast}）</span></div>
-      <div><b>抖动</b><span>${net.jitter} ms</span></div>
-      <div><b>丢包</b><span>${(net.loss * 100).toFixed(1)}%（${st.lost} / ${st.pongRecv + st.lost}）</span></div>
-      <div><b>速率</b><span>↓ ${st.inRate} msg/s · ${st.kbpsIn} KB/s ｜ ↑ ${st.outRate} msg/s · ${st.kbpsOut} KB/s</span></div>
-      <div><b>累计</b><span>↓ ${st.rx} 条 / ${(st.rxBytes / 1024).toFixed(1)} KB ｜ ↑ ${st.tx} 条 / ${(st.txBytes / 1024).toFixed(1)} KB</span></div>
-      <div><b>重连</b><span>${st.reconnects} 次（断线自动重连 + 自动续接席位）</span></div>
-      <div><b>P2P 通道</b><span>不可靠无序 20Hz 状态直发 · 就绪 ${ps ? ps.open + '/' + ps.total : '0/0'} · 发 ${ps ? ps.stats.sent : 0} · 收 ${ps ? ps.stats.recv : 0} · ${ps ? ps.stats.txBytes + ps.stats.rxBytes : 0} B</span></div>
-    </div>
-    <table class="np-tbl"><thead><tr><th>对等端</th><th>直连</th><th>RTT</th><th>发/收</th><th>状态来源</th></tr></thead><tbody>${peerRows}</tbody></table>`;
 }
 
 function frame(now) {
