@@ -1,0 +1,24 @@
+name: sync-v447
+on: push
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and sync v4.47
+        run: |
+          set -e
+          curl -fL --retry 5 --retry-delay 3 -o /tmp/v447.zip "https://aka.doubaocdn.com/s/Y6tD7OyTUO"
+          rm -rf /tmp/v447 && mkdir -p /tmp/v447 && unzip -q /tmp/v447.zip -d /tmp/v447
+          grep -q "const VERSION = '4.47'" /tmp/v447/server.js
+          grep -q '"version": "4.47.0"' /tmp/v447/package.json
+          test -f /tmp/v447/public/js/elevators.js
+          test -f /tmp/v447/public/js/stationlife.js
+          rsync -a --exclude '.git' --exclude 'node_modules' --exclude 'dist-client' --exclude 'docs' --exclude 'v4*-screenshots' --exclude '*.log' /tmp/v447/ ./
+          git config user.name zyf375
+          git config user.email 934818913@qq.com
+          git add -A
+          git commit -m "v4.47: 地铁站与地下建筑 2.0（洞口遮挡修复 · 楼梯+电梯 10 台 · 站厅模型升级与 76 处全交互）" || echo "no changes"
+          git push origin HEAD:main
