@@ -369,11 +369,11 @@ export class SaveSystem {
       const mi = MODE_ICON[rec.mode] || '💾';
       btnC.disabled = false;
       btnC.innerHTML = `${mi} 继续游戏 · ${this._esc(rec.title)}<span class="sv-cont-sub">${this._esc((rec.sub || '').slice(0, 46))} · ${this.fmtAgo(rec.ts)} · 生命 ${rec.p.hp} · $${rec.p.money}</span>`;
-      if (tip) tip.innerHTML = `最新存档：<b>${this._esc(MODE_NAME[rec.mode] || rec.mode)}</b> · ${this._esc(rec.title)} · 游戏时长 ${this.fmtDur(rec.playSec)} · 保存在 ${this.fmtClock(rec.ts)}（存在本机浏览器里）`;
+      if (tip) tip.innerHTML = `最新存档：<b>${this._esc(MODE_NAME[rec.mode] || rec.mode)}</b> · ${this._esc(rec.title)} · 时长 ${this.fmtDur(rec.playSec)} · ${this.fmtClock(rec.ts)}（本机）`;
     } else {
       btnC.disabled = true;
       btnC.innerHTML = '▶ 继续游戏（还没有存档）';
-      if (tip) tip.innerHTML = '单机训练场 / 故事模式 / 潮汐之钥 都可以随时存档：游戏中按 <kbd>F5</kbd> 快速保存 · <kbd>Esc</kbd> 暂停后可手动存到 3 个槽位 · 进入章节 / 完成目标 / 每 60 秒还会自动存档';
+      if (tip) tip.innerHTML = '暂停后点 <b>存档 / 读档</b> 可存 3 个手动槽位 · 游戏中按 <kbd>F5</kbd> 快存 · <kbd>F8</kbd> 快读；单机模式也会自动存档';
     }
     const n = SAVE_SLOTS.filter(s => s.id !== 'auto' && s.id !== 'quick' && this.read(s.id)).length;
     btnS.textContent = `🗂 存档管理 ${n + (this.read('auto') ? 1 : 0) + (this.read('quick') ? 1 : 0)}/5`;

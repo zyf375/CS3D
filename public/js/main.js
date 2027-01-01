@@ -646,8 +646,11 @@ function bindPointer() {
   document.addEventListener('pointerlockerror', () => {
     if (G.active) showPause('点击屏幕锁定鼠标', '浏览器需要一次点击才能锁定鼠标');
   });
+  // v4.45：暂停面板 3.0 —— 点「继续游戏」按钮或卡片外的空白遮罩返回战斗；点卡片内容不误触
+  const resumePause = (e) => { if (e) e.stopPropagation(); hidePause(); tryLock(); };
+  const rbtn = $('btn-pause-resume'); if (rbtn) rbtn.addEventListener('click', resumePause);
   $('pause-overlay').addEventListener('click', (e) => {
-    if (e.target.id === 'btn-leave' || (e.target.closest && e.target.closest('.pause-btns'))) return;
+    if (e.target.closest && e.target.closest('.pause-box')) return;
     hidePause();
     tryLock();
   });
@@ -841,6 +844,13 @@ function showPause(title, sub) {
   const el = $('pause-overlay');
   el.querySelector('.pause-title').textContent = title;
   el.querySelector('.pause-sub').textContent = sub;
+  // v4.45：暂停面板右上角显示存档状态（单机已自动存档 / 联机不存档 / 观战）
+  const st = $('pause-save-state');
+  if (st) {
+    if (G.active && G.solo && !G.spec) { st.textContent = '✓ 已自动存档'; st.className = 'pause-state'; }
+    else if (G.spec) { st.textContent = '👁 观战模式'; st.className = 'pause-state off'; }
+    else { st.textContent = '联机对战 · 不存档'; st.className = 'pause-state off'; }
+  }
   el.classList.remove('hidden');
 }
 function hidePause() { $('pause-overlay').classList.add('hidden'); }
@@ -976,7 +986,7 @@ function refreshStorySelect(selIdx) {
   sel.innerHTML = html;
   sel.value = String(Math.min(Math.max(0, selIdx), un - 1));
   const btn = $('btn-story');
-  if (btn) btn.textContent = G.story.unlocked() >= STORY_TITLES.length ? '📖 故事模式 · 重温剧情战役（已通关）' : '📖 故事模式 · 开启剧情战役';
+  if (btn) btn.textContent = G.story.unlocked() >= STORY_TITLES.length ? '📖 重温故事（已通关）' : '📖 开始故事';   // v4.45：按钮短文案，章节由左侧下拉选择
 }
 const STORY_TITLES = STORY_CHAPTERS.map((c) => c.title);   // v4.43：9 章由 story.js 的 CHAPTERS 派生，新增章节无需再手改这里
 
@@ -1037,7 +1047,7 @@ function refreshQuestSelect(selIdx) {
   const pick = opts.reverse().find(o => parseInt(o.value, 10) <= cur) || opts[0];
   sel.value = pick ? pick.value : '0';
   const btn = $('btn-quest');
-  if (btn) btn.textContent = (G.quest.load().trueEnd) ? '🌊 潮汐之钥 · 已达成真结局（重温战役）' : '🌊 潮汐之钥 · 开启剧情战役（跨海大桥 · 雾隐岛）';
+  if (btn) btn.textContent = (G.quest.load().trueEnd) ? '🌊 重温潮汐（真结局）' : '🌊 开始潮汐之钥';   // v4.45：短文案，章节由左侧下拉选择
 }
 async function enterQuest(chapterIdx) {
   if (G.active) return;

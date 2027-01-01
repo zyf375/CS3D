@@ -34,30 +34,30 @@
   <div class="menu-wrap">
     <header class="menu-head menu-head2">
       <div class="logo">CS<span>3D</span><em>// LAN</em></div>
-      <div class="tagline">v4.44 贴花残留清理 · 玻璃打碎后裂纹不再留在窗框上：贴花记录归属宿主（玻璃 / 墙体 / 掩体 / 木箱油桶 / 塌楼上层），宿主销毁时裂纹与弹孔一并清除</div>
+      <div class="tagline">局域网 3D 反恐精英 <span class="ver-chip">v4.45</span></div>
       <div class="head-actions">
         <button type="button" id="btn-open-lan" class="btn tiny head-btn">🌐 联机大厅</button>
         <button type="button" id="btn-open-settings" class="btn tiny head-btn">⚙ 设置</button>
       </div>
     </header>
 
-    <!-- ── 首页（精简版：只保留开始游戏 / 玩法 / 剧情） ── -->
+    <!-- ── 首页（v4.45 精简 3.0：一屏完成开始 / 继续 / 剧情，主次分明） ── -->
     <div id="home-view">
       <div class="home-grid">
-        <section class="panel home-card">
-          <h3><i>01</i> 开始游戏</h3>
+        <section class="panel home-card home-start">
+          <div class="hc-head"><h3><i>01</i> 快速开始</h3><span class="hc-hint">同一 Wi-Fi 填相同房间号即可同场对战</span></div>
           <div class="hs-row2">
             <label class="field hs-f"><span>昵称</span><input id="name-input" maxlength="12" placeholder="输入你的代号" value="玩家" /></label>
-            <label class="field hs-f"><span>房间号</span><input id="room-input" maxlength="16" placeholder="main" value="main" /></label>
+            <label class="field hs-f"><span>房间</span><input id="room-input" maxlength="16" placeholder="main" value="main" /></label>
           </div>
-          <div class="field"><span>阵营</span>
+          <div class="field hs-seg"><span>阵营</span>
             <div class="team-btns" id="team-btns">
               <button type="button" data-team="auto" class="on">自动</button>
               <button type="button" data-team="T">恐怖分子 T</button>
               <button type="button" data-team="CT">反恐精英 CT</button>
             </div>
           </div>
-          <div class="field"><span>职业</span>
+          <div class="field hs-seg"><span>职业</span>
             <div class="team-btns role-btns" id="role-btns">
               <button type="button" data-role="assault" class="on">⚔ 突击兵</button>
               <button type="button" data-role="sniper">◎ 狙击手</button>
@@ -67,47 +67,49 @@
             </div>
           </div>
           <div id="role-desc" class="role-desc"></div>
-          <button id="btn-join" class="btn primary big">⚔ 快速开始 · 加入局域网对战</button>
-          <div class="home-actions">
-            <button id="btn-solo" class="btn ghost">🎯 单机训练场（离线试枪）</button>
-            <button id="btn-spectate" class="btn ghost">👁 观战入口（只看不打）</button>
-          </div>
-          <div class="save-enter">
-            <button id="btn-continue" class="btn primary big" disabled>▶ 继续游戏（还没有存档）</button>
-            <button id="btn-saves" class="btn ghost big">🗂 存档管理</button>
-          </div>
-          <div id="save-tip" class="save-tip"></div>
-          <div id="menu-error"></div>
-        </section>
-
-        <div class="home-col">
-          <section class="panel home-card">
-            <h3><i>02</i> 玩法模式</h3>
+          <div class="field hs-seg"><span>玩法</span>
             <div class="team-btns mode-btns" id="mode-btns">
               <button type="button" data-mode="classic" class="on">⚔ 经典团战</button>
               <button type="button" data-mode="tomb">⚰ 寻墓模式</button>
               <button type="button" data-mode="trench">🛡 阵地战</button>
             </div>
-            <div id="mode-desc" class="role-desc"></div>
+          </div>
+          <div id="mode-desc" class="role-desc"></div>
+          <div class="hs-cta">
+            <button id="btn-join" class="btn primary big">▶ 快速开始 · 加入局域网对战</button>
+            <button id="btn-solo" class="btn ghost">🎯 单机训练</button>
+            <button id="btn-spectate" class="btn ghost">👁 观战</button>
+          </div>
+          <div id="menu-error"></div>
+        </section>
+
+        <div class="home-col">
+          <section class="panel home-card">
+            <div class="hc-head"><h3><i>02</i> 继续游戏</h3></div>
+            <div class="save-enter">
+              <button id="btn-continue" class="btn primary big" disabled>▶ 继续游戏（还没有存档）</button>
+              <button id="btn-saves" class="btn ghost big">🗂 存档管理</button>
+            </div>
+            <div id="save-tip" class="save-tip"></div>
           </section>
           <section class="panel home-card">
-            <h3><i>03</i> 剧情战役</h3>
+            <div class="hc-head"><h3><i>03</i> 剧情战役</h3></div>
             <div class="story-enter">
               <select id="story-select" title="选择章节"></select>
-              <button id="btn-story" class="btn story big">📖 故事模式 · 黑箱档案</button>
+              <button id="btn-story" class="btn story big" title="开启《黑箱档案》故事模式（共 9 章）">📖 开始故事</button>
             </div>
             <div class="story-enter">
               <select id="quest-select" title="选择章节"></select>
-              <button id="btn-quest" class="btn story big" style="background:linear-gradient(135deg,#0d3b66,#1b7fa8);border-color:#5fe8ff;color:#eaffff">🌊 潮汐之钥 · 雾隐岛</button>
+              <button id="btn-quest" class="btn story big" title="开启《潮汐之钥 · 雾隐岛》战役" style="background:linear-gradient(135deg,#0d3b66,#1b7fa8);border-color:#5fe8ff;color:#eaffff">🌊 开始潮汐之钥</button>
             </div>
-            <div class="tips">第一次玩？<b>单机训练场</b> 是离线试枪模式（不联网）；<b>快速开始</b> 会加入你填的房间号，同一 Wi-Fi 下的伙伴填同一房间号即可同场对战。</div>
+            <details class="tips-fold">
+              <summary>💡 第一次玩？点开看简要说明</summary>
+              <div class="tips">第一次玩？<b>单机训练</b> 是离线试枪（不联网）；<b>快速开始</b> 会加入你填的房间号，同一 Wi-Fi 下的伙伴填同一房间号即可同场对战；<b>剧情战役</b> 支持随时存档（暂停即自动存档）。</div>
+            </details>
           </section>
         </div>
       </div>
-      <div class="home-more">
-        <span>⚙ 画质 / GPU 与 CPU 渲染模式、灵敏度、视野 FOV、音量、帧率显示、网络设置、操作说明 —— 全部收进右上角 <b>设置</b>；找同 Wi-Fi 的电脑进 <b>联机大厅</b>。</span>
-        <button type="button" class="btn tiny" id="btn-lan-more">🌐 打开联机大厅 →</button>
-      </div>
+      <footer class="menu-foot">v4.45 首页 &amp; 暂停面板 3.0（精简按钮 · 主次分明）｜ 上一版 v4.44 贴花残留清理 · v4.43 故事逻辑线延长（9 章）</footer>
     </div>
 
     <!-- ── 联机大厅（独立子页） ── -->
@@ -143,7 +145,6 @@
       </section>
     </div>
 
-    <footer class="menu-foot">v4.44 贴花残留清理（玻璃碎清裂纹 · 墙体/道具/塌楼清贴花）｜ 上一版 v4.43 故事逻辑线延长（9 章 + hold/hack）· v4.42 地铁连通 + 故事去传送 · v4.41 载具物理 2.0</footer>
   </div>
 </div>
 
@@ -313,15 +314,36 @@
 
 <!-- ══════════════════════ 暂停层（指针解锁时） ══════════════════════ -->
 <div id="pause-overlay" class="hidden">
-  <div class="pause-box">
-    <div class="pause-title">已暂停</div>
-    <div class="pause-sub">点击屏幕继续游戏</div>
-    <div class="pause-btns">
-      <button class="btn ghost savebtn" id="btn-save-now">💾 保存 / 读取存档（F5 快存 · F8 快读）</button>
-      <button class="btn ghost" id="btn-pause-settings">⚙ 设置（画面 · 操控 · 网络）</button>
-      <button class="btn ghost" id="btn-leave">🏠 返回主菜单（自动存档）</button>
+  <div class="pause-box" role="dialog" aria-label="暂停菜单">
+    <div class="pause-head">
+      <span class="pause-ico">⏸</span>
+      <div class="pause-hd-txt">
+        <div class="pause-title">已暂停</div>
+        <div class="pause-sub">点击空白处或点「继续游戏」返回战斗</div>
+      </div>
+      <span class="pause-state" id="pause-save-state">—</span>
     </div>
-    <div class="save-note" id="save-note">单机训练场 / 故事模式 / 潮汐之钥 支持存档：暂停即自动存档 · 进入章节 / 完成目标 / 每 60 秒也自动存档</div>
+    <div class="pause-actions">
+      <button type="button" class="pause-btn primary" id="btn-pause-resume">
+        <span class="pb-ico">▶</span>
+        <span class="pb-txt"><b>继续游戏</b><em>返回战斗（Esc 释放鼠标后可从任意暂停界面回来）</em></span>
+      </button>
+      <div class="pause-grid">
+        <button type="button" class="pause-btn" id="btn-save-now">
+          <span class="pb-ico">💾</span>
+          <span class="pb-txt"><b>存档 / 读档</b><em>F5 快存 · F8 快读</em></span>
+        </button>
+        <button type="button" class="pause-btn" id="btn-pause-settings">
+          <span class="pb-ico">⚙</span>
+          <span class="pb-txt"><b>设置</b><em>画面 · 操控 · 网络</em></span>
+        </button>
+        <button type="button" class="pause-btn danger" id="btn-leave">
+          <span class="pb-ico">🏠</span>
+          <span class="pb-txt"><b>返回主菜单</b><em>自动存档后退出</em></span>
+        </button>
+      </div>
+    </div>
+    <div class="save-note" id="save-note">单机模式暂停即自动存档 · 进入章节 / 完成目标 / 每 60 秒也会自动存档</div>
   </div>
 </div>
 
@@ -415,7 +437,9 @@
           <h4>关于 CS3D</h4>
           <div class="tips">
             <b>CS3D · 局域网 3D FPS</b>（自研桌面终端，不依赖浏览器）<br>
-            当前版本 <b>v4.44 贴花残留清理</b>：玻璃首击打裂生成的裂纹贴花现在归属于该玻璃件，整扇打碎（子弹 / 近战 / 爆炸）后裂纹立刻清除，不再留在窗框上；弹孔与分阶段裂纹贴花同样记录归属，墙体 / 路障 / 木围挡 / 掩体 / 阵地建筑被炸毁、木箱油桶被打碎、高楼塌掉上层时，附着其上的贴花一并移除；贴花池（140 片）槽位复用与重置时清空归属，联机远端复现销毁同样生效。<br>
+            当前版本 <b>v4.45 首页 &amp; 暂停面板 3.0</b>：首页精简为三张卡片——「快速开始」（昵称/房间 + 阵营/职业/玩法单行胶囊 + 一个主按钮 + 单机/观战两个次级按钮）、「继续游戏」（继续按钮 + 自动宽度的存档管理按钮）、「剧情战役」（章节下拉 + 短按钮「开始故事 / 开始潮汐之钥」+ 折叠的新手说明）；移除冗长底部说明条与旧版长 tagline，头部只留版本徽标和联机大厅 / 设置两个胶囊按钮。暂停面板重做为玻璃质感卡片：大号「继续游戏」主按钮 + 三个图标磁贴（存档/读档、设置、返回主菜单）+ 右上角存档状态徽标（✓ 已自动存档 / 联机对战不存档 / 观战模式），点卡片内部不再误触，点空白遮罩或主按钮返回战斗；存档提示文案同步精简。<br>
+            上一版 v4.44 贴花残留清理：玻璃打碎后裂纹立即清除，墙体/掩体/木箱油桶/塌楼同步清理贴花。<br>
+            
             上一版 v4.43 故事逻辑线延长：<br>上一版 v4.42 地铁连通 + 故事模式去传送：① 四座地面地铁站全部可步行进出——1 号口候梯厅东墙开地下门洞直通 B1→B2 北楼梯顶平台（门楣指示牌「↓ B2 中央站 · 地铁 1/2 号线」+ 地面青色引导灯带）；4 号口候梯厅北出口直通南楼梯顶平台；B1 广场两处楼梯洞口补双侧护栏（不再误坠）；B2 站台列车停稳按 F 上车、到站按 F 下车（实测中央站→南站 9.4 秒）。② 新增「东竖井」：东地下街（B1）南墙门洞 → 短廊 → 12m 双跑楼梯 → B3 泵房，把「东地下街入口」真正接到泵房与 B4 古遗迹（小吃档口移位让出通道，上下各挂指示牌）。③ 故事模式全模式不传送：章节衔接保留当前位置 / 装备 / 金钱只换目标与敌人，阵亡在最后安全落点原地重新部署（不传回章节起点），终章改为从遗迹原路跑回研究所的路线文本。<br><br>
             上一版 v4.39 高楼 2.0：6 栋现代高楼 2F 以上全部改成真实楼层——逐层真墙 + 真窗洞 + 856 块可打碎玻璃，楼内直跑楼梯 / 电梯 / 自动扶梯，15 种功能房共 136 间。<br><br>
             上一版 v4.36 渲染加速 2.0：角色 / 行人距离 LOD、雷达底图离屏烘焙、CPU 档降频与收紧视距、关闭雨丝浮尘与窗玻璃。<br>
