@@ -4200,7 +4200,7 @@ v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 Capsu
 | 提示文案 | 各职业 `promptOf` 正确（施舍 / 打赏点歌 / 擦鞋 / 算一卦 / 画一张 / 拍一张 / 打招呼 / 买份报纸 / 交易） |
 | 剔除 | cullEntries 3060 → 3306（新增摊位组 + 杂物分块），剔除隐藏 2686 / 可见 620 |
 
-实拍截图：`v432-screenshots/`（`s1_market_row.png` 集市小街多摊并排 · `s2_bbq_stall.png` 烤串摊炭火与炭烟 · `s3_beggar.png` 乞丐坐地乞讨 · `s4_busker.png` 街头艺人弹吉他 · `s5_stool_craft.png` 矮凳手艺人 · `s6_dogwalker.png` 遛狗人与小狗）。
+实拍截图：`v432-screenshots/`（`s1_market_row.png` 集市小街多摊并排 · `s2_bbq_stall.png` 烤串摊炭火与炭烟 · `s3_beggar.png` 乞丐坐地乞讨 · `s4_busker.png` 街头艺人弹吉他 · `s5_stool_craft.png` 矮凳手艺人 · `s6_street_job.png` 街头画师写生）。
 
 ### 7. 版本号（6 处）
 
