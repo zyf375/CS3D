@@ -1,4 +1,60 @@
 // WebAudio 程序化音效：所有枪声 / 换弹 / 脚步 / 爆炸 / 提示音都用振荡器 + 噪声实时合成，不依赖任何音频文件
+// v4.46：枪械专属枪声引擎 —— 42 把枪各有一套独立音色配置（爆裂层 / 低频冲击 / 锐度瞬态 / 余响 / 金属泛音 / 机械回弹），
+//        加上逐发随机微扰（±1.5% 音高 + 立体声抖动）与消音器专用「噗」声，不同枪听感区分明显、层次更饱满。
+export const GUN_ALIAS = {
+  rifle: 'ak47', smg: 'mp5', pistol: 'p92', pistol_sd: 'usp', deagle: 'deagle',
+  shotgun: 'nova', sniper: 'awp', mg: 'm249', rifle_sd: 'm4a1s', smg_sd: 'mp5sd',
+};
+export const GUN_PROFILES = {
+  /* ── 手枪 ── */
+  glock:  { crack: { f: 3400, e: 760, d: 0.08, g: 0.82, q: 0.9 }, low: { f: 240, e: 86, d: 0.07, g: 0.56 }, snap: { f: 5200, d: 0.02, g: 0.48 }, body: { f: 560, d: 0.16, g: 0.28 }, tail: { f: 340, d: 0.22, g: 0.12 }, mech: { at: 0.05, f: 2400, g: 0.15 } },
+  usp:    { sd: true, crack: { t: 'bp', f: 1250, e: 360, d: 0.11, g: 0.52, q: 1.3 }, low: { f: 170, e: 70, d: 0.08, g: 0.44 }, body: { f: 420, d: 0.18, g: 0.22 }, tail: { f: 300, d: 0.3, g: 0.1 }, mech: { at: 0.07, f: 1900, g: 0.12 } },
+  p250:   { crack: { f: 2800, e: 560, d: 0.09, g: 0.86, q: 0.8 }, low: { f: 225, e: 78, d: 0.08, g: 0.6 }, snap: { f: 4600, d: 0.022, g: 0.4 }, body: { f: 520, d: 0.18, g: 0.3 }, tail: { f: 330, d: 0.26, g: 0.13 }, mech: { at: 0.055, f: 2100, g: 0.16 } },
+  deagle: { crack: { f: 2000, e: 240, d: 0.16, g: 1.0, q: 0.65 }, low: { f: 150, e: 40, d: 0.17, g: 1.02 }, sub: { f: 85, e: 30, d: 0.22, g: 0.35 }, snap: { f: 3900, d: 0.03, g: 0.55 }, body: { f: 360, d: 0.3, g: 0.42 }, tail: { f: 240, d: 0.55, g: 0.3 }, ring: { f: 2150, d: 0.16, g: 0.09 }, mech: { at: 0.08, f: 1700, g: 0.2 } },
+  tec9:   { crack: { f: 3000, e: 680, d: 0.065, g: 0.72, q: 1.0 }, low: { f: 220, e: 90, d: 0.06, g: 0.48 }, snap: { f: 4700, d: 0.02, g: 0.4 }, body: { f: 600, d: 0.14, g: 0.26 }, tail: { f: 360, d: 0.2, g: 0.1 }, mech: { at: 0.045, f: 2500, g: 0.18 } },
+  cz75:   { crack: { f: 3200, e: 700, d: 0.07, g: 0.8, q: 0.9 }, low: { f: 230, e: 85, d: 0.065, g: 0.52 }, snap: { f: 4900, d: 0.018, g: 0.45 }, body: { f: 580, d: 0.14, g: 0.26 }, tail: { f: 350, d: 0.2, g: 0.11 }, mech: { at: 0.045, f: 2450, g: 0.16 } },
+  fiveseven: { crack: { f: 3700, e: 820, d: 0.07, g: 0.82, q: 1.0 }, low: { f: 235, e: 92, d: 0.06, g: 0.5 }, snap: { f: 5600, d: 0.02, g: 0.52 }, body: { f: 660, d: 0.13, g: 0.24 }, tail: { f: 380, d: 0.18, g: 0.1 }, mech: { at: 0.042, f: 2700, g: 0.14 } },
+  r8:     { crack: { f: 1850, e: 220, d: 0.18, g: 1.0, q: 0.6 }, low: { f: 140, e: 38, d: 0.19, g: 1.05 }, sub: { f: 80, e: 28, d: 0.25, g: 0.42 }, snap: { f: 3600, d: 0.03, g: 0.5 }, body: { f: 340, d: 0.3, g: 0.4 }, tail: { f: 220, d: 0.6, g: 0.32 }, ring: { f: 1620, d: 0.24, g: 0.14 }, mech: { at: 0.07, f: 1500, g: 0.22 } },
+  dualberettas: { wide: true, crack: { f: 3300, e: 720, d: 0.075, g: 0.8, q: 0.9 }, low: { f: 232, e: 84, d: 0.065, g: 0.5 }, snap: { f: 5000, d: 0.018, g: 0.44 }, body: { f: 590, d: 0.14, g: 0.25 }, tail: { f: 350, d: 0.2, g: 0.1 }, mech: { at: 0.048, f: 2350, g: 0.15 } },
+  p92:    { crack: { f: 3000, e: 560, d: 0.085, g: 0.84, q: 0.8 }, low: { f: 228, e: 80, d: 0.075, g: 0.56 }, snap: { f: 4800, d: 0.02, g: 0.4 }, body: { f: 540, d: 0.16, g: 0.28 }, tail: { f: 330, d: 0.24, g: 0.12 }, mech: { at: 0.055, f: 2250, g: 0.15 } },
+  /* ── 冲锋枪 ── */
+  mp9:    { crack: { f: 3500, e: 900, d: 0.06, g: 0.72, q: 1.0 }, low: { f: 238, e: 98, d: 0.055, g: 0.45 }, snap: { f: 5400, d: 0.016, g: 0.4 }, body: { f: 640, d: 0.12, g: 0.22 }, tail: { f: 400, d: 0.16, g: 0.08 }, mech: { at: 0.035, f: 2700, g: 0.14 } },
+  mac10:  { crack: { f: 2500, e: 620, d: 0.075, g: 0.8, q: 1.5 }, low: { f: 205, e: 82, d: 0.07, g: 0.55 }, snap: { f: 4200, d: 0.02, g: 0.3 }, body: { f: 480, d: 0.16, g: 0.32 }, tail: { f: 300, d: 0.22, g: 0.1 }, mech: { at: 0.045, f: 2000, g: 0.2 } },
+  mp5:    { crack: { f: 2850, e: 540, d: 0.095, g: 0.84, q: 0.85 }, low: { f: 215, e: 78, d: 0.08, g: 0.56 }, snap: { f: 4600, d: 0.02, g: 0.38 }, body: { f: 540, d: 0.18, g: 0.28 }, tail: { f: 320, d: 0.26, g: 0.13 }, mech: { at: 0.06, f: 2200, g: 0.16 } },
+  p90:    { crack: { f: 3300, e: 780, d: 0.065, g: 0.78, q: 1.1 }, low: { f: 242, e: 96, d: 0.06, g: 0.5 }, snap: { f: 5100, d: 0.018, g: 0.42 }, body: { f: 630, d: 0.13, g: 0.24 }, tail: { f: 380, d: 0.18, g: 0.1 }, mech: { at: 0.04, f: 2600, g: 0.14 } },
+  ump45:  { crack: { f: 2250, e: 460, d: 0.11, g: 0.86, q: 0.8 }, low: { f: 178, e: 58, d: 0.105, g: 0.95 }, sub: { f: 90, e: 34, d: 0.16, g: 0.28 }, snap: { f: 4000, d: 0.022, g: 0.32 }, body: { f: 420, d: 0.2, g: 0.34 }, tail: { f: 280, d: 0.3, g: 0.16 }, mech: { at: 0.065, f: 1900, g: 0.17 } },
+  mp7:    { crack: { f: 3150, e: 720, d: 0.07, g: 0.78, q: 1.0 }, low: { f: 238, e: 94, d: 0.06, g: 0.5 }, snap: { f: 5000, d: 0.018, g: 0.42 }, body: { f: 610, d: 0.13, g: 0.24 }, tail: { f: 360, d: 0.18, g: 0.1 }, mech: { at: 0.042, f: 2550, g: 0.15 } },
+  bizon:  { crack: { f: 2400, e: 520, d: 0.085, g: 0.78, q: 1.25 }, low: { f: 208, e: 76, d: 0.075, g: 0.52 }, snap: { f: 4100, d: 0.02, g: 0.32 }, body: { f: 500, d: 0.17, g: 0.3 }, tail: { f: 300, d: 0.22, g: 0.11 }, mech: { at: 0.055, f: 2050, g: 0.17 } },
+  vector: { crack: { f: 3450, e: 900, d: 0.05, g: 0.74, q: 1.15 }, low: { f: 248, e: 108, d: 0.05, g: 0.46 }, snap: { f: 5400, d: 0.014, g: 0.42 }, body: { f: 640, d: 0.1, g: 0.2 }, tail: { f: 400, d: 0.14, g: 0.08 }, mech: { at: 0.032, f: 2800, g: 0.14 } },
+  mp5sd:  { sd: true, crack: { t: 'bp', f: 1150, e: 320, d: 0.13, g: 0.5, q: 1.2 }, low: { f: 162, e: 68, d: 0.09, g: 0.44 }, body: { f: 430, d: 0.2, g: 0.24 }, tail: { f: 300, d: 0.34, g: 0.11 }, mech: { at: 0.075, f: 1850, g: 0.16 } },
+  /* ── 霰弹枪 ── */
+  nova:   { crack: { f: 1550, e: 190, d: 0.3, g: 1.0, q: 0.6 }, low: { f: 122, e: 36, d: 0.23, g: 1.04 }, sub: { f: 70, e: 26, d: 0.3, g: 0.36 }, snap: { f: 3600, d: 0.028, g: 0.5 }, body: { f: 330, d: 0.4, g: 0.5 }, tail: { f: 220, d: 0.62, g: 0.34 }, mech: { at: 0.34, f: 1400, g: 0.2, at2: 0.43, f2: 1650, g2: 0.16 } },
+  mag7:   { crack: { f: 1750, e: 240, d: 0.22, g: 0.98, q: 0.7 }, low: { f: 132, e: 42, d: 0.18, g: 0.95 }, sub: { f: 78, e: 30, d: 0.24, g: 0.3 }, snap: { f: 3900, d: 0.025, g: 0.5 }, body: { f: 360, d: 0.32, g: 0.42 }, tail: { f: 240, d: 0.45, g: 0.26 }, mech: { at: 0.1, f: 1800, g: 0.2 } },
+  xm1014: { crack: { f: 1650, e: 220, d: 0.24, g: 0.98, q: 0.7 }, low: { f: 138, e: 42, d: 0.19, g: 0.92 }, sub: { f: 80, e: 30, d: 0.24, g: 0.3 }, snap: { f: 3800, d: 0.024, g: 0.46 }, body: { f: 350, d: 0.34, g: 0.4 }, tail: { f: 240, d: 0.46, g: 0.26 }, mech: { at: 0.09, f: 1700, g: 0.2 } },
+  aa12:   { crack: { f: 1500, e: 260, d: 0.18, g: 0.96, q: 0.9 }, low: { f: 142, e: 46, d: 0.16, g: 0.9 }, sub: { f: 82, e: 31, d: 0.2, g: 0.26 }, snap: { f: 3600, d: 0.022, g: 0.42 }, body: { f: 380, d: 0.28, g: 0.38 }, tail: { f: 260, d: 0.38, g: 0.22 }, mech: { at: 0.075, f: 1900, g: 0.18 } },
+  sawedoff: { crack: { f: 1300, e: 160, d: 0.32, g: 1.06, q: 0.55 }, low: { f: 112, e: 32, d: 0.25, g: 1.1 }, sub: { f: 64, e: 24, d: 0.34, g: 0.42 }, snap: { f: 3300, d: 0.03, g: 0.48 }, body: { f: 300, d: 0.42, g: 0.52 }, tail: { f: 200, d: 0.6, g: 0.38 }, mech: { at: 0.3, f: 1200, g: 0.16 } },
+  spas12: { crack: { f: 1600, e: 200, d: 0.25, g: 1.0, q: 0.65 }, low: { f: 126, e: 38, d: 0.21, g: 1.0 }, sub: { f: 72, e: 27, d: 0.27, g: 0.34 }, snap: { f: 3700, d: 0.026, g: 0.46 }, body: { f: 340, d: 0.36, g: 0.44 }, tail: { f: 230, d: 0.5, g: 0.28 }, mech: { at: 0.36, f: 1350, g: 0.18, at2: 0.45, f2: 1600, g2: 0.14 } },
+  /* ── 步枪 ── */
+  galil:  { crack: { f: 2550, e: 450, d: 0.13, g: 0.9, q: 0.85 }, low: { f: 185, e: 62, d: 0.11, g: 0.78 }, snap: { f: 4400, d: 0.022, g: 0.4 }, body: { f: 480, d: 0.24, g: 0.34 }, tail: { f: 290, d: 0.34, g: 0.17 }, mech: { at: 0.065, f: 2150, g: 0.18 } },
+  famas:  { crack: { f: 2900, e: 560, d: 0.105, g: 0.86, q: 0.9 }, low: { f: 200, e: 74, d: 0.085, g: 0.66 }, snap: { f: 4800, d: 0.018, g: 0.42 }, body: { f: 560, d: 0.18, g: 0.28 }, tail: { f: 320, d: 0.24, g: 0.13 }, mech: { at: 0.05, f: 2450, g: 0.16 } },
+  ak47:   { crack: { f: 1950, e: 350, d: 0.16, g: 1.0, q: 0.75 }, low: { f: 160, e: 46, d: 0.15, g: 1.04 }, sub: { f: 82, e: 30, d: 0.2, g: 0.32 }, snap: { f: 3800, d: 0.025, g: 0.46 }, body: { f: 410, d: 0.3, g: 0.46 }, tail: { f: 250, d: 0.46, g: 0.26 }, mech: { at: 0.075, f: 1750, g: 0.22 } },
+  m4a4:   { crack: { f: 2950, e: 480, d: 0.115, g: 0.92, q: 0.85 }, low: { f: 195, e: 70, d: 0.095, g: 0.74 }, snap: { f: 4900, d: 0.02, g: 0.46 }, body: { f: 560, d: 0.2, g: 0.3 }, tail: { f: 320, d: 0.28, g: 0.15 }, mech: { at: 0.055, f: 2350, g: 0.17 } },
+  sg553:  { crack: { f: 2700, e: 420, d: 0.13, g: 0.92, q: 0.8 }, low: { f: 180, e: 58, d: 0.11, g: 0.8 }, snap: { f: 4600, d: 0.022, g: 0.44 }, body: { f: 500, d: 0.24, g: 0.34 }, tail: { f: 280, d: 0.34, g: 0.17 }, mech: { at: 0.065, f: 2100, g: 0.18 } },
+  aug:    { crack: { f: 2550, e: 450, d: 0.12, g: 0.88, q: 0.9 }, low: { f: 190, e: 66, d: 0.095, g: 0.72 }, snap: { f: 4300, d: 0.02, g: 0.38 }, body: { f: 520, d: 0.2, g: 0.3 }, tail: { f: 300, d: 0.28, g: 0.14 }, mech: { at: 0.06, f: 2050, g: 0.17 } },
+  m4a1s:  { sd: true, crack: { t: 'bp', f: 1500, e: 380, d: 0.13, g: 0.52, q: 1.1 }, low: { f: 170, e: 64, d: 0.1, g: 0.5 }, body: { f: 470, d: 0.22, g: 0.26 }, tail: { f: 300, d: 0.36, g: 0.13 }, mech: { at: 0.08, f: 1950, g: 0.18 } },
+  hk416:  { crack: { f: 2850, e: 460, d: 0.115, g: 0.92, q: 0.85 }, low: { f: 192, e: 66, d: 0.095, g: 0.78 }, snap: { f: 4800, d: 0.02, g: 0.46 }, body: { f: 545, d: 0.21, g: 0.32 }, tail: { f: 310, d: 0.3, g: 0.16 }, mech: { at: 0.055, f: 2400, g: 0.18 } },
+  ak74m:  { crack: { f: 2250, e: 390, d: 0.15, g: 0.96, q: 0.75 }, low: { f: 172, e: 52, d: 0.13, g: 0.92 }, sub: { f: 86, e: 32, d: 0.18, g: 0.26 }, snap: { f: 4200, d: 0.022, g: 0.46 }, body: { f: 440, d: 0.27, g: 0.4 }, tail: { f: 260, d: 0.4, g: 0.22 }, mech: { at: 0.07, f: 1850, g: 0.2 } },
+  /* ── 狙击步枪 ── */
+  ssg08:  { crack: { f: 2300, e: 250, d: 0.32, g: 1.0, q: 0.65 }, low: { f: 142, e: 40, d: 0.2, g: 0.92 }, sub: { f: 76, e: 28, d: 0.26, g: 0.28 }, snap: { f: 3900, d: 0.028, g: 0.5 }, body: { f: 360, d: 0.4, g: 0.46 }, tail: { f: 230, d: 0.7, g: 0.32 }, ring: { f: 2300, d: 0.12, g: 0.05 }, mech: { at: 0.5, f: 1650, g: 0.2 } },
+  awp:    { crack: { f: 1750, e: 170, d: 0.42, g: 1.08, q: 0.55 }, low: { f: 116, e: 32, d: 0.28, g: 1.12 }, sub: { f: 62, e: 24, d: 0.38, g: 0.42 }, snap: { f: 3600, d: 0.032, g: 0.54 }, body: { f: 300, d: 0.5, g: 0.52 }, tail: { f: 200, d: 0.95, g: 0.44 }, ring: { f: 1900, d: 0.2, g: 0.08 }, mech: { at: 0.46, f: 1450, g: 0.22 } },
+  g3sg1:  { crack: { f: 2000, e: 280, d: 0.3, g: 1.0, q: 0.65 }, low: { f: 148, e: 42, d: 0.18, g: 0.86 }, sub: { f: 78, e: 29, d: 0.24, g: 0.24 }, snap: { f: 3900, d: 0.026, g: 0.46 }, body: { f: 350, d: 0.36, g: 0.42 }, tail: { f: 240, d: 0.6, g: 0.28 }, mech: { at: 0.1, f: 1750, g: 0.2 } },
+  scar20: { crack: { f: 2100, e: 300, d: 0.28, g: 0.96, q: 0.7 }, low: { f: 152, e: 45, d: 0.17, g: 0.82 }, snap: { f: 4100, d: 0.024, g: 0.46 }, body: { f: 370, d: 0.32, g: 0.38 }, tail: { f: 250, d: 0.52, g: 0.24 }, mech: { at: 0.095, f: 1850, g: 0.2 } },
+  m82:    { crack: { f: 1500, e: 130, d: 0.55, g: 1.15, q: 0.5 }, low: { f: 95, e: 26, d: 0.4, g: 1.2 }, sub: { f: 52, e: 20, d: 0.5, g: 0.52 }, snap: { f: 3300, d: 0.04, g: 0.58 }, body: { f: 260, d: 0.68, g: 0.58 }, tail: { f: 170, d: 1.1, g: 0.52 }, ring: { f: 1350, d: 0.28, g: 0.1 }, mech: { at: 0.55, f: 1300, g: 0.24 } },
+  /* ── 机枪 ── */
+  m249:   { crack: { f: 2300, e: 380, d: 0.13, g: 0.94, q: 0.8 }, low: { f: 165, e: 50, d: 0.13, g: 0.9 }, sub: { f: 80, e: 30, d: 0.18, g: 0.26 }, snap: { f: 4300, d: 0.022, g: 0.44 }, body: { f: 450, d: 0.26, g: 0.4 }, tail: { f: 270, d: 0.38, g: 0.2 }, mech: { at: 0.065, f: 1850, g: 0.22 } },
+  negev:  { crack: { f: 2200, e: 370, d: 0.11, g: 0.9, q: 1.0 }, low: { f: 160, e: 48, d: 0.11, g: 0.84 }, snap: { f: 4200, d: 0.02, g: 0.4 }, body: { f: 460, d: 0.22, g: 0.36 }, tail: { f: 270, d: 0.32, g: 0.18 }, mech: { at: 0.055, f: 1900, g: 0.22 } },
+  pkm:    { crack: { f: 1800, e: 300, d: 0.17, g: 1.02, q: 0.7 }, low: { f: 140, e: 42, d: 0.16, g: 1.04 }, sub: { f: 68, e: 26, d: 0.22, g: 0.38 }, snap: { f: 3800, d: 0.026, g: 0.48 }, body: { f: 380, d: 0.34, g: 0.52 }, tail: { f: 230, d: 0.5, g: 0.3 }, mech: { at: 0.08, f: 1600, g: 0.24 } },
+};
 export class Sfx {
   constructor() {
     this.ctx = null;
@@ -111,14 +167,53 @@ export class Sfx {
     o.start(t0); o.stop(t0 + attack + dur + 0.05);
   }
 
+  /* v4.46：枪械专属枪声合成 —— 按 GUN_PROFILES 分层发声：锐度瞬态 / 爆裂噪声 / 中频枪身 / 低频冲击 / 超低频 / 余响 / 金属泛音 / 机械回弹 */
+  _gun(id, t, v, pan, rate) {
+    const P = GUN_PROFILES[id]; if (!P) return;
+    const c = this.ctx;
+    const pj = (rate || 1) * (1 + (Math.random() - 0.5) * 0.03);       // 逐发音高微扰 ±1.5%，连发不呆板
+    const cp = (x) => Math.max(-0.95, Math.min(0.95, x));
+    const pn = pan + (Math.random() - 0.5) * (P.wide ? 0.3 : 0.06);     // 立体声抖动
+    const pn2 = cp(pn + (P.wide ? 0.14 : 0.03));
+    const sn = P.snap || {};
+    // 亮度校准：高通噪声能量集中在高频，给足增益与 24ms 以上时长；爆裂层整体上移 1.45 倍频点；中频枪身少一些闷感
+    if (sn.f && !P.sd) this._noise(t, Math.max(sn.d || 0.02, 0.024), { type: 'highpass', freq: sn.f * pj, q: 0.7, gain: (sn.g || 0.4) * v * 2.4, attack: 0.0008, pan: cp(pn) });
+    const cr = P.crack;
+    if (cr) this._noise(t, cr.d, { type: cr.t === 'bp' ? 'bandpass' : 'lowpass', freq: cr.f * 1.45 * pj, freqEnd: cr.e * 1.5 * pj, q: cr.q || 0.8, gain: cr.g * v * 1.12, attack: 0.0012, pan: cp(pn) });
+    const bd = P.body;
+    if (bd) this._noise(t + 0.004, bd.d, { type: 'lowpass', freq: bd.f * 1.6 * pj, freqEnd: (bd.e || bd.f * 0.42) * 1.5 * pj, q: 0.7, gain: bd.g * v * 1.15, attack: 0.006, pan: pn2 });
+    const lo = P.low;
+    if (lo) this._tone(t, { freq: lo.f * pj, freqEnd: lo.e * pj, dur: lo.d, type: lo.type || 'sine', gain: lo.g * v, attack: 0.0018, pan: cp(pn) });
+    if (P.sub) this._tone(t + 0.004, { freq: P.sub.f * pj, freqEnd: P.sub.e * pj, dur: P.sub.d, type: 'sine', gain: P.sub.g * v, attack: 0.006, pan: 0 });
+    const tl = P.tail;
+    if (tl) {
+      // 低频余响（土壤/建筑反射的隆隆声）+ 中频空气尾音：低通 200Hz 的白噪声能量太低，按 2.3 倍频点 + 2.5 倍增益补偿，让余响在听感上真正存在
+      this._noise(t + 0.014, tl.d, { type: 'lowpass', freq: tl.f * 2.3 * pj, freqEnd: tl.f * 0.9 * pj, q: 0.6, gain: tl.g * v * 2.5, attack: P.sd ? 0.03 : 0.02, pan: pn2 });
+      if (cr) this._noise(t + 0.01, tl.d * 0.72, { type: 'bandpass', freq: Math.max(520, cr.e * 2.2) * pj, freqEnd: Math.max(260, cr.e * 1.1) * pj, q: 0.45, gain: tl.g * v * 2.0, attack: 0.025, pan: cp(-pn) });
+    }
+    if (P.ring) {
+      this._tone(t + 0.004, { freq: P.ring.f * pj, dur: P.ring.d, type: 'triangle', gain: P.ring.g * v, pan: pn2 });
+      this._tone(t + 0.004, { freq: P.ring.f * 1.58 * pj, dur: P.ring.d * 0.72, type: 'sine', gain: P.ring.g * 0.55 * v, pan: cp(-pn) });
+    }
+    const mc = P.mech;
+    if (mc) {
+      const tick = (at, f, g) => this._noise(t + at, 0.03, { type: 'bandpass', freq: f * pj, q: 3.2, gain: g * v, attack: 0.001, pan: cp(pn + 0.04) });
+      tick(mc.at, mc.f, mc.g);
+      if (mc.at2) tick(mc.at2, mc.f2 || mc.f * 1.15, mc.g2 || mc.g * 0.8);
+    }
+  }
+
   // 主入口：name 为音效名，opts {vol, pan, rate}
   play(name, opts = {}) {
     if (!this.ctx) { if (!opts.lazy) this.init(); if (!this.ctx) return; }
-    if (this.ctx.state === 'suspended') this.ctx.resume();
+    if (this.ctx.state === 'suspended' && this.ctx.resume) { try { const pr = this.ctx.resume(); if (pr && pr.catch) pr.catch(() => {}); } catch (e) {} }
     const t = this.ctx.currentTime + 0.001;
     const v = (opts.vol === undefined ? 1 : opts.vol);
     const pan = opts.pan || 0;
     const rate = opts.rate || 1;
+    // v4.46：枪械专属枪声（gs_<武器id>）与旧版分类名统一路由到 GUN_PROFILES 引擎
+    const gk = name.indexOf('gs_') === 0 ? name.slice(3) : GUN_ALIAS[name];
+    if (gk && GUN_PROFILES[gk]) { this._gun(gk, t, v, pan, rate); return; }
     switch (name) {
       case 'rifle': this._noise(t, 0.16, { freq: 1500, freqEnd: 300, gain: 0.85 * v, q: 0.9, pan }); this._noise(t, 0.35, { freq: 500, gain: 0.35 * v, pan }); this._tone(t, { freq: 190 * rate, freqEnd: 52, dur: 0.13, gain: 0.75 * v, pan }); break;
       case 'rifle_sd': this._noise(t, 0.09, { type: 'bandpass', freq: 1600, q: 1.4, gain: 0.5 * v, pan }); this._tone(t, { freq: 200 * rate, freqEnd: 70, dur: 0.08, gain: 0.35 * v, pan }); break;

@@ -5011,3 +5011,43 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 
 - 所有旧 id（`btn-join` / `btn-solo` / `btn-spectate` / `btn-continue` / `btn-saves` / `btn-story` / `btn-quest` / `btn-open-lan` / `btn-open-settings` / `btn-lan-more` / `save-tip` / `menu-error` 等）保留，main.js / save.js 绑定不变；移除的 `home-more` 仅 `btn-lan-more` 绑定（on 对空安全）。
 - 存档格式、网络协议、渲染逻辑未改。
+
+## 七十四、v4.46 枪声引擎 & 42 把枪专属音色
+
+> 用户要求：「加入好听的配音，请注意一定要有审美感，不同的枪开枪的声音应当不一样」。  
+> 之前的实现里，全部武器只共用 `rifle / smg / pistol / deagle / shotgun / sniper / mg` 等 9 个通用分支，同类型多把枪（例如 AK-47 / M4A4 / HK416）听起来一模一样；`mp5sd` 的 `sound: 'smg_sd'` 甚至在 `audio.js` 里没有对应分支，一开枪落入 `default`。本版把枪声改为「结构化合成引擎 + 每把枪一份独立音色配置」。
+
+### 1. 新枪声引擎（`public/js/audio.js`）
+
+| 项目 | 说明 |
+| --- | --- |
+| `GUN_PROFILES` | 导出常量：**42 把枪** 每把一份配置（`glock` … `pkm`），每份精确控制各频层的频率 / 扫频终点 / 时长 / 增益 / Q 值 |
+| `Sfx._gun(id, t, v, pan, rate)` | 分层合成：**锐度瞬态**（高通噪声 2~5 kHz，进攻 0.8 ms）→ **爆裂噪声**（低通/带通扫频，决定「枪口味道」）→ **中频枪身**（低通噪声，决定厚薄）→ **低频冲击**（正弦下扫，决定「胸口震感」）→ **超低频**（重武器专用 52~90 Hz 副层）→ **双余响**（低频隆隆 + 带通空气尾音，让余响真正听得见）→ **金属泛音**（转轮 R8 / 沙鹰 / AWP / M82 的不谐和泛音）→ **机械回弹**（手枪套筒、霰弹枪上膛双响声、狙击拉栓） |
+| 逐发微扰 | 每发 ±1.5% 随机音高（`pj`）+ 立体声 pan 抖动（双持贝雷塔 ±0.3 更宽），连发不机械重复；`rate` 参数（远端/听者相对速度）照常生效 |
+| 消音器 | `usp` / `mp5sd` / `m4a1s` 标记 `sd: true`：跳过瞬态锐度层，爆裂层改带通 1.1~1.5 kHz → 0.3~0.4 kHz 低闷「噗」声，仅保留轻微枪机金属声 |
+| 路由 | `play()` 在 switch 之前统一识别 `gs_<id>` 与旧分类别名 `GUN_ALIAS`（rifle→ak47、smg→mp5、pistol→p92、pistol_sd→usp、deagle→deagle、shotgun→nova、sniper→awp、mg→m249、rifle_sd→m4a1s、smg_sd→mp5sd），全部走新引擎，旧调用点零改动 |
+| 健壮性 | `play()` 的 `ctx.resume()` 加 try/catch + `.catch()`，离线/未启动上下文不再抛未捕获 Promise 错误 |
+
+### 2. 42 把枪各自的音色设计（`public/js/weapons.js` 全部改为唯一 `sound: 'gs_<id>'`）
+
+| 类别 | 枪械与音色特征 |
+| --- | --- |
+| 手枪（10） | `glock` 高亮清脆塑料感 · `usp` 消音「噗」· `p250` 紧凑中频 · `deagle` 巨大低频怒吼 + 金属泛音 · `tec9` 尖锐连发 · `cz75` 更快更脆 · `fiveseven` 5.7 高亢扁平 · `r8` 转轮重炮 + 强泛音 · `dualberettas` 双持宽声场 · `p92` 标准 9mm 均衡 |
+| 冲锋枪（9） | `mp9` 轻快 tick-pop · `mac10` 沙哑 1.5 高 Q · `mp5` 圆润经典 · `p90` 紧实高频 · `ump45` 厚实 .45 低频 · `mp7` 清脆 · `bizon` 低沉箱感 · `vector` 极短极快 · `mp5sd` 深闷消音 + 枪机声 |
+| 霰弹枪（6） | `nova` 泵动重炮（0.34s 上膛双响）· `mag7` 紧凑爆裂 · `xm1014` 半自动 · `aa12` 鼓匣快喷 · `sawedoff` 近距离最大口径轰击 · `spas12` 重型泵动 |
+| 步枪（9） | `galil` 干爽 5.56 · `famas` 紧凑无托 · `ak47` 标志性厚重木质低频 · `m4a4` 干净清脆 · `sg553` 更硬中频 · `aug` 紧凑闷响 · `m4a1s` 消音步枪 · `hk416` 现代紧实略深 · `ak74m` 更锐更亮的 AK |
+| 狙击枪（5） | `ssg08` 轻栓脆响 + 拉栓 · `awp` 标志性深低频长余响 + 拉栓 · `g3sg1` 半自动狙击 · `scar20` 紧凑半自动 · `m82` 反器材炮（95 Hz 低频、1.1s 余响、双重超低频） |
+| 机枪（3） | `m249` 厚重 5.56 · `negev` 快速沙哑 · `pkm` 深沉 7.62 重余响 |
+| 投射物 | 手雷 / 闪光 / 烟雾 / 燃烧 / 毒气 / 冰霜 / C4 / RPG-7 / M79 保持原有专属音效（`rpg` / `gl` 等） |
+
+### 3. 测试记录（无头 Chromium + SwiftShader，`/tmp/v446/`）
+
+| 项目 | 结果 |
+| --- | --- |
+| 语法 / 映射 | `node --check audio.js weapons.js` 通过；`weapons.js` 42 把枪 `sound` 全部为 `gs_<id>` 且 42 个互不相同，均有对应 `GUN_PROFILES`（`bad: []`, `leaked: []`） |
+| 离线渲染（`OfflineAudioContext` 42 把 × 2s） | 42/42 有声音、无 NaN/溢出；频谱质心跨越 **223 Hz（M82）→ 3057 Hz（P90）**：霰弹/狙击/重机枪集中在 300~650 Hz 低频，手枪/冲锋枪集中在 1200~3000 Hz 明亮区，消音器 380~616 Hz 低闷；特征向量两两最小距离 0.143、无重复音色 |
+| 实时页面音频（单机实入） | `AudioContext.state = running`；42 个 `gs_*` + 10 个旧别名 + 2 次 `spatial()` 共 **54 次播放全部成功，0 失败** |
+| 实机逐枪开火 | 单机训练场依次装备并真实开火 `ak47` / `awp` / `mp5sd` / `deagle`，弹匣均 30→29，**0 pageerror** |
+| 兼容性 | `story.js` / `quest.js` / `terror.js` 的 `rifle / smg / sniper` 旧分类名照常发声（映射到 AK-47 / MP5 / AWP）；网络协议、武器数值、模型、存档未改 |
+| 实拍 | `v446-screenshots/`：01 AK-47 开火 · 02 AWP 开火 · 03 MP5SD 开火 · 04 沙鹰开火 · 05 八把代表枪声的频谱 + 包络对比图（`05_gun_sound_spectra.png`） |
+| 版本号 | 升 4.46：`server.js` / `package.json` / `package-lock.json` / `start.js` / `public/index.html` / `electron/main.js` / `electron/preload.js` |
