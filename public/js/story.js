@@ -4,6 +4,7 @@
  *  · 对话字幕（F / 空格 / 点击 推进，超时自动推进）、任务目标追踪（前往 / 击杀 / 交互）、3D 光柱路径点、雷达标记
  *  · 章节敌人：黑曜雇佣兵 / 黑箱保安 / 守墓者 / 零号·黑箱（会开火、有命中判定与受击反馈）
  *  · 进度存 localStorage（cs3d_story_v26），主菜单可挑选已解锁章节
+ *  · v4.42：全模式「不传送」—— 章节衔接保留玩家当前位置 / 装备 / 金钱，自行跑图前往下一目标；阵亡原地（最后安全落点）重新部署
  * ═══════════════════════════════════════════════════════════════════════════ */
 import * as THREE from 'three';
 
@@ -135,7 +136,7 @@ export const CHAPTERS = [
     spawn: { x: 20, y: 0, z: -10, yaw: 0 },
     intro: [
       { who: '北辰 · 指挥官', text: '黑曜派了一支「清道夫」小队封了泵房。别跟他们纠缠——当然，能解决就解决。' },
-      { who: '夜枭', text: '东地下街入口在岛的东侧。走。' },
+      { who: '夜枭', text: '东地下街入口在岛的东侧。从东地下街的「东竖井」直下泵房——走。' },
     ],
     enemies: [
       E({ id: 'e1', name: '清道夫', x: 67.6, y: -4, z: 18, hp: 150 }),
@@ -145,7 +146,7 @@ export const CHAPTERS = [
     ],
     objectives: [
       { type: 'goto', text: '前往岛东侧的「东地下街」入口', x: 67.6, y: 0, z: 16, r: 4.2 },
-      { type: 'goto', text: '经东竖井下到 B3「泵房」', x: 58, y: -16, z: 16, r: 4.5 },
+      { type: 'goto', text: '沿东地下街的「东竖井」下到 B3「泵房」', x: 58, y: -16, z: 16, r: 4.5 },
       { type: 'kill', text: '击退泵房的黑曜「清道夫」小队 ×3', ids: ['e2', 'e3', 'e4'] },
       { type: 'goto', text: '沿泵房东侧楼梯下到 B4「远古遗迹 · 主厅」', x: 89, y: -22, z: 13, r: 5.5 },
     ],
@@ -197,8 +198,8 @@ export const CHAPTERS = [
     title: '终章 · 黑箱核心', sub: 'BLACKBOX CORE · B3 反应堆大厅 · 05:00',
     spawn: { x: -22, y: -16, z: -17, yaw: 0 },
     intro: [
-      { who: '北辰 · 指挥官', text: '我把你送回研究所的办公区。零号在反应堆大厅等你。' },
-      { who: '北辰 · 指挥官', text: '记住，他只是个科学家——但整个大厅都是他的「黑箱」。' },
+      { who: '北辰 · 指挥官', text: '我不给你开后门了，夜枭。零号在 B3 反应堆大厅等你——从遗迹原路跑回去。' },
+      { who: '北辰 · 指挥官', text: '路线：主厅西侧楼梯 → 泵房 → 东竖井旁的下水道 → 研究所。记住，他只是个科学家——但整个大厅都是他的「黑箱」。' },
     ],
     enemies: [
       E({ id: 'e1', name: '黑箱保安', x: -22, y: -16, z: -12.5, hp: 160 }),
@@ -243,6 +244,7 @@ export class StorySystem {
     this.sleepT = 0;         // 章节结束 → 下一章过渡
     this.endingShown = false;
     this.soloDeadT = 0;
+    this._lastSafe = null;   // v4.42：最后安全落点（原地复活用）
     this.t = 0; this._hudT = 0; this._hudSig = '';
     this.elHud = null; this.elDlg = null;
     this._pending = [];      // 延迟触发的射击（预警后开火）
@@ -269,9 +271,11 @@ export class StorySystem {
   unlocked() { const st = this.load(); return clamp((st.unlocked | 0), 0, CHAPTERS.length); }   // 已解锁章节数（1..6，0 = 未开始）
 
   /* ───────────── 启停 ───────────── */
-  start(chIdx) {
+  start(chIdx, opts) {
     if (!this.G) return;
     const G = this.G;
+    // v4.42：keepPos=true = 章节衔接（不传送）：保留玩家当前位置 / 装备 / 金钱 / 生命，只换章节目标与敌人，自己跑图去下一目标
+    const keepPos = !!(opts && opts.keepPos) && !!G.player && !!G.player.alive;
     this.ch = clamp(chIdx | 0, 0, CHAPTERS.length - 1);
     this.active = true; this.endingShown = false; this.sleepT = 0; this.soloDeadT = 0;
     this._clearEnemies(); this.work = null; this.dialogue = null; this._pending.length = 0;
@@ -279,16 +283,24 @@ export class StorySystem {
     if (this.elHud) this.elHud.classList.add('on');
     if (this.elDlg) this.elDlg.classList.remove('on');
     const rn = document.getElementById('round-no'); if (rn) rn.textContent = `故事模式 · ${this.def.title}`;   // 顶部回合栏同步当前章节（切章 / 重玩都更新）
-    // 任务开始装备：满状态 + 基础物资
-    G.player.spawnAt(this.def.spawn.x, this.def.spawn.y, this.def.spawn.z, this.def.spawn.yaw, true);
-    G.player.setVital(100, 0, false);
-    G.player.setMoney(600);
-    G.player.setRole('assault');
-    G.player.resetLoadout();
-    G.items.inv.add('bandage', 2); G.items.inv.add('medkit', 1);
+    if (!keepPos) {
+      // 从主菜单选章开局 / 读档前初始化：在章节起点部署 + 满状态 + 基础装备
+      G.player.spawnAt(this.def.spawn.x, this.def.spawn.y, this.def.spawn.z, this.def.spawn.yaw, true);
+      G.player.setVital(100, 0, false);
+      G.player.setMoney(600);
+      G.player.setRole('assault');
+      G.player.resetLoadout();
+      G.items.inv.add('bandage', 2); G.items.inv.add('medkit', 1);
+    } else {
+      // 章节衔接：不传送、不换装、不清钱，只补一点消耗品
+      G.items.inv.add('bandage', 2); G.items.inv.add('medkit', 1);
+      G.hud.notify(`📖 ${this.def.title} · 不传送，请自行跑图前往新目标`, 'info');
+    }
     G.police.disable();
-    G.hud.banner(`📖 ${this.def.title}`, this.def.sub || '', 't', 3.4);
-    G.hud.setHint('故事模式：跟随左侧任务目标与金色光柱前进 · 按 F 交互 / 推进对话 · 阵亡后会在本章起点重新部署', 8);
+    G.hud.banner(`📖 ${this.def.title}`, keepPos ? '章节衔接不传送 · 从当前位置跑图前往新目标' : (this.def.sub || ''), 't', 3.4);
+    G.hud.setHint(keepPos
+      ? '故事模式：不传送 —— 保留当前位置，跟随金色光柱跑图前往新目标 · 可乘地铁 / 开车 · 阵亡后在原地重新部署'
+      : '故事模式：跟随左侧任务目标与金色光柱前进 · 按 F 交互 / 推进对话 · 阵亡后在原地重新部署（不传送）', 8);
     this._spawnChapterEnemies();
     const un = this.unlocked();
     if (this.ch + 1 > un) this.save({ unlocked: this.ch + 1 });
@@ -497,7 +509,7 @@ export class StorySystem {
         this.sleepT -= dt;
         if (this.sleepT <= 0) {
           this._wantNext = false;
-          if (this.ch + 1 < CHAPTERS.length) this.start(this.ch + 1);
+          if (this.ch + 1 < CHAPTERS.length) this.start(this.ch + 1, { keepPos: true });
           else this.stop();
         }
       }
@@ -507,17 +519,23 @@ export class StorySystem {
       if (!this.dialogue) { this.sleepT -= dt; if (this.sleepT <= 0) { this._finishAfterDialogue = false; if (G.hud) G.hud.setHint('《黑箱档案》已通关 · 可回主菜单重玩任意章节，或继续在霓虹城自由探索', 10); } }
       return;
     }
-    // 阵亡 → 2.4 秒后在章节起点重新部署
+    // 阵亡 → 2.4 秒后在最后安全落点原地重新部署（v4.42：不传送回章节起点；只有坠落虚空才兜底回章节起点）
     if (!p.alive) {
       this.soloDeadT += dt;
       if (this.soloDeadT > 2.4) {
         this.soloDeadT = 0;
-        p.spawnAt(this.def.spawn.x, this.def.spawn.y, this.def.spawn.z, this.def.spawn.yaw, false, true);
+        const s = this._lastSafe;
+        let rx = this.def.spawn.x, ry = this.def.spawn.y, rz = this.def.spawn.z, ryaw = this.def.spawn.yaw, inPlace = false;
+        if (s && isFinite(s.x) && isFinite(s.z) && s.y > -30) { rx = s.x; ry = s.y; rz = s.z; ryaw = s.yaw || 0; inPlace = true; }
+        p.spawnAt(rx, ry, rz, ryaw, false, true);
         p.setVital(100, Math.max(p.armor, 0), p.helmet);
-        G.hud.notify('已在本章起点重新部署', 'info');
+        this._lastSafe = null;
+        G.hud.notify(inPlace ? '已在原地重新部署（不传送）' : '已重新部署', 'info');
       }
       return;
     }
+    // 记录「最后安全落点」：存活且贴地时更新（用于原地复活 / 防坠落兜底）
+    if (p.onGround && p.pos.y > -30 && !p.inVehicle) this._lastSafe = { x: p.pos.x, y: p.pos.y, z: p.pos.z, yaw: p.yaw };
     // 交互进度
     if (this.work) {
       const w = this.work; w.t += dt;

@@ -1005,7 +1005,7 @@ async function enterStory(chapterIdx) {
   if (G.quest) G.quest.stop();
   G.hud.story = G.story;
   G.story.start(chapterIdx);
-  showPause('故事模式 · 点击屏幕锁定鼠标', `《黑箱档案》${STORY_TITLES[G.story.ch]} · 跟随右侧任务目标与金色光柱 · 按 F 交互 / 推进对话 · 阵亡后在本章起点重新部署`);
+  showPause('故事模式 · 点击屏幕锁定鼠标', `《黑箱档案》${STORY_TITLES[G.story.ch]} · 跟随右侧任务目标与金色光柱 · 按 F 交互 / 推进对话 · 不传送：章节衔接保留当前位置跑图，阵亡后原地重新部署`);
 }
 function clampInt(v, a, b) { v = parseInt(v, 10) || 0; return v < a ? a : v > b ? b : v; }
 
@@ -1742,7 +1742,7 @@ function frame(now) {
     if (!G.spec) G.player.update(dt, t);   // v3.3：观战时不跑玩家逻辑（镜头交给 spectator.update），避免玩家倒地镜头每帧重置相机
     if (G.quest && cad2) G.quest.update(dt2);   // v4.18：《潮汐之钥》章节 / 对话 / 敌人 AI / 细胞回廊 / 黑箱碎片漂浮
     if (G.story && G.story.active) {
-      // v2.6：故事模式 —— 章节逻辑 / 对话 / 目标 / 敌人 AI / 阵亡后在章节起点重新部署
+      // v4.42：故事模式 —— 章节逻辑 / 对话 / 目标 / 敌人 AI / 不传送（章节衔接保留位置 + 阵亡原地重新部署）
       if (cad2) G.story.update(dt2);
     } else if (G.solo) {
       // 单机训练场：阵亡 2.2 秒后自动在南侧出生点重新部署（不清空背包 / 金钱）

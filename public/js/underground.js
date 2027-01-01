@@ -1,5 +1,6 @@
 // v2.5 地下世界（4 层）：
 //   B1 (-4m)  地下商业街 + 中央站厅 + 东/西地下街（6 个地面玻璃亭入口 · 27 级台阶/自动步梯）
+//   v4.42：1/4 号口候梯厅直通 B1→B2 楼梯；B1 洞口加护栏；新增「东竖井」B1 东地下街 ⇄ B3 泵房（12m 双跑楼梯）
 //   B2 (-10m) 地铁 1 号线（南北）/ 2 号线（东西）十字换乘：中央站 + 4 座中途站 + 4 座终点站 + 轨道隧道 + 停靠列车
 //   B3 (-16m) 下水道环线（环抱黑箱研究所）+ 黑箱研究所（样本库 / 办公区 / 反应堆大厅）+ 泵房
 //   B4 (-22m) 远古遗迹（主厅 + 墓室 + 祭坛 + 深渊裂缝 + 发光晶簇）
@@ -12,7 +13,7 @@ export const UG_C = { B1: -0.55, B2: -4.6, B3: -10.9, B4: -16.6 };
 
 /* ══════════════ 地面入口（玻璃亭 + 向下楼梯井）：坐标全部在探空脚本确认过的空地上 ══════════════ */
 const KIOSKS = [
-  { id: 'metro_nw', cx: -22, cz: 12, dir: '-z', accent: '#3ee6ff', name: '地铁 · 中央站 1号口', sub: 'METRO LINE 1 / 2 · 中央站', sideExit: false },
+  { id: 'metro_nw', cx: -22, cz: 12, dir: '-z', accent: '#3ee6ff', name: '地铁 · 中央站 1号口', sub: 'METRO LINE 1 / 2 · 中央站', sideExit: false, toStair: [6.5, 8.2] },   // v4.42：候梯厅东墙开地下门洞 → 直通 B1→B2 北楼梯顶平台
   { id: 'metro_ne', cx: 18, cz: 12, dir: '-z', accent: '#3ee6ff', name: '地铁 · 中央站 2号口', sub: 'METRO LINE 1 / 2 · 中央站', sideExit: false },
   { id: 'metro_sw', cx: -22, cz: -14, dir: '+z', accent: '#3ee6ff', name: '地铁 · 中央站 3号口', sub: 'METRO LINE 1 / 2 · 中央站', sideExit: false },
   { id: 'metro_se', cx: 20, cz: -14, dir: '+z', accent: '#3ee6ff', name: '地铁 · 中央站 4号口', sub: 'METRO LINE 1 / 2 · 中央站', sideExit: false },
@@ -265,6 +266,7 @@ export function buildUnderground(m) {
       // 行进沿 z：两侧墙在 x ∈ [x0-0.3, x0] 与 [x1, x1+0.3]
       let gapW = null, gapE = null;
       if (k.sideExit) { const v = shaftRect(k, VEST_START, SHAFT_LEN); if (k.dir === '-z') gapW = [v.z0, v.z1 + 0.05]; else gapE = [v.z0 - 0.05, v.z1]; }
+      if (k.toStair) { if (k.dir === '-z') gapE = [k.toStair[0], k.toStair[1]]; else gapW = [k.toStair[0], k.toStair[1]]; }   // v4.42：地下段侧墙留门洞直通 B1→B2 楼梯
       // 地下段（-4.35 .. 0）
       for (const [gx0, gx1, gap] of [[full.x0 - 0.3, full.x0, gapW], [full.x1, full.x1 + 0.3, gapE]]) {
         for (const [a, b] of subIntervals(gap ? [gap] : [], full.z0, full.z1)) solid('wallConc', gx0, Y - 0.35, a, gx1, 0, b, true);
@@ -306,6 +308,15 @@ export function buildUnderground(m) {
     // ⑤ 入口台阶警示黄线（地面装饰条）
     const ly = 0.02;
     if (isZ) strip('eAmber', full.x0, ly, (k.dir === '-z' ? full.z1 - 0.12 : full.z0 + 0.06), full.x1, (k.dir === '-z' ? full.z1 - 0.06 : full.z0 + 0.12));
+    // ⑥ v4.42：候梯厅直通 B1→B2 楼梯的地下单门洞（门楣指示牌 + 地面引导灯带）
+    if (k.toStair && k.dir === '-z') {
+      const zc = (k.toStair[0] + k.toStair[1]) / 2;
+      const sg = m._signPlane('↓ B2 中央站 · 地铁 1/2 号线', '#3ee6ff', 2.6, 0.58, 'METRO CONCOURSE');
+      sg.position.set(full.x1 - 0.02, Y + 2.95, zc); sg.rotation.y = -Math.PI / 2; g.add(sg);
+      // 从梯脚到门洞的青色引导灯带（贴地）
+      strip('eCyan', k.cx - 1.2, Y + 0.02, 9.6, k.cx + 0.6, 9.82);
+      strip('eCyan', k.cx - 0.12, Y + 0.02, zc - 0.1, full.x1 + 0.15, zc + 0.12);
+    }
   };
   KIOSKS.forEach(buildKiosk);
 
@@ -329,7 +340,8 @@ export function buildUnderground(m) {
     floorHoles: [{ x0: 12.6, x1: 20.0, z0: -8.2, z1: -5.0 }, { x0: -20.0, x1: -12.6, z0: 5.0, z1: 8.2 }],   // B1→B2 两座楼梯的楼板洞
   });
   // 东地下街（小吃街）x∈[40,66] z∈[6,20]：西墙门洞接商业街，东墙门洞接东入口候梯厅
-  buildRoom({ id: 'b1_east', x0: 40, x1: 66, z0: 6, z1: 20, y: B1, cy: B1C, floor: 'floorPlaza', wall: 'wallTile', gaps: { w: [[6.2, 8.8]], e: [[10.5, 14.66]] } });
+  // v4.42：南墙开 x∈[52.6,55.8] 门洞 → 东竖井（直下 B3 泵房）
+  buildRoom({ id: 'b1_east', x0: 40, x1: 66, z0: 6, z1: 20, y: B1, cy: B1C, floor: 'floorPlaza', wall: 'wallTile', gaps: { w: [[6.2, 8.8]], e: [[10.5, 14.66]], n: [[52.6, 55.8]] } });
   // 西地下街（地下拳场 / 仓库）x∈[-66,-40] z∈[-20,-6]：东墙接商业街，西墙接西入口候梯厅
   buildRoom({ id: 'b1_west', x0: -66, x1: -40, z0: -20, z1: -6, y: B1, cy: B1C, floor: 'floorPlaza', wall: 'wallTile', gaps: { e: [[-8.8, -6.2]], w: [[-14.66, -10.5]] } });
 
@@ -341,7 +353,11 @@ export function buildUnderground(m) {
     stepsAlongX('step', (z0 + z1) / 2, 1.6, 20.0, -1, B1, STAIR2_N, STAIR2_RISE, STAIR2_RUN);
     solid('floorStation', 12.6, UG_Y.B2 - 0.35, z0, 14.0, UG_Y.B2, z1, true);            // 底部平台（B2 层）
     // 两侧栏板（从 B2 到 B1 上方 1.05m 当护栏）
-    for (const zz of [z0 - 0.25, z1]) solid('wallTile', 12.6, UG_Y.B2, zz, 21.4, B1 + 1.05, zz + 0.25, true);
+    // v4.42：北侧栏板只到 x=20.0（在 x 20.0..21.4 留出 4 号口候梯厅 → 楼梯顶平台的门洞，落地即楼梯口）
+    solid('wallTile', 12.6, UG_Y.B2, z0 - 0.25, 20.0, B1 + 1.05, z0, true);
+    solid('wallTile', 12.6, UG_Y.B2, z1, 21.4, B1 + 1.05, z1 + 0.25, true);
+    solid('wallTile', 12.35, B1, -8.45, 12.6, B1 + 1.05, -4.75, true);                   // v4.42：B1 广场侧洞口西缘护栏（防误坠）
+    { const sg = m._signPlane('↓ 中央站 站厅 · B2 地铁 1/2 号线', '#3ee6ff', 2.8, 0.62, 'METRO CONCOURSE'); sg.position.set(20.7, B1 + 2.35, -8.0); sg.rotation.y = Math.PI; g.add(sg); }
     // 台阶上方的斜向灯带（每 4 级一条）
     for (let i = 0; i < 5; i++) strip('eWhite', 14.2 + i * 1.5, B1 - 0.62, z0 + 0.5, 15.0 + i * 1.5, z1 - 0.5);
     const sg = m._signPlane('中央站 站厅 ↓', '#3ee6ff', 3.4, 0.72, 'B2 · METRO CONCOURSE'); sg.position.set(21.8, B1 + 2.0, -6.6); sg.rotation.y = -Math.PI / 2; g.add(sg);
@@ -352,6 +368,8 @@ export function buildUnderground(m) {
     stepsAlongX('step', (z0 + z1) / 2, 1.6, -20.0, 1, B1, STAIR2_N, STAIR2_RISE, STAIR2_RUN);
     solid('floorStation', -14.0, UG_Y.B2 - 0.35, z0, -12.6, UG_Y.B2, z1, true);
     for (const zz of [z0 - 0.25, z1]) solid('wallTile', -21.4, UG_Y.B2, zz, -12.6, B1 + 1.05, zz + 0.25, true);
+    solid('wallTile', -12.6, B1, 4.75, -12.35, B1 + 1.05, 8.45, true);                   // v4.42：B1 广场侧洞口东缘护栏（防误坠）
+    { const sg = m._signPlane('↓ 中央站 站厅 · B2 地铁 1/2 号线', '#3ee6ff', 2.8, 0.62, 'METRO CONCOURSE'); sg.position.set(-19.75, B1 + 2.6, 7.35); sg.rotation.y = Math.PI / 2; g.add(sg); }
     for (let i = 0; i < 5; i++) strip('eWhite', -15.0 - i * 1.5, B1 - 0.62, z0 + 0.5, -14.2 - i * 1.5, z1 - 0.5);
     const sg = m._signPlane('中央站 站厅 ↓', '#3ee6ff', 3.4, 0.72, 'B2 · METRO CONCOURSE'); sg.position.set(-21.8, B1 + 2.0, 6.6); sg.rotation.y = Math.PI / 2; g.add(sg);
   }
@@ -401,9 +419,10 @@ export function buildUnderground(m) {
   { const sg = m._signPlane('中央商业街', '#3ee6ff', 6.4, 1.15, 'CENTRAL UNDERGROUND · B1'); sg.position.set(0, B1 + 2.55, 6.0); sg.rotation.y = Math.PI; g.add(sg); }
 
   // 东地下街：小吃档口 + 桌椅
-  for (const sx of [46, 52, 58]) {
+  const EAST_STALLS = [42.5, 47.5, 60.5];   // v4.42：档口避开 b1_east 南墙 x 52.6..55.8 的「东竖井」入口
+  for (let idx = 0; idx < EAST_STALLS.length; idx++) {
+    const sx = EAST_STALLS[idx];
     solid('crate', sx - 2.2, B1, 17.9, sx + 2.2, B1 + 1.05, 18.8, true);
-    const idx = (sx - 46) / 6 | 0;
     const sg = m._signPlane(['🥙 烤冷面', '🍢 炸串', '🌯 手抓饼'][idx], '#ffb648', 3.2, 0.75, ''); sg.position.set(sx, B1 + 2.4, 18.95); sg.rotation.y = Math.PI; g.add(sg);
     strip('eAmber', sx - 2.0, B1 + 1.12, 18.0, sx + 2.0, 18.2);
     // v4.1：小吃档口专属灶具 + 摊主
@@ -844,7 +863,7 @@ export function buildUnderground(m) {
   sewerRoom('sw_west', -50, -46, -28, 28, { n: [[-50, -46]], s: [[-50, -46]], e: [[-2, 2]] });
   sewerRoom('sw_link', -46, -36, -2, 2, { w: [[-2, 2]], e: [[-2, 2]] });
   // ③ 泵房（x∈[52,64] · z∈[10,22]，净高 2.9）：接东竖井（西墙 z∈[13,17]）+ 通往 B4 的楼梯（东墙 z∈[14.2,17.4]）
-  buildRoom({ id: 'sw_pump', x0: 52, x1: 64, z0: 10, z1: 22, y: B3, cy: SWC, floor: 'sewer', wall: 'sewer', gaps: { w: [[13, 17]], e: [[14.2, 17.4]] } });
+  buildRoom({ id: 'sw_pump', x0: 52, x1: 64, z0: 10, z1: 22, y: B3, cy: SWC, floor: 'sewer', wall: 'sewer', gaps: { w: [[13, 17]], e: [[14.2, 17.4]], n: [[54.2, 55.9]] } });   // v4.42：n 门洞接东竖井底部候梯厅
   for (const [px, pz] of [[56.5, 15.2], [60.5, 15.2]]) { block('metal', px, pz, 2.4, 1.5, 1.6, B3); strip('eAmber', px - 0.9, B3 + 1.52, pz - 0.1, px + 0.9, pz + 0.1); }
   solid('metal', 53.2, B3 + 1.9, 19.5, 63.4, B3 + 2.15, 19.9, false);
   strip('eWhite', 54, SWC + 0.02, 12.5, 57.5, 13.1);
@@ -882,6 +901,47 @@ export function buildUnderground(m) {
     boxGeo('ceil', 64.0, SWC, sz0 - 0.3, 75.0, SWC + 0.14, sz1 + 0.3);
     for (let i = 0; i < 4; i++) strip('eOrange', 66.2 + i * 1.7, SWC + 0.02, sz0 + 0.5, 67.0 + i * 1.7, sz1 - 0.5);
     const sg = m._signPlane('远古遗迹 · B4', '#ff6a1a', 3.6, 0.8, 'ANCIENT RELIC · 危险'); sg.position.set(75.4, B4 + 2.6, scz); sg.rotation.y = -Math.PI / 2; g.add(sg);
+  }
+  // ⑤ v4.42：东竖井 —— 东地下街 B1（y=-4）⇄ 泵房 B3（y=-16）12m 双跑楼梯：把「东地下街入口」真正接到泵房 / B4 遗迹
+  //    井道 x∈[52.2,56.2] · z∈[22.0,33.6]；B1 入口：b1_east 南墙门洞 x∈[52.6,55.8] + 短廊 z∈[20,22]
+  {
+    const X0 = 52.2, X1 = 56.2, Z0 = 22.0, Z1 = 33.6, WT = 0.3, SX = 52.6, SX1 = 55.8;
+    // 短廊（B1）：地板 + 侧墙 + 顶
+    solid('floorPlaza', X0, B1 - 0.35, 20.0, X1, B1, Z0, true);
+    solid('wallConc', X0 - WT, B1, 20.0, X0, B1C, Z0, true);
+    solid('wallConc', X1, B1, 20.0, X1 + WT, B1C, Z0, true);
+    boxGeo('ceil', X0 - WT, B1C, 19.85, X1 + WT, B1C + 0.14, Z0 + 0.02);
+    // 井道外壳墙（B3 → B1 上方 1.05m 护栏高）
+    solid('wallConc', X0 - WT, B3, Z0, X0, B1 + 1.05, Z1 + WT, true);
+    solid('wallConc', X1, B3, Z0, X1 + WT, B1 + 1.05, Z1 + WT, true);
+    solid('wallConc', X0 - WT, B3, Z1, X1 + WT, B1 + 1.05, Z1 + WT, true);
+    // 北侧（z=22 平面）：-13.1→-4.35 整墙（压在泵房顶以上）；B1 短廊门洞两侧墙垛
+    solid('wallConc', X0, -13.1, Z0 - 0.15, X1, B1 - 0.35, Z0 + 0.15, true);
+    solid('wallConc', X0, B1 - 0.35, Z0 - 0.15, SX, B1C, Z0 + 0.15, true);
+    solid('wallConc', SX1, B1 - 0.35, Z0 - 0.15, X1, B1C, Z0 + 0.15, true);
+    boxGeo('ceil', X0 - WT, B1C, Z0, X1 + WT, B1C + 0.14, Z1 + WT + 0.05);
+    // 顶平台（B1, z 22→23.8）→ 梯段 A（西道，向 +z 下到 -10，z 23.8→29.8）→ 中间平台（y=-10, z 29.8→30.6 全宽）→ 梯段 B（东道，向 -z 下到 -16，z 29.8→23.8）→ 底部候梯厅（B3, z 22→23.8，门洞接泵房）
+    solid('floorPlaza', X0, B1 - 0.35, Z0, X1, B1, 23.8, true);
+    stepsAlongZ('step', 53.22, 0.78, 23.8, 1, B1, 20, 0.30, 0.30);
+    solid('floorPlaza', X0, -10.35, 29.8, X1, -10, 30.6, true);
+    stepsAlongZ('step', 55.08, 0.78, 29.8, -1, -10, 20, 0.30, 0.30);
+    solid('floorPlaza', X0, B3 - 0.35, Z0, X1, B3, 23.8, true);
+    // 井道南端实体填充（z 30.6..33.6）：-16→-10 实心块 + -10→B1 上方墙体，消除落坑
+    solid('wallConc', X0, B3, 30.6, X1, -10, 31.4, true);
+    solid('wallConc', X0, -10, 31.4, X1, B1 + 1.05, Z1 + WT, true);
+    // 中央隔墙（两梯段之间，z 23.8..29.8，中间平台处断开）
+    solid('wallConc', 54.0, B3, 23.8, 54.3, B1 + 1.05, 29.8, true);
+    // 护栏：顶平台南缘（x 54.0..56.2 一侧是梯段 B 井道）、底部候梯厅南缘（x 52.2..54.3 一侧是梯段 B 井道）
+    solid('wallTile', 54.0, B1, 23.65, X1, B1 + 1.05, 23.8, true);
+    solid('wallTile', X0, B3, 23.8, 54.3, B3 + 1.05, 24.05, true);
+    // 灯带 / 指示牌
+    strip('eCyan', X0 + 0.25, B1 + 0.03, Z0 + 0.3, X0 + 0.45, 23.6);
+    strip('eCyan', X1 - 0.45, B1 + 0.03, Z0 + 0.3, X1 - 0.25, 23.6);
+    strip('eCyan', X0 + 0.3, -9.97, 30.0, X1 - 0.3, 30.15);
+    strip('eCyan', X0 + 0.3, B3 + 0.03, Z0 + 0.3, 54.0, Z0 + 0.5);
+    for (let i = 0; i < 4; i++) strip('eWhite', 55.35, B1 - 0.9 - i * 0.6, 24.2 + i * 1.4, 55.45, 24.35 + i * 1.4);
+    const sg1 = m._signPlane('东竖井 · ↓ 泵房 B3', '#ffb648', 3.2, 0.72, 'EAST SHAFT · B1 ⇄ B3'); sg1.position.set(54.2, B1 + 2.3, 19.8); sg1.rotation.y = Math.PI; g.add(sg1);
+    const sg2 = m._signPlane('↑ 东竖井 · 东地下街 B1', '#ffb648', 3.2, 0.72, 'EAST SHAFT · B1'); sg2.position.set(54.2, B3 + 2.45, 22.35); sg2.rotation.y = Math.PI; g.add(sg2);
   }
   // 主厅：石柱 ×6 + 祭坛 + 深渊裂缝 + 晶簇 + 石棺（墓室）
   for (const [px, pz] of [[83, 10], [83, 17], [83, 24], [97, 10], [97, 17], [97, 24]]) pillar('ruin', px, pz, 1.7, B4, B4C);
@@ -941,6 +1001,7 @@ export function buildUnderground(m) {
     addLight(-60, B2 + 3.2, 0, 0xffcf80, 16, 26), addLight(60, B2 + 3.2, 0, 0xffcf80, 16, 26),
     addLight(-21.5, B3 + 2.6, -6, 0x5dffb0, 20, 26), addLight(-12, B3 + 3.0, -20, 0x8fe0ff, 14, 22), addLight(-31, B3 + 2.6, 0, 0x8fe0ff, 14, 20),
     addLight(50, B3 + 2.2, 0, 0x7dff9a, 12, 22), addLight(58, B3 + 2.0, 16, 0xffb060, 12, 20),
+    addLight(54.2, B1 + 2.2, 21.0, 0xffd08a, 12, 18), addLight(54.2, -7.2, 27.8, 0xbfe9ff, 12, 18), addLight(54.2, B3 + 2.3, 24.0, 0xffb060, 12, 18),   // v4.42：东竖井三层照明
     addLight(90, B4 + 3.4, 17, 0xb07bff, 26, 34), addLight(80, B4 + 3.0, 8, 0xffa050, 16, 24), addLight(99, B4 + 3.0, 26, 0xff6a30, 18, 24), addLight(112, B4 + 3.0, 17, 0xc08bff, 14, 22),
   ];
   // 发光晶簇（遗迹 & 研究所装饰；纯视觉）
