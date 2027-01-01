@@ -453,6 +453,13 @@ function poseNpcArms(armL, armR, o) {
   else if (cat === 'shopper') pose = idx % 3 === 0 ? 'phone' : (idx % 3 === 1 ? 'bag' : 'down');
   else if (cat === 'chef') pose = 'down';
   else if (cat === 'fitness') pose = 'down';
+  // v4.32：街头职业姿态
+  else if (cat === 'vendor') pose = 'stall';
+  else if (cat === 'beggar') pose = 'beg';
+  else if (cat === 'artist') pose = 'guitar';
+  else if (cat === 'craft') pose = (idx % 2 === 0) ? 'paper' : 'down';
+  else if (cat === 'warden') pose = 'baton';
+  else if (cat === 'photo') pose = 'camera';
   else pose = ['down', 'pockets', 'phone', 'bag', 'down'][idx % 5];
 
   const set = (arm, rx, rz, frx, frz = 0) => {
@@ -518,6 +525,56 @@ function poseNpcArms(armL, armR, o) {
     set(armL, 0.2, 0.12, 0.7);
   } else if (pose === 'guard') {
     set(armL, 0.24, 0.1, 0.86); set(armR, 0.24, -0.1, 0.86);
+  } else if (pose === 'stall') {
+    // v4.32：摊主 —— 双手搭在摊台前（npc.js 的 stall 姿态在此基础上叠加挥手）
+    set(armL, 0.86, 0.22, 0.55); set(armR, 0.86, -0.22, 0.55);
+  } else if (pose === 'paper') {
+    // 手艺人：左手举着一叠报纸 / 点单本
+    const h = armL.userData.hand; if (h) {
+      add(h, RB(0.02, 0.3, 0.22, 0.006), paperPl, 0.03, -0.15, 0);
+      add(h, RB(0.022, 0.3, 0.05, 0.006), plainMat('npcm:papin', 0x3a3d42, 0.7, 0.05), 0.03, -0.15, -0.09);
+    }
+    set(armL, 0.5, 0.12, 1.1);
+  } else if (pose === 'beg') {
+    // 乞丐：右手端着一只豁口搪瓷碗
+    const h = armR.userData.hand; if (h) {
+      const tin = plainMat('npcm:bowl', 0x9aa3ad, 0.35, 0.8);
+      add(h, new THREE.CylinderGeometry(0.065, 0.045, 0.075, 14), tin, 0.01, -0.17, 0);
+      add(h, new THREE.TorusGeometry(0.064, 0.007, 6, 16), tin, 0.01, -0.133, 0, Math.PI / 2, 0, 0);
+    }
+    set(armR, 0.78, -0.25, 0.9); set(armL, 0.45, 0.25, 0.75);
+  } else if (pose === 'guitar') {
+    // 街头艺人：吉他挂在双臂组（肩部）上，木色琴身 + 音孔 + 琴颈 + 琴头 + 琴弦
+    const ag = armL.parent;
+    if (ag) {
+      const gw = clothMat('npcm:gwood', 0xc98a3a, { kind: 'weave', weave: 6, contrast: 0.06, repeat: 2, rough: 0.55 });
+      const gd = plainMat('npcm:gdark', 0x35200f, 0.55, 0.05);
+      const gs = plainMat('npcm:gstring', 0xd9dde2, 0.3, 0.8);
+      add(ag, RB(0.38, 0.46, 0.095, 0.048, 3), gw, 0.06, -0.4, -0.17, 0.1, 0, -0.5);
+      add(ag, new THREE.CylinderGeometry(0.062, 0.062, 0.016, 18), gd, 0.105, -0.34, -0.221, Math.PI / 2, 0, 0);
+      add(ag, RB(0.065, 0.56, 0.04, 0.012), gd, -0.17, -0.13, -0.185, 0.1, 0, 0.5);
+      add(ag, RB(0.1, 0.17, 0.05, 0.014), gd, -0.31, 0.0, -0.2, 0.1, 0, 0.5);
+      add(ag, RB(0.012, 0.62, 0.014, 0.004), gs, -0.1, -0.21, -0.226, 0.1, 0, 0.5);
+      add(ag, RB(0.14, 0.03, 0.04, 0.008), gd, 0.19, -0.55, -0.2, 0, 0, -0.5);
+    }
+    set(armL, 0.95, 0.42, 1.15); set(armR, 0.82, -0.3, 0.95);
+  } else if (pose === 'baton') {
+    // 交通协管员：右手举着红头发光指挥棒
+    const bh = plainMat('npcm:batonh', 0x1a1c20, 0.6, 0.15), bt = plainMat('npcm:batont', 0xff5a3a, 0.3, 0.1, { emissive: 0xff3a1a, emissiveIntensity: 0.7 });
+    add(armR, new THREE.CylinderGeometry(0.014, 0.016, 0.34, 8), bh, 0.0, -0.26, 0);
+    add(armR, new THREE.CylinderGeometry(0.016, 0.016, 0.1, 8), bt, 0.0, -0.47, 0);
+    set(armR, 1.75, -0.3, 0.2);
+  } else if (pose === 'camera') {
+    // 街头摄影师：双手举相机贴脸，镜头朝前（-Z）
+    const h = armR.userData.hand; if (h) {
+      const camM = plainMat('npcm:cam', 0x1c1e22, 0.5, 0.3), lensS = plainMat('npcm:lens', 0x2a2e35, 0.3, 0.6);
+      const camLens = plainMat('npcm:camlens', 0x14161a, 0.18, 0.6);
+      add(h, RB(0.17, 0.11, 0.085, 0.02), camM, -0.09, -0.2, -0.02);
+      add(h, new THREE.CylinderGeometry(0.044, 0.048, 0.09, 14), lensS, -0.09, -0.2, -0.1, Math.PI / 2, 0, 0);
+      add(h, new THREE.CylinderGeometry(0.036, 0.036, 0.02, 14), camLens, -0.09, -0.2, -0.15, Math.PI / 2, 0, 0);
+      add(h, RB(0.055, 0.035, 0.045, 0.008), camM, -0.05, -0.13, -0.03);
+    }
+    set(armL, 2.02, 0.32, 1.5); set(armR, 2.02, -0.32, 1.5);
   }
   // 记录基础姿态，供 npc.js 做呼吸 / 摆臂叠加（不覆盖道具手）
   for (const arm of [armL, armR]) {
@@ -545,6 +602,23 @@ function poseNpcArms(armL, armR, o) {
     } else if (cat === 'medic' && idx % 3 === 0) {
       const scr = clothMat('npcm:scrub:' + (idx % 2 ? 'b' : 'g'), idx % 2 ? 0x3a7aa8 : 0x3f8f78, { kind: 'weave', weave: 5, contrast: 0.04, repeat: 3, rough: 0.86 });
       add(headG, new THREE.SphereGeometry(0.110, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.42), scr, 0, 0.054, 0.010).scale.set(0.97, 1.02, 1.02);
+    } else if (cat === 'vendor' && idx % 3 === 0) {
+      // 摊主草帽（宽帽檐 + 帽顶）
+      const straw = clothMat('npcm:straw:' + (idx % 2), idx % 2 ? 0xd9b96a : 0xc9a15a, { kind: 'weave', weave: 3, contrast: 0.18, repeat: 5, rough: 0.9 });
+      add(headG, new THREE.SphereGeometry(0.12, 24, 10, 0, Math.PI * 2, 0, Math.PI * 0.44), straw, 0, 0.05, 0.008).scale.set(1.0, 0.78, 1.05);
+      add(headG, new THREE.TorusGeometry(0.2, 0.014, 6, 26), straw, 0, 0.06, 0.008, Math.PI / 2 + 0.1, 0, 0).scale.set(1, 1, 1.05);
+    } else if (cat === 'craft' && idx % 2 === 0) {
+      // 手艺人旧布帽 + 帽檐
+      const capC = clothMat('npcm:craftcap:' + (idx % 2), idx % 2 ? 0x3a3d42 : 0x5a4a32, { kind: 'weave', weave: 5, contrast: 0.06, repeat: 3, rough: 0.86 });
+      add(headG, new THREE.SphereGeometry(0.112, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.46), capC, 0, 0.056, 0.010).scale.set(0.98, 0.86, 1.04);
+      add(headG, RB(0.16, 0.016, 0.12, 0.016, 3), capC, 0, 0.07, -0.115, 0.2, 0, 0);
+    } else if (cat === 'warden') {
+      // 交通协管大檐帽 + 帽徽
+      const capW = clothMat('npcm:wcap', 0x1f3f6a, { kind: 'weave', weave: 5, contrast: 0.05, repeat: 3, rough: 0.7 });
+      add(headG, new THREE.CylinderGeometry(0.092, 0.084, 0.085, 22), capW, 0, 0.135, 0.008);
+      add(headG, new THREE.CylinderGeometry(0.112, 0.112, 0.018, 22), capW, 0, 0.092, 0.006, 0.08, 0, 0);
+      add(headG, RB(0.16, 0.022, 0.12, 0.01, 3), rubberM, 0, 0.1, -0.13, 0.18, 0, 0);
+      add(headG, RB(0.04, 0.04, 0.012, 0.006), goldM, 0, 0.15, -0.088);
     }
   }
 }
@@ -889,6 +963,7 @@ export function buildCharacter(team, style = null, variant = null) {
   const isNpc = typeof style === 'string' && style.indexOf('civilian') === 0;      // v1.7：市民 NPC（便装，无武器 / 无装具）
   const V = _resolveV(team, style, variant);                                      // v3.4：造型变体（发型 / 胡须 / 头饰 / 袖子 / 配色）
   const cat = isNpc ? V.cat : null;                                               // v4.2：NPC 职业分类（chef / clerk / guard / worker / medic / shopper / student / fitness）
+  const idx = isNpc ? (V.idx || 0) : 0;                                          // v4.32：NPC 造型序号（街头职业服装 / 帽饰按 idx 做变体）
   const M = _charMats(team, style, V);
   const { uniM, pantsM, vestM, pouchM, beltM, gloveM, bootM, soleM, strapM, rubberM, skinM, skinShadeM, helmM, maskM, hairM, beardM, gunM, gunM2, steelM, brassM, lensM, darkLensM, accentM, goldM, eyeM, irisM, pupilM, glintM, nostrilM, mouthM, browM, lipM, patchM, capM, beanieM, scarfM, headbandM, shemaghM } = M;
   const g = new THREE.Group();
@@ -1047,6 +1122,55 @@ export function buildCharacter(team, style = null, variant = null) {
     } else if (cat === 'clerk') {
       add(torso, RB(0.032, 0.26, 0.02, 0.006), accentM, 0.028, 0.36, -0.158, 0, 0, 0.52);
       add(torso, RB(0.032, 0.26, 0.02, 0.006), accentM, -0.028, 0.36, -0.158, 0, 0, -0.52);
+    } else if (cat === 'vendor') {
+      // v4.32：摊主 —— 彩色围裙 + 围裙口袋（点单本）+ 后腰系带
+      const ac = [0x9b2c22, 0x1f6a80, 0x2f6a3a, 0x8a5a2a, 0xb04a7a][idx % 5];
+      const apronM = clothMat('npcm:apron:vendor:' + ac, ac, { kind: 'weave', weave: 5, contrast: 0.06, repeat: 3, rough: 0.86 });
+      add(torso, RB(0.30, 0.42, 0.03, 0.012), apronM, 0, 0.16, -0.166);
+      add(torso, RB(0.34, 0.14, 0.035, 0.012), apronM, 0, -0.12, -0.15);
+      for (const sx of [-1, 1]) add(torso, RB(0.032, 0.34, 0.03, 0.01), apronM, sx * 0.095, 0.42, -0.156, 0, 0, sx * 0.12);
+      add(torso, RB(0.34, 0.03, 0.035, 0.008), apronM, 0, -0.03, 0.15);
+      add(torso, RB(0.13, 0.10, 0.02, 0.008), apronM, 0.0, 0.07, -0.182);
+      add(torso, RB(0.10, 0.05, 0.018, 0.006), plainMat('npcm:orderpad', 0xf2efe4, 0.7, 0.05), 0.05, 0.14, -0.181);
+    } else if (cat === 'beggar') {
+      // v4.32：乞丐 —— 打补丁的破旧外套 + 肩上的旧毯子 + 腰间麻绳
+      const ragM = clothMat('npcm:rag:' + (idx % 2 ? 'a' : 'b'), idx % 2 ? 0x4a4238 : 0x3f3a34, { kind: 'weave', weave: 3, contrast: 0.14, repeat: 4, rough: 0.95 });
+      const ragP = clothMat('npcm:ragp', 0x6a5a44, { kind: 'weave', weave: 2, contrast: 0.2, repeat: 5, rough: 0.95 });
+      const ropeM = plainMat('npcm:rope', 0x9a8a5a, 0.9, 0.02);
+      for (const sx of [-1, 1]) add(torso, RB(0.16, 0.2, 0.03, 0.01), ragM, sx * 0.09, -0.1, -0.148, 0, 0, sx * 0.08);
+      add(torso, RB(0.13, 0.12, 0.018, 0.008), ragP, -0.1, 0.26, -0.168, 0, 0, 0.3);
+      add(torso, RB(0.1, 0.1, 0.018, 0.008), ragP, 0.11, 0.14, -0.166, 0, 0, -0.2);
+      add(torso, RB(0.37, 0.14, 0.3, 0.03), ragM, 0, 0.455, 0.02, 0, 0, 0);
+      add(torso, RB(0.36, 0.3, 0.04, 0.02), ragM, 0, 0.33, 0.172);
+      add(torso, new THREE.TorusGeometry(0.2, 0.018, 6, 20), ropeM, 0, 0.02, 0).scale.set(1.0, 1, 0.72);
+    } else if (cat === 'artist') {
+      // v4.32：街头艺人 —— 敞开的花马甲 + 吉他挎带（吉他本体挂在 arms 组）
+      const vestA = clothMat('npcm:artv:' + (idx % 3), [0x6a2a4a, 0x2a4a6a, 0x3a5a2a][idx % 3], { kind: 'weave', weave: 4, contrast: 0.1, repeat: 3, rough: 0.86 });
+      add(torso, RB(0.13, 0.42, 0.03, 0.012), vestA, -0.1, 0.2, -0.162); add(torso, RB(0.13, 0.42, 0.03, 0.012), vestA, 0.1, 0.2, -0.162);
+      add(torso, RB(0.045, 0.62, 0.022, 0.008), strapM, 0, 0.28, -0.166, 0, 0, -0.78);
+      add(torso, RB(0.045, 0.5, 0.022, 0.008), strapM, 0, 0.3, 0.16, 0, 0, -0.78);
+    } else if (cat === 'craft') {
+      // v4.32：手艺人（擦鞋 / 算命 / 画师 / 卖报）—— 多口袋工作马甲
+      const wvM = clothMat('npcm:craftv:' + (idx % 3), [0x6a5a3a, 0x2a2a3a, 0x4a5a68][idx % 3], { kind: 'weave', weave: 4, contrast: 0.09, repeat: 3, rough: 0.9 });
+      add(torso, RB(0.3, 0.36, 0.03, 0.012), wvM, 0, 0.2, -0.16);
+      for (const sx of [-1, 0, 1]) add(torso, RB(0.075, 0.075, 0.035, 0.008), wvM, sx * 0.1, 0.09, -0.176);
+      add(torso, RB(0.2, 0.05, 0.03, 0.008), wvM, 0, 0.41, -0.155);
+    } else if (cat === 'warden') {
+      // v4.32：交通协管员 —— 橙黄反光背心 + 反光条 + 哨子
+      const hiM = clothMat('npcm:hivis:w', 0xf2a01e, { kind: 'grid', weave: 4, repeat: 2, rough: 0.74 });
+      const rfM = plainMat('npcm:refl', 0xe6eef4, 0.3, 0.1, { emissive: 0x8899a6, emissiveIntensity: 0.4 });
+      add(torso, RB(0.37, 0.36, 0.03, 0.014), hiM, 0, 0.27, -0.152);
+      for (const yy of [0.17, 0.34]) add(torso, RB(0.37, 0.05, 0.034, 0.008), rfM, 0, yy, -0.157);
+      for (const sx of [-0.1, 0.1]) add(torso, RB(0.045, 0.36, 0.034, 0.008), rfM, sx, 0.27, -0.158);
+      add(torso, RB(0.36, 0.36, 0.03, 0.014), hiM, 0, 0.27, 0.162);
+      add(torso, RB(0.34, 0.05, 0.034, 0.008), rfM, 0, 0.3, 0.168);
+      add(torso, RB(0.04, 0.045, 0.025, 0.008), steelM, 0.05, 0.44, -0.168);
+    } else if (cat === 'photo') {
+      // v4.32：街头摄影师 —— 多口袋摄影马甲 + 挂脖相机背带
+      const pm = clothMat('npcm:photov:' + (idx % 2), idx % 2 ? 0x4a5a4a : 0x5a5348, { kind: 'weave', weave: 4, contrast: 0.09, repeat: 3, rough: 0.9 });
+      add(torso, RB(0.3, 0.38, 0.03, 0.012), pm, 0, 0.2, -0.16);
+      for (const sx of [-1, 1]) add(torso, RB(0.085, 0.09, 0.04, 0.01), pm, sx * 0.09, 0.12, -0.176);
+      add(torso, new THREE.TorusGeometry(0.062, 0.011, 6, 20), plainMat('npcm:camsb', 0x1a1c20, 0.6, 0.1), 0, 0.47, 0.0, Math.PI / 2, 0, 0);
     }
   } else {
     // CT / 警员：插板背心（前后插板 + 肩带 + 腰封 + MOLLE + 弹匣袋 + 勤务包 + 电台）
@@ -1088,7 +1212,7 @@ export function buildCharacter(team, style = null, variant = null) {
   const arms = new THREE.Group(); arms.position.set(0, 1.40, 0); g.add(arms);
   /* v4.3：NPC 袖子模式 —— short 短袖露前臂 / rolled 卷袖到手肘 / long 长袖 */
   const sleeveMode = isNpc
-    ? ((cat === 'fitness' || cat === 'shopper' || cat === 'student' || cat === 'waiter') ? 'short' : ((cat === 'chef' || cat === 'worker') ? 'rolled' : 'long'))
+    ? ((cat === 'fitness' || cat === 'shopper' || cat === 'student' || cat === 'waiter') ? 'short' : ((cat === 'chef' || cat === 'worker' || cat === 'vendor' || cat === 'craft' || cat === 'artist') ? 'rolled' : 'long'))
     : (V.shortSleeve ? 'rolled' : 'long');
   const mkNpcArm = (sx) => {
     // v4.3：自然垂臂 —— 肩→三角肌→肱二头肌→肘→前臂→腕用 Lathe 连续雕塑，前臂再分节可弯

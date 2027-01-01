@@ -11,6 +11,14 @@
  *  - v4.21：T 组织产业楼 —— 新建 public/js/indbuilding.js（8 种产业据点改为真正可进入的楼房：地坪 / 墙 / 玻璃门 / 窗 / 屋顶造型 / 招牌 / 旗帜 / 光柱 / 室外道具 / 室内陈设 / 核心终端 + 碰撞盒），terror.js 接入
  *  - v4.22：CPU 极速渲染 —— engine.js detectGPU() 自动识别软件渲染并默认切到 cpu 画质档；新建 public/js/cpufast.js（Standard/Phong → Lambert 降级、点光限流 3 盏、扫描跳过不可见子树）；新建 public/js/fastworld.js（静态合批按 40m 格子烘成顶点色大网格 + 大地图三角按格拆块 + 角色远近 LOD 替身（远景单网格、原模型移出场景图）+ 动态刚体道具融成单网格 + 可破坏墙件碎后重烘 + 小物件组/可破坏件/上层楼体距离与视锥剔除）；main.js 主循环在 cpu 档对重逻辑分频（2/3 帧一次，累加 dt）；culling.js cpu 档关闭自适应分辨率**
  *  - v4.23：毒品 / 戒断系统 + 掺毒假药 + CT 补偿 —— status.js 新增 high_coke / high_meth / high_heroin / withdraw / nausea 与 DRUGS 表；items.js 新增可卡因 / 冰毒 / 海洛因 / 纳洛酮 / 掺毒止痛药（按阵营显示：T 识破 ⚠，CT 伪装成普通止痛药），T 产业楼室内加黑帮补给柜；player.js 毒瘾窗口 / 戒断到期（恶心 · 眩晕 · 掉血）· 复吸缓解 · CT 制式火力（伤害 +15% / 射速 +10% / 备弹 +40%）；copbuddy.js CT 城内警力支援（按 J 呼叫巡警跟班，最多 4 名）
+ *  - v4.32：街头百业 + 城市物品扩容 —— 新建 streetkit.js（顶点色合批建模工具 + 招牌贴图）/ streetfolk.js（17 种街头职业：
+ *      煎饼 / 烤串 / 奶茶 / 水果 / 卖花 / 旧书 / 纪念品 7 类摊位 + 地摊乞丐 + 街头艺人 + 擦鞋匠 + 卖报人 + 算命先生 +
+ *      人像画师 + 交通协管员 + 街头摄影师 + 外卖骑手 + 遛狗人；集市小街两排 5 摊 + 全岛散布，摊位热气 / 炭烟粒子、
+ *      22 张可坐塑料凳、4 只小狗跟随）/ streetprops.js（InstancedMesh 批量摆放 628 件街头杂物：纸箱 / 塑料筐 / 木托盘 /
+ *      垃圾袋 / 购物车 / 水马 / A 字招牌 / 叠放塑料凳 / 轮胎 / 旧报捆 / 外卖电动车 / 行李箱 / 蛇皮袋 / 塑料桶 / 纸屑）/
+ *      21 种街头物品（煎饼果子 / 烤串 / 茶叶蛋 / 冰糖葫芦 / 珍珠奶茶 / 柠檬茶 / 矿泉水 / 苹果 / 烤红薯 / 水果拼盒 +
+ *      花束 / 旧书 / 旧杂志 / 报纸 / 明信片 / 钥匙扣 / 拍立得照片 / 速写 / 平安符 / 铜钱 / 擦鞋套装）/
+ *      trade.js 16 种街头货摊 + 打赏 / 施舍 / 点歌交互 + 回赠礼物；citylife.js 街道设施 409 → 542 件（新增 stool 可坐）
  *  - v4.31：燃烧 / 爆炸 / 打碎 逻辑 2.0 —— 新建 public/js/hazard.js（HazardSystem）：
  *    · 燃烧 FireSystem：1m 火格 + 每格燃料 + 每 0.32s 向 8 邻格蔓延（材质/风向下风 1.55× 逆风 0.55×）· 风向缓慢旋转
  *      木箱/高箱/油桶/载具/木围挡/可燃道具都是燃料 · 油桶受热 2.3s 殉爆 · 冰霜弹压灭火格 · 火尽留下焦痕
@@ -66,7 +74,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { LanDiscovery } = require('./lan-discovery');
 
-const VERSION = '4.31';
+const VERSION = '4.32';
 const PORT = parseInt(process.env.PORT || '8090', 10);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const TICK_MS = 50;               // 20Hz 逻辑帧

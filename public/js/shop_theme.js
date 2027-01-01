@@ -201,10 +201,17 @@ export function addShopSignage(m, cfg) {
 
 /* ═══════════════════ NPC 造型串：'civilian{idx}-u{HEX}' ═══════════════════ */
 /* v4.2：NPC 职业分类（决定服装层 / 手持道具 / 姿态 / 帽饰） */
-export const ROLE_CATS = ['chef', 'waiter', 'clerk', 'guard', 'medic', 'worker', 'fitness', 'student', 'shopper'];
+export const ROLE_CATS = ['chef', 'waiter', 'clerk', 'guard', 'medic', 'worker', 'fitness', 'student', 'shopper',
+  'vendor', 'beggar', 'artist', 'craft', 'warden', 'photo'];   // v4.32：街头职业造型（streetfolk.js）
 export function roleCat(role) {
   if (!role) return null;
   const r = String(role);
+  // v4.32 街头职业（放在最前，避免「协管员」「摄影师」「外卖骑手摊主」等被后面的规则截走）
+  if (/乞丐|流浪汉|要饭|拾荒老人/.test(r)) return 'beggar';
+  if (/街头艺人|卖唱|卖艺|吉他手/.test(r)) return 'artist';
+  if (/交通协管|协管员|劝导员/.test(r)) return 'warden';
+  if (/摄影师|拍立得/.test(r)) return 'photo';
+  if (/摊主|摊贩|小贩|卖报|报童|擦鞋|算命|半仙|画师|画家|速写|卖花|煎饼|烤串|奶茶|水果摊|旧书/.test(r)) return 'craft';
   if (/厨师|大师傅|面点|爆炒|厨房|料理|咖啡师|面包师|烘焙|甜品师/.test(r)) return 'chef';
   if (/服务员|打饭|传菜|迎宾|洗碗|保洁|清洁工|清洁员|杂工/.test(r)) return 'waiter';
   if (/保安|安保|警卫|民警|警察|协勤|协管|治安|军人|士兵|军官|战士|特勤|巡逻|门卫|执法/.test(r)) return 'guard';
@@ -229,6 +236,8 @@ export function npcStyleFor(idx, uniformHex, roleOrCat) {
 
 /* 常见身份 → 统一制服色（用于商场/南湾/环街等既有 NPC，按角色名自动区分） */
 const ROLE_UNI = [
+  [/摊主|摊贩|小贩|卖花|煎饼|烤串|奶茶|水果摊|旧书|纪念品/, '#b3402a'], [/乞丐|流浪汉|要饭/, '#4b4138'],
+  [/街头艺人|卖唱|吉他手/, '#5a3f7a'], [/擦鞋|算命|半仙|画师|摄影师|卖报|报童/, '#6a4a2a'], [/协管|劝导员/, '#e8752a'],
   [/收银/, '#e07a26'], [/导购|销售|柜员|营业/, '#2b5f9e'], [/理货/, '#3f8f5a'], [/保安|安保|警卫/, '#23303f'],
   [/厨师|大师傅|师傅|面点|爆炒/, '#e8eef2'], [/服务员|打饭|阿姨/, '#d94a4a'], [/医生|大夫/, '#eef2f4'], [/护士/, '#7fc9c0'],
   [/药师|药房/, '#0f766e'], [/网管/, '#1f6fa8'], [/快递|外卖|骑手|跑腿/, '#e06a1a'], [/司机|车队/, '#3a4a5a'],

@@ -546,11 +546,11 @@ export class CityLife {
     for (let i = cand.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [cand[i], cand[j]] = [cand[j], cand[i]]; }
     const alive = cand.filter(c => Math.abs(c.x) < 300 && Math.abs(c.z) < 300 && this.map.islandSDF(c.x, c.z) < -14 && !this._blocked(c.x, c.z, 0.9));
     // 按优先级分配类型
-    const plan = [
-      ['hydrant', 46, 1.0], ['bench', 40, 1.7], ['trash', 34, 0.7], ['planter', 36, 1.4], ['lounge', 26, 1.4],
-      ['vending', 22, 1.1], ['mailbox', 20, 0.7], ['bikes', 22, 1.2], ['cafe', 20, 2.2], ['busstop', 10, 2.6],
-      ['trashcan', 16, 0.9],   // v4.20：可踢翻的回收垃圾桶
-      ['traffic', 18, 0.6], ['meter', 22, 0.6], ['cone', 30, 0.6], ['phone', 5, 1.0], ['manhole', 26, 0.5], ['sprinkler', 16, 0.6],
+    const plan = [   // v4.32：城市物品扩容 —— 各类街道设施数量整体上调（+30%~+60%）
+      ['hydrant', 56, 1.0], ['bench', 54, 1.7], ['trash', 50, 0.7], ['planter', 48, 1.4], ['lounge', 32, 1.4],
+      ['vending', 30, 1.1], ['mailbox', 24, 0.7], ['bikes', 30, 1.2], ['cafe', 28, 2.2], ['busstop', 12, 2.6],
+      ['trashcan', 26, 0.9],   // v4.20：可踢翻的回收垃圾桶
+      ['traffic', 20, 0.6], ['meter', 28, 0.6], ['cone', 44, 0.6], ['phone', 8, 1.0], ['manhole', 32, 0.5], ['sprinkler', 20, 0.6],
     ];
     const need = {}; for (const [t, n] of plan) need[t] = n;
     const queue = [];
@@ -625,6 +625,7 @@ export class CityLife {
       case 'lounge': return '按 F 躺上躺椅';
       case 'cafe': return '按 F 坐下（露天咖啡座）';
       case 'busstop': return '按 F 坐下等车';
+      case 'stool': return '按 F 在小摊塑料凳上坐一坐';   // v4.32：街边摊位配的塑料凳
       case 'vending': return it.cool > 0 ? `自动售货机（补货中 ${Math.ceil(it.cool)}s）` : '按 F 买一罐冰镇饮料（+15 生命）';
       case 'mailbox': return '按 F 投递一封信';
       case 'phone': return '按 F 拿起电话听筒';
@@ -651,7 +652,7 @@ export class CityLife {
         }
         return true;
       }
-      case 'bench': case 'lounge': case 'cafe': case 'busstop': {
+      case 'bench': case 'lounge': case 'cafe': case 'busstop': case 'stool': {
         const type = it.type;
         const yaw = p.yaw, cs = Math.cos(yaw), sn = Math.sin(yaw);
         // 局部坐标 (lx,lz) → 世界；椅子局部 -Z 为正面
@@ -660,6 +661,7 @@ export class CityLife {
         if (type === 'bench') { lz = 0.02; seatYaw = yaw + Math.PI; }
         else if (type === 'lounge') { lz = 0.06; seatYaw = yaw + Math.PI; }          // 头靠 +Z 靠背、脚朝 -Z
         else if (type === 'busstop') { lz = 0.36; seatYaw = yaw + Math.PI; exFwd = 0.6; }
+        else if (type === 'stool') { lz = 0.0; seatYaw = yaw; exFwd = 0.55; eyeH = it.eyeH || 0.95; }   // v4.32：小摊塑料凳
         else if (type === 'cafe') {                                                   // 选离玩家近的那把椅子
           const [ax, az] = W(0, 0.72), [bx, bz] = W(0, -0.72);
           const da = (pl.pos.x - ax) ** 2 + (pl.pos.z - az) ** 2, db = (pl.pos.x - bx) ** 2 + (pl.pos.z - bz) ** 2;
@@ -678,7 +680,7 @@ export class CityLife {
         pl.yaw = yaw; pl.pitch = 0;
         pl.eyeH = eyeH; pl.eyeH0 = eyeH;
         if (kind === 'lounge') pl.pitch = -0.25;   // 略微仰望
-        if (this.hud) this.hud.notify(kind === 'lounge' ? '🛋 躺在了躺椅上 —— 再按 F 或按移动键起身' : kind === 'busstop' ? '🚏 坐在候车亭里等车 —— 按 F 起身' : kind === 'cafe' ? '☕ 坐在露天咖啡座上 —— 按 F 起身' : '🪑 坐下了 —— 按 F 或移动键起身', 'kill');
+        if (this.hud) this.hud.notify(kind === 'lounge' ? '🛋 躺在了躺椅上 —— 再按 F 或按移动键起身' : kind === 'busstop' ? '🚏 坐在候车亭里等车 —— 按 F 起身' : kind === 'cafe' ? '☕ 坐在露天咖啡座上 —— 按 F 起身' : kind === 'stool' ? '🍢 坐在小摊的塑料凳上 —— 按 F 起身' : '🪑 坐下了 —— 按 F 或按移动键起身', 'kill');
         if (this.sfx && this.sfx.play) this.sfx.play('pickup', { vol: 0.35 });
         if (this.hud && this.hud.blurOff) { /* noop */ }
         return true;

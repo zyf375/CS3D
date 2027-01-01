@@ -36,6 +36,8 @@ import { TrenchSystem } from './trench.js';       // v2.6：阵地战
 import { MODE_INFO, MP_MODES } from './modes.js'; // v2.6：玩法模式说明
 import { ServiceSystem } from './services.js';    // v2.8：功能性建筑办事交互
 import { CityLife } from './citylife.js';
+import { StreetFolk } from './streetfolk.js';     // v4.32：街头职业（摊贩 / 乞丐 / 艺人 / 擦鞋匠 / 卖报人 / 算命 / 画师 / 协管 / 摄影 / 外卖 / 遛狗人）+ 摊位模型
+import { StreetProps } from './streetprops.js';   // v4.32：城市街头杂物扩容（InstancedMesh 批量摆放 ~640 件：纸箱 / 筐 / 托盘 / 垃圾袋 / 购物车 / 水马 / A 字招牌 / 轮胎 …）
 import { RoofPro } from './roofpro.js';   // v4.8：屋顶交互（观光电梯上/下楼 + 屋顶防空炮操控）          // v4.6：城市生活 —— 更多街道家具 / 可交互物件（消防栓 · 长椅 · 躺椅 · 售货机 …）/ 水效果 / 姿态
 import { InteriorLights } from './interiors.js';   // v2.9：室内灯光池（2 盏点光源跟随玩家所在楼栋）
 import { Spectator } from './spectator.js';       // v3.3：观战系统（自由飞行 / 跟随视角 / 观战面板）
@@ -247,6 +249,9 @@ async function boot() {
   // —— v2.8：功能性建筑办事交互（诊所急救 / 派出所消星 / 银行取现 / 彩票 / 领补给 / 建材 / 修车 …）——
   G.services = new ServiceSystem(G);
   G.citylife = new CityLife(engine.scene, G.map, G.physics, G.player, G.hud, G.sfx, G.effects);   // v4.6：城市生活系统（沿路摆放 + 交互 + 水粒子）
+  // —— v4.32：街头职业（17 种摊位 / 地摊模型 + 点位 + 塑料凳交互 + 热气粒子）与街头杂物扩容（InstancedMesh，cull.chunkAll 之前创建）——
+  G.streetfolk = new StreetFolk({ scene: engine.scene, map: G.map, physics: G.physics, hud: G.hud, sfx: G.sfx, effects: G.effects, citylife: G.citylife, player: G.player });
+  G.streetprops = new StreetProps({ scene: engine.scene, map: G.map, citylife: G.citylife, folk: G.streetfolk });
   G.roofpro = new RoofPro(engine.scene, G.map, G.physics, G.player, G.hud, G.sfx, G.effects);   // v4.8：屋顶可达 + 防空炮
   G.interiorLights = new InteriorLights(G);   // v2.9：室内电灯（动态点光源池）
   G.cyber = buildCyberpunk(G.map, engine.scene, engine);
@@ -277,6 +282,7 @@ async function boot() {
   // —— v1.7：NPC 系统（办公室职员 / 前台 / 访客 + 街头行人；复用 remote 的市民便装模型）——
   G.npcs = new NpcSystem(G.remote, G.player, G.police, G.hud, G.sfx, G.map);
   G.npcs.items = G.items;   // v2.2：击杀 NPC → 生成可搜刮尸体
+  G.npcs.folk = G.streetfolk;   // v4.32：街头职业点位（init 时生成对应 NPC）
   // —— v4.13：NPC 交易系统 + NPC 上车（乘员）——
   G.trade = new TradeSystem(G.player, G.hud, G.items, G.sfx);
   G.npcs.vehicles = G.vehicles; G.npcs.trade = G.trade;
@@ -318,6 +324,7 @@ async function boot() {
   // —— v4.20：渲染剔除系统（每帧只渲染视锥内 + 视距内的物体；大 InstancedMesh 按 96m 格分块后逐块剔除）——
   G.cull = new CullSystem(G); setActiveCull(G.cull); G.cull.setQuality(quality);
   G.cull.chunkAll(quality === 'cpu' ? 64 : 96);   // v4.22：CPU 档用更细的 64m 分块，近处看得更少
+  if (G.streetfolk && G.streetfolk.attachCull) G.streetfolk.attachCull(G.cull);   // v4.32：摊位组登记进动态剔除（视锥 + 视距）
   if (quality === 'cpu') document.body.classList.add('cpu-mode');
   G.cpu = new CpuFast(G); G.cpu.setEnabled(quality === 'cpu');   // v4.22：CPU 极速档自动降级材质 / 限流点光
   G.fast = new FastWorld(G);   // v4.22：极速世界（首帧 applyStatic：静态合批 / 角色 LOD / 视距剔除）
@@ -560,6 +567,15 @@ function bindWorldInput() {
       if (G.story && G.story.active && G.story.interact()) return;
       if (G.tomb && G.tomb.active && G.tomb.interact()) return;
       if (G.roofpro && G.roofpro.tryUse()) return;                               // v4.8：观光电梯上/下楼 · 接管/离开屋顶防空炮
+      // v4.32：站在摊位前先与摊主 / 乞丐 / 艺人等街头职业 NPC 交互（距离不比塑料凳远时）
+      {
+        const jn = G.npcs && G.npcs.nearNpc;
+        if (jn && jn.job && G.trade && !jn.ride) {
+          const cl = G.citylife && G.citylife.near;
+          const dC = cl ? Math.hypot(cl.p.x - G.player.pos.x, cl.p.z - G.player.pos.z) : 99;
+          if (G.npcs.nearDist <= dC + 0.4) { G.trade.open(jn); return; }
+        }
+      }
       if (G.citylife && G.citylife.tryUse()) return;                            // v4.6：城市生活交互（消防栓 / 长椅 / 躺椅 / 售货机 / 邮筒 / 电话亭 / 起身）
       if (G.terror && G.terror.tryUse()) return;                                // v4.14：拾取军火空投 / CT 突袭产业核心
       if (G.copbuddy && G.copbuddy.tryUse()) return;                            // v4.15：警察局派遣亭 —— 申请警员跟班 / 召回
@@ -643,6 +659,8 @@ function updatePrompt() {
   else if (G.story && G.story.active && G.story.promptText()) txt = G.story.promptText();
   else if (G.tomb && G.tomb.active && G.tomb.prompt()) txt = G.tomb.prompt();
   else if (G.roofpro && G.roofpro.promptText && G.roofpro.promptText()) txt = G.roofpro.promptText();   // v4.8：电梯 / 防空炮提示
+  // v4.32：街头职业 NPC 提示优先于城市交互物（站在摊位前先显示「与摊主交易 / 施舍 / 打赏点歌 …」）
+  else if (G.npcs && G.npcs.nearNpc && G.npcs.nearNpc.job && !G.npcs.nearNpc.ride && G.npcs.nearDist <= ((G.citylife && G.citylife.near) ? Math.hypot(G.citylife.near.p.x - p.pos.x, G.citylife.near.p.z - p.pos.z) : 99) + 0.4) txt = G.npcs.promptOf(G.npcs.nearNpc);
   else if (G.citylife && G.citylife.promptText && G.citylife.promptText()) txt = G.citylife.promptText();   // v4.6：城市可交互物提示（v4.20：优先于搜刮容器提示，避免「踢翻垃圾桶」被同位置容器盖住）
   else if (G.items.nearContainer) { const mc = G.items.nearContainer; txt = `搜索 ${mc.meta.name}（约 ${(mc.meta.searchT || 1.4).toFixed(1)} 秒）`; }
   else if (G.terror && G.terror.promptText && G.terror.promptText()) txt = G.terror.promptText();   // v4.14：军火空投 / 产业核心突袭提示
@@ -654,7 +672,7 @@ function updatePrompt() {
     const v = G.vehicles.findNear(p);
     const nearNpc = G.npcs && G.npcs.nearNpc;
     const vdP = v ? Math.hypot(v.rb.translation().x - p.pos.x, v.rb.translation().z - p.pos.z) : 99;
-    if (nearNpc && G.npcs.nearDist <= vdP) txt = nearNpc.ride ? `💬 敲车窗与 ${nearNpc.role || '路人'} 交易（F）` : `💬 与 ${nearNpc.role || '路人'} 交易 / 招呼上车（F）`;   // v4.13
+    if (nearNpc && G.npcs.nearDist <= vdP) txt = nearNpc.ride ? `💬 敲车窗与 ${nearNpc.role || '路人'} 交易（F）` : (G.npcs.promptOf ? G.npcs.promptOf(nearNpc) : `💬 与 ${nearNpc.role || '路人'} 交易 / 招呼上车（F）`);   // v4.13 / v4.32
     else if (G.services && G.services.near) txt = G.services.promptText();       // v2.8：功能建筑柜台提示
     else if (dr) txt = G.items.inv.count('keycard') ? `刷门禁卡打开「${dr.name}」（F · 消耗 1 张门禁卡）` : `${dr.name} · 已上锁 —— 需要「门禁卡」（保险柜 / 军需箱 / 尸体里能找到）`;
     else if (v) txt = `驾驶 ${v.name}`;
@@ -1616,6 +1634,7 @@ function frame(now) {
     if (G.trade && cad3) G.trade.update(dt3);   // v4.13：NPC 货摊补货 + 交易面板按钮状态刷新
     if (G.services && cad3) G.services.update(dt3);   // v2.8：功能区最近柜台检测
     if (G.citylife && cad2) G.citylife.update(dt2, t);
+    if (G.streetfolk && G.streetfolk.update) G.streetfolk.update(dt2, t, G.player.pos);   // v4.32：摊位热气 / 炭烟粒子 + 遛狗人的小狗跟随 + 牵引绳
     if (G.roofpro && cad2) G.roofpro.update(dt2, t);   // v4.8：屋顶电梯 / 防空炮操控   // v4.6：城市道具交互 / 消防栓水柱 / 洒水器 / 水洼 / 信号灯 / 水声
     if (G.map.shapes && cad3) G.map.shapes.update(dt3, t);   // v4.17：异形建筑航标灯闪烁
     if (G.cyber && cad2) G.cyber.update(dt2, t, G.engine.camera);

@@ -4118,3 +4118,90 @@ v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 Capsu
 ### 5. 版本号（5 处）
 
 `server.js` 顶注释 + `VERSION = '4.31'` → `package.json` `"version": "4.31.0"` + description → `start.js` 头注释 + 兜底 `'4.31'` → `public/index.html` 第 37 行 tagline 与 footer → 本 README 第五十九章（上一版 v4.30 为第五十八章）。
+
+## 六十、v4.32 街头百业 + 城市物品扩容
+
+> 本版目标（用户需求）：「加入街边小摊贩、乞丐等多种职业，增加城市中的物品数量」。新建 **`streetkit.js`（顶点色合批建模工具 + 招牌贴图）**、**`streetfolk.js`（17 种街头职业 + 摊位模型 + 热气炭烟 + 塑料凳 + 小狗）**、**`streetprops.js`（InstancedMesh 批量摆放 628 件街头杂物）**；`items.js` 新增 21 种街头物品；`trade.js` 新增 16 种街头货摊（含打赏 / 施舍 / 点歌 / 回赠礼物）；`npc.js` / `remote.js` 为新职业加上专属姿态、服装、手持道具与帽饰；`citylife.js` 街道设施 409 → 542 件并新增「小摊塑料凳」可坐。
+
+### 1. 街头职业（17 种 · 全岛 71 个点位）
+
+| 职业 | 点位 | 形态 | 摊位 / 道具 | 交互（F） |
+|---|---|---|---|---|
+| 煎饼摊主 `jianbing` | 4 | stall | 煎饼鏊子推车 + 招牌 + 热气粒子 + 塑料凳 | 买煎饼果子 / 茶叶蛋 / 矿泉水，**可邀上车？否**（走不开） |
+| 烤串摊主 `bbq` | 4 | stall | 炭火长炉 + 串架 + 炭烟粒子 + 调料罐 + 塑料凳 | 买炭火烤串 / 烤红薯 / 矿泉水 |
+| 奶茶摊主 `tea` | 3 | stall | 手摇饮品车 + 杯架 + 菜单牌 | 买珍珠奶茶 / 柠檬茶 / 矿泉水 |
+| 水果摊主 `fruit` | 3 | stall | 斜阶水果架（苹果 / 柑橘 / 西瓜）+ 特价牌 | 买红富士苹果 / 鲜切水果拼盒 |
+| 卖花姑娘 `flower` | 3 | stall | 花桶 + 花束架 + 自行车花篮 | 买花束 / 明信片 |
+| 旧书摊主 `books` | 2 | stall | 折叠书桌 + 书堆 + 木箱 | 买旧书 / 旧杂志 / 明信片 |
+| 纪念品摊主 `souvenir` | 2 | stall | 挂件架 + 明信片旋转架 | 买钥匙扣 / 明信片 / 拍立得照片 |
+| 乞丐 `beggar` | 12 | ground（盘腿坐地） | 破布地摊 + 搪瓷碗 + 纸板「求助」牌 + 蛇皮袋 | 🙏 施舍 $20 → 好感 + 随机台词，首次回赠小物 |
+| 街头艺人 `busker` | 6 | perform | 打开的吉他盒 + 音箱 + 蜡烛 | 🎸 打赏点歌 $25 |
+| 擦鞋匠 `shoeshine` | 4 | stool | 擦鞋木箱 + 折叠木凳 + 招牌 + 可坐塑料凳 | 👞 擦鞋 $15 |
+| 卖报人 `news` | 4 | stand | 报架 + 挂起的报纸 + 钱箱 | 买报纸 / 旧杂志 / 明信片 |
+| 算命先生 `fortune` | 3 | stool | 黄布桌 + 签筒 + 八卦幡 + 塑料凳 | 🔮 算一卦 $30，首次赠平安符 |
+| 人像画师 `painter` | 3 | stool | 画架 + 画板 + 颜料箱 + 塑料凳 | 🖼 画一张 $60，首次赠速写 |
+| 交通协管员 `warden` | 6 | warden | 反光锥 + 指挥台 + 哨子，手持发光红头指挥棒左右挥 | 🚦 打招呼 |
+| 街头摄影师 `photo` | 4 | photo | 三脚架 + 相机包 + 背景布 + 样品照 | 📷 拍照 $40，首次赠拍立得照片 |
+| 外卖骑手 `courier` | 4 | stand | 外卖电动车 + 保温箱 + 扫码牌（**可邀上车**，唯一能上车的街头职业） | 🛒 买矿泉水 / 咖啡 / 煎饼；可招呼上车 |
+| 遛狗人 `dogwalker` | 4 | walk（沿人行道 ±8.5m 往返） | 4 只不同配色的小狗跟随 + 牵引绳 | 💬 交谈 |
+
+- **集市小街**：在 `ROW_A`（`jianbing / bbq / tea / fruit / flower`）与 `ROW_B`（`bbq / books / souvenir / fruit / tea`）各连排 5 个摊位，形成两条小吃杂货街；其余职业按内圈优先散布全岛。
+- **NPC 接入**：`npc.js` 的 `init()` 在建完普通行人后遍历 `folk.spots` 生成 NPC（`job / tpl / noRide / reach / lines / seatY / prop`），`nearest()` 对街头职业放宽 `reach`，`_hailTick` 跳过（不会拦车），摊位类调用 `inviteToVehicle` 返回「走不开，不能上车」；`promptOf(n)` 为每种职业生成专属 F 提示（如 `🙏 施舍 / 与乞丐交易（F）`、`🎸 打赏点歌 / 与街头艺人交易（F）`）。
+- **专属姿态**（`npc.js _pose`）：`stall` 双手搭台 + 间歇抬手招呼 · `ground` 盘腿坐地前倾作揖 · `stool` 坐矮凳屈膝干活 · `perform` 左手按弦右手扫弦摇摆 · `warden` 举指挥棒左右挥动 + 转身 · `photo` 双臂举相机贴脸左右找客人。
+- **专属服装 / 手持道具 / 帽饰**（`remote.js`）：`vendor` 彩色围裙 + 草帽 · `beggar` 破旧补丁外套 + 披肩毯 + 麻绳 + 搪瓷碗 · `artist` 花马甲 + 挎带 + 木吉他（琴身 / 音孔 / 琴颈 / 琴弦 / 琴桥）· `craft` 多口袋工作马甲 + 旧布帽 + 报纸 / 点单本 · `warden` 橙黄反光背心 + 大檐帽帽徽 + 发光指挥棒 · `photo` 摄影马甲 + 相机背带 + 贴脸举起的相机（镜头朝前）。
+
+### 2. 摊位建模（`streetkit.js` + `streetfolk.js`）
+
+| 项目 | 说明 |
+|---|---|
+| `Kit` 合批 | 每个摊位用 `Kit` 累积顶点色几何（`box / cyl / sph / cone / torus` + 发光 `g*` 部件），`build()` 合并为 **≤2 个网格**（实体 1 + 发光 1）＋贴图招牌小平面 → 每个摊位仅 2~4 次 draw call |
+| 招牌贴图 | `makeSignTex(text, opts)` 程序化 Canvas 招牌（`cardboard / paper / dark`、`wrap` 换行、`vertical` 竖排、霓虹发光款），带 `_texCache` 缓存；用 Noto CJK 字体绘制 |
+| 热气 / 炭烟粒子 | `streetfolk.js` 统一 260 个 `Points` 粒子（ShaderMaterial `aAlpha / aSize / aTint`），只有距玩家 85m 内的摊位才冒气；煎饼 / 奶茶 / 烤红薯为白热气，烤串为橙红炭烟 |
+| 塑料凳可坐 | 22 个摊位位（7 类摊位 + 擦鞋 / 算命 / 画师）在 `citylife.inter` 里登记 `type:'stool'`：按 F 坐下、再按 F 起身；摊位前 F 优先与摊主交互（距离比塑料凳近时） |
+| 碰撞与剔除 | 每个摊位用 `map.addBox` 添加碰撞盒（随 yaw 旋转成 AABB）；`attachCull(cull)` 把摊位组登记进动态剔除（视锥 + 视距 170m） |
+| 小狗 | `onNpc()` 为 4 位遛狗人生成小狗（躯干合批网格 + 4 条摆动腿 + 牵引绳），跟随主人往返步行 |
+
+### 3. 街头杂物扩容（`streetprops.js` · InstancedMesh 628 件）
+
+| 类型 | 数量 | 类型 | 数量 | 类型 | 数量 |
+|---|---|---|---|---|---|
+| 纸箱 `#box` | 110 | 塑料筐 `#crate`（随机上色） | 90 | 木托盘 `#pallet` | 40 |
+| 垃圾袋 `#bag` | 70 | 购物车 `#cart` | 16 | 水马 `#barrier` | 28 |
+| A 字招牌 `#aframe` | 12 | 叠放塑料凳 `#stoolstack` | 20 | 轮胎 `#tire` | 22 |
+| 旧报捆 `#newsbundle` | 24 | 外卖电动车 `#ebike` | 14 | 行李箱 `#suitcase` | 12 |
+| 蛇皮袋 `#bursebag` | 14 | 塑料桶 `#bucket` | 36 | 散落纸屑 `#paper` | 120 |
+
+- 每类只有 **1 个合并顶点色几何 + 1 个 InstancedMesh**（整类 1 次 draw call）；在 `main.js` 的 `cull.chunkAll()` 之前创建 → 自动按 96m 分块剔除，屏幕外整块隐藏。
+- 候选点沿全岛道路两侧人行道（offset = 路宽/2 + 1.85m，步长 2.9m，种子 20270102 确定性），避开建筑碰撞盒、`citylife` 街道道具与新职业摊位（`folk.spots / folk.stalls`）。
+
+### 4. 街头物品与交易（`items.js` / `trade.js` / `shop_theme.js`）
+
+- **21 种新物品**：med 类 10 种 —— 煎饼果子（+28 HP）· 炭火烤串（+18，咖啡因 6）· 茶叶蛋（+8）· 冰糖葫芦（+10，咖啡因 5）· 珍珠奶茶（+14，咖啡因 8）· 手打柠檬茶（+12，咖啡因 10）· 矿泉水（+5，咖啡因 4）· 红富士苹果（+9）· 烤红薯（+22，咖啡因 6）· 鲜切水果拼盒（+24，咖啡因 8）；valuable 类 11 种 —— 花束 / 旧书 / 旧杂志 / 报纸 / 明信片 / 钥匙扣 / 拍立得照片 / 速写 / 平安符 / 铜钱 / 擦鞋套装（可卖给货摊换钱）。
+- **16 种街头货摊模板**（`TEMPLATES`）：`streetfood / bbq / drinks / fruit / flower / books / souvenir / beggar / busker / shoeshine / news / fortune / painter / photo / warden / courier`；`ensure(n)` 改为优先按 `n.tpl` 取模板（不再只按身份分类）。
+- **打赏 / 施舍 / 点歌**（`doTip`）：交易面板新增 `#tr-tip` 按钮，扣钱 → 摊主钱包 `cash` 增加 → 交情 `rep +` → 随机台词 toast → **首次**回赠礼物（`lucky_charm / sketch / polaroid / postcard / copper_coin`）；好感与礼物记在 `td.tips / td.gifted`。
+- `shop_theme.js`：`ROLE_CATS` 追加 `vendor / beggar / artist / craft / warden / photo`，`roleCat()` 按职业名（摊主 / 乞丐 / 街头艺人 / 协管员 / 摄影师 / 擦鞋 / 算命 / 画师 …）分类，`ROLE_UNI` 补 4 条制服色。
+
+### 5. 街道设施扩容（`citylife.js` 409 → 542 件）
+
+`hydrant 46→56 · bench 40→54 · trash 34→50 · planter 36→48 · lounge 26→32 · vending 22→30 · mailbox 20→24 · bikes 22→30 · cafe 20→28 · busstop 10→12 · trashcan 16→26 · traffic 18→20 · meter 22→28 · cone 30→44 · phone 5→8 · manhole 26→32 · sprinkler 16→20`（合计 542 件），并把摊位的 `stool` 并入「坐」类交互（提示「按 F 在小摊塑料凳上坐一坐」）。
+
+### 6. 实测（无头 Chromium · SwiftShader · `low` 档）
+
+| 项目 | 结果 |
+|---|---|
+| 加载 / 运行 | **0 pageerror、0 console error** |
+| 街头职业 NPC | 71 个：jianbing 4 · bbq 4 · tea 3 · fruit 3 · flower 3 · books 2 · souvenir 2 · beggar 12 · busker 6 · shoeshine 4 · news 4 · fortune 3 · painter 3 · warden 6 · photo 4 · courier 4 · dogwalker 4；NPC 总数 818 → **889**，小狗 4 只 |
+| 摊位模型 | 67 个摊位组（2 排集市小街 rows=2）+ 22 张可坐塑料凳 |
+| 街头杂物 | 628 件（15 类 InstancedMesh，候选点 3037） |
+| 街道设施 | 542 件（inter 205 → 292） |
+| 新物品 | 21 种全部在 `ITEMS` 中，16 种货摊模板 stock / gift 全部可解析 |
+| 交易面板 | 煎饼摊 `trade.open` 成功、打赏按钮隐藏；乞丐面板显示「🙏 施舍 · $20」，点击后 **扣 $20、tips 1、首次回赠 gifted=true** |
+| 上车规则 | 煎饼摊主 `inviteToVehicle` → `{ok:false, why:'煎饼摊主走不开，不能上车'}`；外卖骑手 `noRide=false` 可上车 |
+| 提示文案 | 各职业 `promptOf` 正确（施舍 / 打赏点歌 / 擦鞋 / 算一卦 / 画一张 / 拍一张 / 打招呼 / 买份报纸 / 交易） |
+| 剔除 | cullEntries 3060 → 3306（新增摊位组 + 杂物分块），剔除隐藏 2686 / 可见 620 |
+
+实拍截图：`v432-screenshots/`（`s1_market_row.png` 集市小街多摊并排 · `s2_bbq_stall.png` 烤串摊炭火与炭烟 · `s3_beggar.png` 乞丐坐地乞讨 · `s4_busker.png` 街头艺人弹吉他 · `s5_stool_craft.png` 矮凳手艺人 · `s6_dogwalker.png` 遛狗人与小狗）。
+
+### 7. 版本号（6 处）
+
+`server.js` 顶注释 + `VERSION = '4.32'` → `package.json` `"version": "4.32.0"` + description → `start.js` 头注释 + 兜底 `'4.32'` → `public/index.html` 第 37 行 tagline 与 footer → 本 README 第六十章（上一版 v4.31 为第五十九章）。

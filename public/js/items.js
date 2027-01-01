@@ -100,6 +100,29 @@ export const ITEMS = {
     desc: '15 秒内跳跃高度 +45%（跳上矮墙、集装箱、窗台更轻松）' },
   aegis:      { name: '应急护盾发生器', rarity: 'epic', cat: 'func', price: 480, value: 240, stack: 2, ico: '⬡', dur: 6,
     desc: '立刻展开能量护盾：+70 护甲，且 6 秒内受到的伤害 -35%' },
+  // ── v4.32：街头小吃 / 饮品（街边小摊有售，可食用）──
+  jianbing:    { name: '煎饼果子', rarity: 'common', cat: 'med', price: 35, value: 18, stack: 3, heal: 28, ico: '🌯', desc: '热乎乎的煎饼果子：恢复 28 生命' },
+  skewer:      { name: '炭火烤串', rarity: 'common', cat: 'med', price: 30, value: 15, stack: 5, heal: 18, buff: 'coffee', buffT: 6, ico: '🍢', desc: '现烤羊肉串：恢复 18 生命；6 秒内移动速度 +12%' },
+  tea_egg:     { name: '茶叶蛋', rarity: 'common', cat: 'med', price: 12, value: 6, stack: 5, heal: 8, ico: '🥚', desc: '卤得入味：恢复 8 生命' },
+  candied_haw: { name: '冰糖葫芦', rarity: 'common', cat: 'med', price: 15, value: 8, stack: 3, heal: 10, buff: 'coffee', buffT: 5, ico: '🍡', desc: '酸甜开胃：恢复 10 生命；5 秒内移动速度 +12%' },
+  milk_tea:    { name: '珍珠奶茶', rarity: 'common', cat: 'med', price: 25, value: 12, stack: 3, heal: 14, buff: 'coffee', buffT: 8, ico: '🧋', desc: '全糖去冰：恢复 14 生命；8 秒内移动速度 +12%' },
+  lemon_tea:   { name: '手打柠檬茶', rarity: 'common', cat: 'med', price: 22, value: 11, stack: 3, heal: 12, buff: 'coffee', buffT: 10, ico: '🍋', desc: '清爽解腻：恢复 12 生命；10 秒内移动速度 +12%' },
+  mineral_water:{ name: '矿泉水', rarity: 'common', cat: 'med', price: 8, value: 4, stack: 5, heal: 5, buff: 'coffee', buffT: 4, ico: '💧', desc: '解渴：恢复 5 生命；4 秒内移动速度 +12%' },
+  apple:       { name: '红富士苹果', rarity: 'common', cat: 'med', price: 10, value: 5, stack: 5, heal: 9, ico: '🍎', desc: '脆甜多汁：恢复 9 生命' },
+  baked_potato:{ name: '烤红薯', rarity: 'common', cat: 'med', price: 16, value: 8, stack: 3, heal: 22, buff: 'coffee', buffT: 6, ico: '🍠', desc: '流着糖心的烤红薯：恢复 22 生命；6 秒内移动速度 +12%' },
+  fruit_box:   { name: '鲜切水果拼盒', rarity: 'uncommon', cat: 'med', price: 36, value: 18, stack: 3, heal: 24, buff: 'coffee', buffT: 8, ico: '🍉', desc: '现切果盒：恢复 24 生命；8 秒内移动速度 +12%' },
+  // ── v4.32：街头手作 / 纪念品 / 旧物（可在商店「回收出售」换钱）──
+  flower_bouquet:{ name: '鲜花花束', rarity: 'uncommon', cat: 'valuable', price: 80, value: 45, stack: 1, ico: '💐', desc: '包扎精致的鲜花，可回收出售' },
+  old_book:    { name: '旧书', rarity: 'common', cat: 'valuable', price: 40, value: 20, stack: 2, ico: '📖', desc: '旧书摊淘来的线装老书，纸页泛黄' },
+  vintage_mag: { name: '绝版杂志', rarity: 'uncommon', cat: 'valuable', price: 120, value: 65, stack: 1, ico: '📰', desc: '停刊多年的老杂志，收藏圈有人收' },
+  newspaper:   { name: '当日报纸', rarity: 'common', cat: 'valuable', price: 6, value: 3, stack: 3, ico: '📰', desc: '还带着油墨味的城市日报' },
+  postcard:    { name: '城市明信片', rarity: 'common', cat: 'valuable', price: 15, value: 8, stack: 3, ico: '✉', desc: '印着明珠塔与滨海天际线的明信片' },
+  keychain:    { name: '地标钥匙扣', rarity: 'common', cat: 'valuable', price: 25, value: 12, stack: 3, ico: '🔑', desc: '缩小的城市地标纪念钥匙扣' },
+  polaroid:    { name: '拍立得照片', rarity: 'uncommon', cat: 'valuable', price: 45, value: 22, stack: 2, ico: '🖼', desc: '街头摄影师当场拍下的拍立得' },
+  sketch:      { name: '人像速写', rarity: 'uncommon', cat: 'valuable', price: 90, value: 45, stack: 1, ico: '✏', desc: '街头画师十分钟画好的人像碳笔速写' },
+  lucky_charm: { name: '开光平安符', rarity: 'uncommon', cat: 'valuable', price: 66, value: 33, stack: 2, ico: '🧧', desc: '算命先生「开过光」的红色平安符' },
+  copper_coin: { name: '古铜钱', rarity: 'uncommon', cat: 'valuable', price: 88, value: 44, stack: 2, ico: '🪙', desc: '带着绿锈的清代铜钱' },
+  shoeshine_kit:{ name: '擦鞋套装', rarity: 'common', cat: 'valuable', price: 50, value: 25, stack: 1, ico: '👞', desc: '鞋油 + 两把马毛刷 + 擦鞋布' },
 };
 
 // v4.23：按阵营显示道具（掺毒假药 taint：CT / 其他人看不出来，被伪装成普通「止痛药（散装）」；T 阵营一眼识破）

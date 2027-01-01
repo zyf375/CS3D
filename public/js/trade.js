@@ -1,4 +1,6 @@
 // v4.13：NPC 交易系统 —— 街头 NPC 随身摊
+// v4.32：新增 16 种街头职业货摊（煎饼 / 烤串 / 奶茶 / 水果 / 鲜花 / 旧书 / 纪念品 / 乞丐 / 卖唱 / 擦鞋 / 卖报 / 算命 / 画师 / 协管 / 摄影 / 外卖）
+//        + 通用「打赏 / 施舍 / 算一卦 / 画一张」tip 交互（扣钱、加交情、首次回赠物品）
 // · 按身份（roleCat）分配不同货摊：军品摊 / 医药箱 / 五金工具摊 / 数码情报摊 / 小吃饮品摊 / 杂货摊 / 学生文具摊 / 运动装备摊
 // · 每个 NPC 有独立库存（限量）、现金钱包（买卖动态增减）、交情等级（买得越多折扣越大、卖得越贵）
 // · 购买走 player.payMoney + Inventory；出售走 Inventory 移除 + player.earnMoney（单人 / 联机均由 player 接口处理）
@@ -71,6 +73,126 @@ const TEMPLATES = {
     buyMul: 0.94, sellMul: 1.0, cash: 900, restock: 50,
     lines: ['体能是练出来的，装备是买出来的。', '弹簧战靴，跳上集装箱没问题。'],
   },
+  // ── v4.32：街头职业货摊 ──
+  streetfood: {
+    key: 'food', title: '煎饼果子摊', accent: '#ffd34a', emoji: '🥞',
+    desc: '现摊现卷的煎饼果子，加蛋加肠，趁热吃。',
+    stock: ['jianbing', 'jianbing', 'tea_egg', 'tea_egg', 'candied_haw', 'mineral_water'],
+    buyMul: 0.82, sellMul: 1.0, cash: 600, restock: 32,
+    lines: ['要加蛋还是加肠？', '面糊刚磨的，脆饼现炸！', '趁热吃，凉了就不脆了。'],
+  },
+  bbq: {
+    key: 'food', title: '炭火烤串摊', accent: '#ff7a3d', emoji: '🍢',
+    desc: '炭火现烤，孜然管够，滋滋冒油。',
+    stock: ['skewer', 'skewer', 'skewer', 'baked_potato', 'mineral_water', 'candied_haw'],
+    buyMul: 0.84, sellMul: 1.0, cash: 650, restock: 30,
+    lines: ['要辣不？', '刚上炉的，等两分钟！', '十块钱三串，童叟无欺。'],
+  },
+  drinks: {
+    key: 'food', title: '手打柠檬茶 · 奶茶摊', accent: '#ffe066', emoji: '🧋',
+    desc: '暴打柠檬 + 现煮珍珠，冰的热的都有。',
+    stock: ['lemon_tea', 'lemon_tea', 'milk_tea', 'milk_tea', 'mineral_water', 'coffee'],
+    buyMul: 0.84, sellMul: 1.0, cash: 700, restock: 28,
+    lines: ['柠檬茶要少冰还是去冰？', '珍珠刚煮好，软糯弹牙！', '喝一口，续命一整天。'],
+  },
+  fruit: {
+    key: 'food', title: '新鲜水果摊', accent: '#9be07b', emoji: '🍉',
+    desc: '当季水果论个卖，也能现切装盒。',
+    stock: ['apple', 'apple', 'apple', 'fruit_box', 'fruit_box', 'mineral_water'],
+    buyMul: 0.85, sellMul: 1.0, cash: 550, restock: 34,
+    lines: ['尝尝？甜得很！', '今早刚到的货，包甜。', '十块钱三斤，随便挑。'],
+  },
+  flower: {
+    key: 'mixed', title: '鲜花摊', accent: '#ff9ac8', emoji: '💐',
+    desc: '一束也送，包扎漂亮，送人自留都合适。',
+    stock: ['flower_bouquet', 'flower_bouquet', 'flower_bouquet'],
+    buyMul: 0.9, sellMul: 1.05, cash: 500, restock: 45,
+    lines: ['买束花吧，送女朋友准没错。', '今早刚到的玫瑰，还带着露水。', '一束也送，包扎得漂漂亮亮。'],
+  },
+  books: {
+    key: 'mixed', title: '旧书摊', accent: '#d9b98a', emoji: '📖',
+    desc: '五块钱起，运气好能淘到绝版。',
+    stock: ['old_book', 'old_book', 'vintage_mag', 'newspaper', 'doc_folder', 'postcard'],
+    buyMul: 0.9, sellMul: 1.1, cash: 450, restock: 48,
+    lines: ['随便翻，翻到就是缘分。', '这本绝版了，就剩这一本。', '读书人，给你算便宜点。'],
+  },
+  souvenir: {
+    key: 'mixed', title: '城市纪念品摊', accent: '#4fd0ff', emoji: '🎁',
+    desc: '明信片、钥匙扣、拍立得，留个念想。',
+    stock: ['postcard', 'postcard', 'keychain', 'keychain', 'polaroid', 'copper_coin', 'lucky_charm'],
+    buyMul: 0.92, sellMul: 1.08, cash: 600, restock: 42,
+    lines: ['带个纪念品回去吧？', '明信片可以帮你寄。', '这个钥匙扣是地标限定款。'],
+  },
+  beggar: {
+    key: 'beggar', title: '街头乞讨', accent: '#b0a898', emoji: '🙏',
+    desc: '他缩在纸板上，面前放着一只豁了口的碗。',
+    stock: ['newspaper'], buyMul: 1.0, sellMul: 1.0, cash: 30, restock: 70,
+    tip: { label: '🙏 施舍', cost: 20, rep: 2, gift: 'copper_coin',
+      lines: ['行行好……谢谢好心人！', '好人有好报，菩萨保佑你。', '终于能买个热馒头了……谢谢你。'] },
+    lines: ['行行好……给口饭吃吧。', '这城市灯火通明，却没一盏是为我亮的。', '好心人，赏两个铜板吧。'],
+  },
+  busker: {
+    key: 'beggar', title: '街头卖唱', accent: '#9b7fe0', emoji: '🎸',
+    desc: '一把旧吉他，一只打开的琴盒，点歌随意打赏。',
+    stock: [], buyMul: 1.0, sellMul: 1.0, cash: 20, restock: 80,
+    tip: { label: '🎸 打赏点歌', cost: 30, rep: 2, gift: 'postcard',
+      lines: ['这首歌送给打赏的朋友！', '谢谢老板！下一首送给你。', '有钱捧个钱场，没钱捧个人场——谢谢！'] },
+    lines: ['想听什么？点首歌吧。', '感谢路过的每一位听众。', '音乐无价，打赏随缘。'],
+  },
+  shoeshine: {
+    key: 'beggar', title: '擦鞋摊', accent: '#d9a15a', emoji: '👞',
+    desc: '鞋油、马毛刷、擦鞋布，两分钟锃亮。',
+    stock: ['shoeshine_kit', 'shoeshine_kit', 'mineral_water'], buyMul: 0.95, sellMul: 1.0, cash: 220, restock: 55,
+    tip: { label: '👞 擦鞋', cost: 15, rep: 1,
+      lines: ['坐好，鞋给我——两分钟锃亮。', '擦好了，亮得能照出人影！'] },
+    lines: ['擦鞋不？五块一次。', '鞋亮人也精神。'],
+  },
+  news: {
+    key: 'mixed', title: '报摊', accent: '#70c8ff', emoji: '📰',
+    desc: '当日报纸、旧杂志、城市地图，一块布一支架。',
+    stock: ['newspaper', 'newspaper', 'newspaper', 'vintage_mag', 'postcard'],
+    buyMul: 0.9, sellMul: 1.0, cash: 300, restock: 36,
+    lines: ['号外号外！今天的头条看看？', '报纸两块一份，杂志十块。'],
+  },
+  fortune: {
+    key: 'beggar', title: '算命摊', accent: '#ffd34a', emoji: '🔮',
+    desc: '黄布桌、签筒、八卦图，铁口直断。',
+    stock: ['lucky_charm', 'lucky_charm', 'copper_coin'], buyMul: 0.95, sellMul: 1.05, cash: 260, restock: 55,
+    tip: { label: '🔮 算一卦', cost: 30, rep: 2, gift: 'lucky_charm',
+      lines: ['你印堂发亮，今日必有一桩横财……也可能是一顿打。', '让我掐指一算——嗯，你最近要小心背后的人。', '缘分到了，这枚平安符赠你了。'] },
+    lines: ['看相、算命、测字，不准不要钱。', '这位施主，我看你骨骼清奇。'],
+  },
+  painter: {
+    key: 'beggar', title: '人像速写摊', accent: '#d9b98a', emoji: '✏',
+    desc: '画架一支，碳笔一把，十分钟画好带走。',
+    stock: ['sketch', 'sketch'], buyMul: 0.95, sellMul: 1.05, cash: 320, restock: 60,
+    tip: { label: '🖼 画一张', cost: 60, rep: 2, gift: 'sketch',
+      lines: ['别动，十分钟就好！', '画好了——比本人帅一点，收钱。'] },
+    lines: ['坐这儿别动，我给你画一张。', '十分钟，立等可取。'],
+  },
+  photo: {
+    key: 'beggar', title: '街头快照', accent: '#9fe8ff', emoji: '📷',
+    desc: '样片挂了一整板，立拍立取。',
+    stock: ['polaroid', 'polaroid', 'postcard'], buyMul: 0.95, sellMul: 1.0, cash: 380, restock: 50,
+    tip: { label: '📷 拍一张', cost: 25, rep: 1, gift: 'polaroid',
+      lines: ['笑一个！三、二、一——咔嚓！', '立等可取，拍得不错吧？'] },
+    lines: ['拍张照吗？立等可取。', '这角度好，站那儿别动。'],
+  },
+  warden: {
+    key: 'mixed', title: '交通协管', accent: '#e8752a', emoji: '🚦',
+    desc: '风里雨里守在路口，劝导大家文明出行。',
+    stock: ['mineral_water', 'bandage'], buyMul: 1.0, sellMul: 1.0, cash: 260, restock: 50,
+    tip: { label: '🚦 送瓶水', cost: 10, rep: 1,
+      lines: ['谢谢同志！站一上午嗓子都冒烟了。', '最近路口车多，过马路看信号灯！'] },
+    lines: ['红灯停、绿灯行，文明出行靠大家。', '过马路请注意左右来车！'],
+  },
+  courier: {
+    key: 'food', title: '外卖骑手', accent: '#f2c21a', emoji: '🛵',
+    desc: '等单间隙靠在自己车边，保温箱里还有备用的水和干粮。',
+    stock: ['mineral_water', 'energy_drink', 'coffee', 'sandwich'],
+    buyMul: 0.95, sellMul: 1.0, cash: 480, restock: 30,
+    lines: ['单子还没来，先歇会儿。', '跑了一天，车都得充电了。', '这单送完就下班。'],
+  },
   shopper: {
     key: 'mixed', title: '杂货 · 淘宝摊', accent: '#ff9d4d', emoji: '🧺',
     desc: '路人把自己搜罗的稀罕物摆了出来：什么都有，看你运气。',
@@ -107,7 +229,7 @@ export class TradeSystem {
   ensure(n) {
     if (n.tradeD) return n.tradeD;
     const cat = roleCat(n.role) || 'shopper';
-    const tpl = TEMPLATES[cat] || TEMPLATES.shopper;
+    const tpl = (n.tpl && TEMPLATES[n.tpl]) || TEMPLATES[cat] || TEMPLATES.shopper;
     const rng = makeRng(hashStr(String(n.id) + '|' + String(n.role || '')));
     let pool = tpl.stock.slice();
     const stock = [];
@@ -132,6 +254,7 @@ export class TradeSystem {
       tpl, stock, rep: 0, seed: rng(),
       cash: Math.round(tpl.cash * (3 + rng() * 2)),   // 摊主自有资金（×3~5）：收得起名表/金条这类贵重品
       restockT: tpl.restock * (0.6 + rng() * 0.5),
+      tips: 0, gifted: false,
     };
     n.tradeD = d; this._traders.add(d);
     return d;
@@ -235,6 +358,7 @@ export class TradeSystem {
         <button type="button" class="buy-tab tr-tab on" data-tab="buy">🛒 买他的货</button>
         <button type="button" class="buy-tab tr-tab" data-tab="sell">💰 卖给他</button>
         <span class="tr-hint" id="tr-hint"></span>
+        <button type="button" id="tr-tip" class="tr-invite tr-tipbtn hidden">🙏 打赏</button>
         <button type="button" id="tr-invite" class="tr-invite">🚗 请他上车</button>
       </div>
       <div class="tr-body" id="tr-body"></div>`;
@@ -243,7 +367,7 @@ export class TradeSystem {
       root: el, emoji: el.querySelector('#tr-emoji'), name: el.querySelector('#tr-name'), title: el.querySelector('#tr-title'),
       rep: el.querySelector('#tr-rep'), cash: el.querySelector('#tr-cash'), money: el.querySelector('#tr-money'),
       desc: el.querySelector('#tr-desc'), hint: el.querySelector('#tr-hint'), body: el.querySelector('#tr-body'),
-      invite: el.querySelector('#tr-invite'), tabs: el.querySelectorAll('.tr-tab'),
+      invite: el.querySelector('#tr-invite'), tip: el.querySelector('#tr-tip'), tabs: el.querySelectorAll('.tr-tab'),
     };
     el.addEventListener('click', (ev) => {
       const t = ev.target;
@@ -251,6 +375,7 @@ export class TradeSystem {
       const tab = t.closest('.tr-tab'); if (tab) { this.tab = tab.dataset.tab; this.sfx.play('click', { vol: 0.5 }); this.render(); return; }
       const buy = t.closest('.tr-buy'); if (buy) { this.doBuy(parseInt(buy.dataset.i, 10)); return; }
       const sell = t.closest('.tr-sell'); if (sell) { this.doSell(sell.dataset.c, parseInt(sell.dataset.i, 10)); return; }
+      if (t.closest('#tr-tip')) { this.doTip(); return; }
       if (t.closest('#tr-invite')) { this._inviteClick(); return; }
     });
   }
@@ -275,8 +400,27 @@ export class TradeSystem {
   _inviteClick() {
     const n = this.npc; if (!n) return;
     if (n.ride) { if (this.onDismount) this.onDismount(n); }
+    else if (n.noRide) { this.sfx.play('deny', { vol: 0.6 }); this.hud.notify(`${n.role || '他'}走不开，不能上车`, 'warn'); return; }
     else if (this.onInvite) this.onInvite(n);
     this.render();
+  }
+  /* v4.32：打赏 / 施舍 / 算一卦 / 画一张 */
+  doTip() {
+    const td = this.td, tip = td && td.tpl && td.tpl.tip, n = this.npc;
+    if (!td || !tip || !n) return { ok: false };
+    if (this.player.money < tip.cost) { this.sfx.play('deny', { vol: 0.6 }); this.hud.notify('金钱不足', 'warn'); return { ok: false, why: '金钱不足' }; }
+    this.player.payMoney(tip.cost);
+    td.cash = Math.min(CASH_CAP, td.cash + tip.cost);
+    td.rep = Math.min(20, td.rep + (tip.rep || 1)); td.tips = (td.tips || 0) + 1;
+    const line = tip.lines[Math.floor(Math.random() * tip.lines.length)];
+    let got = '';
+    if (tip.gift && !td.gifted && ITEMS[tip.gift] && this.items.inv.canFit(tip.gift, 1)) {
+      this.items.inv.add(tip.gift, 1); td.gifted = true; got = ` · 回赠「${ITEMS[tip.gift].name} ×1」`;
+    }
+    this.sfx.play('buy', { vol: 0.75 });
+    this.hud.notify(`「${n.role || '他'}」：${line}（-$${tip.cost}，交情 +${tip.rep || 1}${got}）`, 'kill');
+    this.render();
+    return { ok: true };
   }
   _updateHeader() {
     const td = this.td, n = this.npc; if (!td || !n) return;
@@ -288,9 +432,22 @@ export class TradeSystem {
     E.rep.textContent = `🤝 交情：${this.repLabel(td.rep)}` + (this.repTier(td.rep) > 0 ? `（买 ${Math.round((1 - REP_BUY[this.repTier(td.rep)]) * 100)}% off · 卖 +${Math.round((REP_SELL[this.repTier(td.rep)] - 1) * 100)}%）` : '');
     E.cash.textContent = `💰 他的现金 $${td.cash}`;
     E.money.textContent = `💵 你的现金 $${Math.round(this.player.money)}`;
+    // 打赏 / 施舍按钮（街头职业模板专有）
+    if (E.tip) {
+      const tip = td.tpl.tip;
+      E.tip.classList.toggle('hidden', !tip);
+      if (tip) {
+        E.tip.textContent = `${tip.label} · $${tip.cost}`;
+        E.tip.classList.toggle('no', this.player.money < tip.cost);
+        E.tip.classList.toggle('on', this.player.money >= tip.cost);
+      }
+    }
     // 上车 / 下车按钮
-    if (n.ride) { E.invite.textContent = '🚪 请他下车'; E.invite.classList.add('on'); }
-    else {
+    if (n.ride) { E.invite.textContent = '🚪 请他下车'; E.invite.classList.add('on'); E.invite.classList.remove('no'); }
+    else if (n.noRide) {
+      E.invite.textContent = '🚶 摊位走不开';
+      E.invite.classList.add('no'); E.invite.classList.remove('on');
+    } else {
       const v = this.player.inVehicle || n._nearVeh || null;   // 玩家正在车里 → 直接请他上这台车
       E.invite.textContent = v ? `🚗 请他上「${v.name}」` : '🚗 请他上车（站到车旁）';
       E.invite.classList.toggle('on', !!v);
@@ -305,6 +462,10 @@ export class TradeSystem {
     const td = this.td, body = this.el.body, E = this.el;
     if (this.tab === 'buy') {
       E.hint.textContent = `货摊库存（共 ${td.stock.reduce((a, s) => a + s.n, 0)} 件）· 买得越多交情越高、价格越便宜`;
+      if (!td.stock.length) {
+        body.innerHTML = `<div class="buy-cat"><h5>🧺 ${esc(td.tpl.title)}</h5><div class="loot-empty">${td.tpl.tip ? `这位没有货在卖 —— 点上方「${esc(td.tpl.tip.label)}」支持一下吧` : '货摊暂时没货了，等会儿再来看看'}</div></div>`;
+        return;
+      }
       body.innerHTML = `<div class="buy-cat"><h5>🧺 ${esc(td.tpl.title)} · 在售</h5><div class="buy-items">` + td.stock.map((e, i) => {
         const d = ITEMS[e.id]; if (!d) return '';
         const r = RARITY[d.rarity] || { name: '', color: '#9aa7b4' };

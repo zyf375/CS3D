@@ -1,4 +1,6 @@
 // v1.7：NPC 系统 —— 办公室职员（坐姿打字 / 站立前台、访客）+ 街头行人（绕街区人行道步行）
+// v4.32：街头职业 NPC（streetfolk.js：摊主 / 乞丐 / 艺人 / 擦鞋匠 / 算命 / 画师 / 协管 / 摄影 / 外卖 / 遛狗人…）
+//        新姿态 kind：stall 守摊 / ground 坐地乞讨 / stool 矮凳坐姿 / perform 弹唱 / warden 指挥 / photo 举相机
 // 复用 remote.js 的 buildCharacter('civilianN') 便装风格；位置 / 姿态由本系统驱动，remote.update 负责落位与摆腿
 import * as THREE from 'three';
 import { roleUniform, npcStyleFor, roleCat } from './shop_theme.js';   // v4.1：按身份给制服色（商场导购/收银/保安/厨师…）
@@ -29,6 +31,7 @@ export class NpcSystem {
     this.trade = null;       // main.js 注入 TradeSystem
     this.nearNpc = null; this.nearDist = 99;
     this._hailT = 0;
+    this.folk = null;      // v4.32：streetfolk.js（main.js 注入）
   }
 
   /* 清掉旧 NPC，按地图点位（map.npcSpots）+ 街头路线重新生成 */
@@ -81,6 +84,23 @@ export class NpcSystem {
       const n = { id, r, kind: 'walk', path, pi: 1, x: wx, z: wz, y: wy, home: [wx, wz, 0], speed: 1.2 + Math.random() * 0.5, pause: Math.random() < 0.35 ? 1 + Math.random() * 2.5 : 0, stuck: 0, phase: Math.random() * 6.28, respawnT: 0, region: wp.region || 'outer', role: wp.roleName || (REGION_ROLE[wp.region] || nm) };
       r.npcData = n;
       this.npcs.push(n);
+    }
+    // v4.32：街头职业 NPC（摊主 / 乞丐 / 街头艺人 / 擦鞋匠 / 卖报人 / 算命先生 / 画师 / 协管员 / 摄影师 / 外卖骑手 / 遛狗人）
+    if (this.folk && this.folk.spots) {
+      for (const sp of this.folk.spots) {
+        const id = 'npc' + (++this.seq);
+        const styleIdx = sp.styleIdx != null ? sp.styleIdx : (this.seq * 5 + 3) % 24;
+        const styleStr = npcStyleFor(styleIdx, sp.uni || null, sp.cat || sp.role);
+        const y0 = sp.y || 0;
+        const r = this._add(id, sp.role, sp.x, y0, sp.z, sp.yaw || 0, styleIdx, styleStr);
+        const n = { id, r, kind: sp.kind || 'stand', x: sp.x, z: sp.z, y: y0, yaw: sp.yaw || 0, home: [sp.x, sp.z, sp.yaw || 0], phase: Math.random() * 6.28,
+          desk: null, respawnT: 0, region: 'inner', role: sp.role, job: sp.job, tpl: sp.tpl || null, noRide: !!sp.noRide, reach: sp.reach || 0.8,
+          lines: sp.lines || null, seatY: sp.seatY || 0.42, prop: sp.pet != null ? sp.pet : null };
+        if (sp.path) { n.path = sp.path; n.pi = 1; n.speed = sp.speed || 1.25; n.pause = 0; n.stuck = 0; }
+        r.npcData = n;
+        this.npcs.push(n);
+        if (this.folk.onNpc) this.folk.onNpc(n);
+      }
     }
     for (const n of this.npcs) { n.ride = null; n.board = null; n.rideCd = 0; n._nearVeh = null; }   // v4.13：乘员 / 上车状态
     this.nearNpc = null; this.nearDist = 99; this._hailT = 0;
@@ -159,17 +179,18 @@ export class NpcSystem {
   // 最近可交易的 NPC：街头行人（walk）或坐在停稳车里的乘客
   nearest(pos, maxD = 2.5) {
     if (!pos) return null;
-    let best = null, bd = maxD * maxD;
+    let best = null, bd = 1e9;
     for (const n of this.npcs) {
       const r = n.r; if (!r.alive || n.board) continue;
-      if (n.kind !== 'walk' && !n.ride) continue;
+      if (n.kind !== 'walk' && !n.ride && !n.job) continue;   // v4.32：街头职业 NPC 也能交易
+      const lim = maxD + (n.job ? (n.reach || 0.8) : 0);
       if (Math.abs((r.y || 0) - (pos.y || 0)) > 2.4) continue;
       if (n.ride) {
         const v = n.ride.veh; if (!v || !v.rb) continue;
         const lv = v.rb.linvel(); if (Math.hypot(lv.x, lv.z) > 1.3) continue;   // 行驶中不能隔着车窗交易
       }
       const dx = r.x - pos.x, dz = r.z - pos.z; const d2 = dx * dx + dz * dz;
-      if (d2 < bd) { bd = d2; best = n; }
+      if (d2 <= lim * lim && d2 < bd) { bd = d2; best = n; }
     }
     this.nearDist = best ? Math.sqrt(bd) : 99;
     return best;
@@ -205,7 +226,7 @@ export class NpcSystem {
     const tr = v.rb.translation();
     let best = null, bd = 8.5 * 8.5;
     for (const n of this.npcs) {
-      if (n.kind !== 'walk' || n.ride || n.board || !n.r.alive) continue;
+      if (n.kind !== 'walk' || n.job || n.ride || n.board || !n.r.alive) continue;
       if (t < (n.rideCd || 0)) continue;
       if (Math.abs((n.r.y || 0) - tr.y) > 2.4) continue;
       const d2 = (n.x - tr.x) ** 2 + (n.z - tr.z) ** 2;
@@ -226,6 +247,7 @@ export class NpcSystem {
     if (!vs || !p) return { ok: false, why: '载具系统未就绪' };
     if (!n || !n.r.alive) return { ok: false, why: '对方现在没法上车' };
     if (n.ride) return { ok: false, why: '已经在车上了' };
+    if (n.noRide) return { ok: false, why: `${n.role || '他'}走不开，不能上车` };   // v4.32：摊主 / 乞丐 / 艺人等看摊走不开
     if (n.board) return { ok: false, why: '他正在往车那边走' };
     let v = p.inVehicle || null;
     if (!v) {
@@ -427,6 +449,85 @@ export class NpcSystem {
       r.headG.rotation.y = Math.sin(t * 0.62 + n.phase) * 0.2;
       r.headG.rotation.x = 0.12 + Math.sin(t * 1.35 + n.phase * 2) * 0.04;
       r.torso.rotation.z = Math.sin(t * 5 + n.phase) * 0.012;
+    } else if (n.kind === 'stall') {
+      // v4.32：守摊 —— 双手搭在台面上，偶尔抬手招呼路过的客人
+      r.group.position.set(r.x, r.y, r.z); r.group.rotation.y = r.yaw;
+      r.legL.rotation.x = 0; r.legR.rotation.x = 0; r.legL.rotation.z = 0; r.legR.rotation.z = 0;
+      r.arms.rotation.x = 0;
+      const waving = Math.sin(t * 0.42 + n.phase) > 0.8;
+      const tap = Math.sin(t * 1.7 + n.phase) * 0.03;
+      r.armL.rotation.x = 0.86 + tap; r.armL.rotation.z = 0.24;
+      if (r.armL.userData.fore) r.armL.userData.fore.rotation.x = 0.55;
+      if (waving) {
+        r.armR.rotation.x = 2.35 + Math.sin(t * 7.5 + n.phase) * 0.28; r.armR.rotation.z = -0.42;
+        if (r.armR.userData.fore) r.armR.userData.fore.rotation.x = 0.35;
+      } else {
+        r.armR.rotation.x = 0.82 - tap; r.armR.rotation.z = -0.22;
+        if (r.armR.userData.fore) r.armR.userData.fore.rotation.x = 0.62;
+      }
+      r.headG.rotation.y = Math.sin(t * 0.55 + n.phase) * 0.42;
+      r.headG.rotation.x = 0.16 + Math.sin(t * 1.1 + n.phase) * 0.05;
+      r.torso.rotation.z = Math.sin(t * 0.9 + n.phase) * 0.015;
+    } else if (n.kind === 'ground') {
+      // v4.32：乞丐 —— 盘腿坐地，身体前倾、低头，一只手偶尔作揖 / 举碗
+      r.group.position.set(r.x, r.y - 0.7, r.z); r.group.rotation.y = r.yaw;
+      r.legL.rotation.x = 1.38; r.legR.rotation.x = 1.38; r.legL.rotation.z = -0.72; r.legR.rotation.z = 0.72;
+      r.arms.rotation.x = 0;
+      const beg = Math.max(0, Math.sin(t * 0.5 + n.phase));
+      r.armL.rotation.x = 0.62 + beg * 0.2; r.armL.rotation.z = 0.3;
+      r.armR.rotation.x = 0.78 + beg * 0.5; r.armR.rotation.z = -0.25;
+      if (r.armL.userData.fore) r.armL.userData.fore.rotation.x = 0.95;
+      if (r.armR.userData.fore) r.armR.userData.fore.rotation.x = 0.85 - beg * 0.3;
+      r.torso.rotation.x = 0.14 + beg * 0.05; r.torso.rotation.z = Math.sin(t * 0.7 + n.phase) * 0.04;
+      r.headG.rotation.x = 0.22 + beg * 0.08; r.headG.rotation.y = Math.sin(t * 0.4 + n.phase) * 0.35;
+    } else if (n.kind === 'stool') {
+      // v4.32：矮凳手艺人（擦鞋匠 / 算命先生 / 人像画师）—— 坐矮凳，双手在身前干活
+      const sy = (n.seatY || 0.42) - 0.03;
+      r.group.position.set(r.x, r.y - sy + 0.126, r.z); r.group.rotation.y = r.yaw;
+      r.legL.rotation.x = 1.36; r.legR.rotation.x = 1.36; r.legL.rotation.z = -0.07; r.legR.rotation.z = 0.07;
+      r.arms.rotation.x = 0;
+      const w = Math.sin(t * 6.2 + n.phase);
+      r.armL.rotation.x = 0.95 + w * 0.16; r.armR.rotation.x = 0.92 - w * 0.16; r.armL.rotation.z = 0.26; r.armR.rotation.z = -0.26;
+      if (r.armL.userData.fore) r.armL.userData.fore.rotation.x = 0.7 + w * 0.12;
+      if (r.armR.userData.fore) r.armR.userData.fore.rotation.x = 0.72 - w * 0.12;
+      r.headG.rotation.x = 0.26 + Math.sin(t * 1.6 + n.phase) * 0.05; r.headG.rotation.y = Math.sin(t * 0.5 + n.phase) * 0.25;
+      r.torso.rotation.x = 0.1; r.torso.rotation.z = Math.sin(t * 4 + n.phase) * 0.015;
+    } else if (n.kind === 'perform') {
+      // v4.32：街头艺人 —— 左手按弦，右手扫弦，随节拍摇摆
+      r.group.position.set(r.x, r.y, r.z); r.group.rotation.y = r.yaw;
+      r.legL.rotation.x = 0; r.legR.rotation.x = 0; r.legL.rotation.z = 0.06; r.legR.rotation.z = -0.06;
+      r.arms.rotation.x = 0;
+      const beat = Math.sin(t * 8.2 + n.phase);
+      r.armL.rotation.x = 0.95 + Math.sin(t * 3.1 + n.phase) * 0.1; r.armL.rotation.z = 0.42;
+      r.armR.rotation.x = 0.82 + beat * 0.22; r.armR.rotation.z = -0.3;
+      if (r.armL.userData.fore) r.armL.userData.fore.rotation.x = 1.15;
+      if (r.armR.userData.fore) r.armR.userData.fore.rotation.x = 0.95 + beat * 0.15;
+      r.torso.rotation.z = Math.sin(t * 1.6 + n.phase) * 0.07; r.torso.rotation.x = 0.06 + Math.sin(t * 3.2) * 0.03;
+      r.headG.rotation.x = 0.06 + Math.sin(t * 3.2 + n.phase) * 0.07; r.headG.rotation.y = Math.sin(t * 0.8 + n.phase) * 0.2;
+    } else if (n.kind === 'warden') {
+      // v4.32：交通协管员 —— 一手举指挥棒左右挥动，身体跟着转向
+      r.group.position.set(r.x, r.y, r.z); r.group.rotation.y = r.yaw + Math.sin(t * 0.5 + n.phase) * 0.3;
+      r.legL.rotation.x = 0; r.legR.rotation.x = 0; r.legL.rotation.z = 0.04; r.legR.rotation.z = -0.04;
+      r.arms.rotation.x = 0;
+      const sw = Math.sin(t * 1.9 + n.phase);
+      r.armR.rotation.x = 1.75 + sw * 0.34; r.armR.rotation.z = -0.3 - sw * 0.18;
+      if (r.armR.userData.fore) r.armR.userData.fore.rotation.x = 0.2;
+      r.armL.rotation.x = 0.12; r.armL.rotation.z = 0.08;
+      if (r.armL.userData.fore) r.armL.userData.fore.rotation.x = 0.25;
+      r.headG.rotation.y = Math.sin(t * 0.75 + n.phase) * 0.55; r.headG.rotation.x = 0;
+      r.torso.rotation.z = sw * 0.03;
+    } else if (n.kind === 'photo') {
+      // v4.32：街头摄影师 —— 双手举着相机贴脸取景，头左右找客人，偶尔蹲下按快门
+      r.group.position.set(r.x, r.y, r.z); r.group.rotation.y = r.yaw;
+      r.legL.rotation.x = 0; r.legR.rotation.x = 0; r.legL.rotation.z = 0.03; r.legR.rotation.z = -0.03;
+      r.arms.rotation.x = 0;
+      const aim = Math.sin(t * 0.45 + n.phase) * 0.35, sh = Math.max(0, Math.sin(t * 1.3 + n.phase) - 0.9) * 0.3;
+      r.armL.rotation.x = 2.02 + aim; r.armL.rotation.z = 0.32;
+      r.armR.rotation.x = 2.02 + aim; r.armR.rotation.z = -0.32;
+      if (r.armL.userData.fore) r.armL.userData.fore.rotation.x = 1.5;
+      if (r.armR.userData.fore) r.armR.userData.fore.rotation.x = 1.5;
+      r.headG.rotation.y = Math.sin(t * 0.62 + n.phase) * 0.5; r.headG.rotation.x = 0.04 + sh * 0.3;
+      r.torso.rotation.z = Math.sin(t * 0.8 + n.phase) * 0.02;
     } else if (n.kind === 'stand') {
       r.group.position.set(r.x, r.y, r.z); r.group.rotation.y = r.yaw;
       r.legL.rotation.x = 0; r.legR.rotation.x = 0; r.legL.rotation.z = 0; r.legR.rotation.z = 0;
@@ -454,5 +555,23 @@ export class NpcSystem {
       r.headG.rotation.x = r.headG.userData.tilt || 0;
     }
     if (r.painT > 0 && this.remote && this.remote.applyPainPose) this.remote.applyPainPose(r);   // v3.9：受击疼痛姿态
+  }
+
+  /* v4.32：交互提示文案（main.js updatePrompt 调用） */
+  promptOf(n) {
+    if (!n) return '';
+    const role = n.role || '路人', j = n.job;
+    if (!j) return `💬 与 ${role} 交易 / 招呼上车（F）`;
+    if (j === 'beggar') return `🙏 施舍 / 与${role}交易（F）`;
+    if (j === 'busker') return `🎸 打赏点歌 / 与${role}交易（F）`;
+    if (j === 'shoeshine') return `👞 让${role}擦鞋（F）`;
+    if (j === 'fortune') return `🔮 找${role}算一卦（F）`;
+    if (j === 'painter') return `🖼 请${role}画一张人像（F）`;
+    if (j === 'photo') return `📷 请${role}拍一张（F）`;
+    if (j === 'warden') return `🚦 与${role}打个招呼（F）`;
+    if (j === 'news') return `📰 买份报纸 / 与${role}交易（F）`;
+    if (!n.noRide) return `🛒 与${role}交易 / 招呼上车（F）`;
+    if (n.kind === 'stall') return `🛒 与${role}交易（F）`;
+    return `💬 与${role}交谈（F）`;
   }
 }
