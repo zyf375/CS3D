@@ -1,0 +1,24 @@
+name: import-v440
+on:
+  push:
+    branches: [main]
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: pull and sync zip
+        run: |
+          set -e
+          rm -rf /tmp/v440 && mkdir -p /tmp/v440
+          curl -sSL "https://aka.doubaocdn.com/s/PlU240ySkK" -o /tmp/v440.zip
+          cd /tmp/v440
+          unzip -q /tmp/v440.zip
+          grep -q '"version": "4.40.0"' /tmp/v440/package.json
+          rsync -a --delete --exclude '.git' --exclude '.github' /tmp/v440/ "$GITHUB_WORKSPACE"/
+          cd "$GITHUB_WORKSPACE"
+          git config user.name 'zyf375'
+          git config user.email '934818913@qq.com'
+          git add -A
+          git commit -m "v4.40 城市布局 4.0 + 载具速率" || true
+          git push
