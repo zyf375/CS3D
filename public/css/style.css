@@ -1089,3 +1089,22 @@ body.cpu-mode .st-chip.limb.sev { animation: none; }
 #speedo .tg.brake { color: #ff8d7a; border-color: rgba(255, 110, 90, .55); background: rgba(255, 90, 70, .14); }
 #speedo .tg.hand { color: #ffd479; border-color: rgba(255, 200, 100, .55); background: rgba(255, 190, 80, .12); }
 body.cpu-mode #speedo { box-shadow: none; }
+
+/* ═══════════ v4.41：油门开度 / 氮气瓶条 + 氮气·换挡标签 ═══════════ */
+#speedo { width: 276px; }
+#speedo.nos { border-color: rgba(84, 184, 255, .85); box-shadow: 0 6px 22px rgba(0, 0, 0, .5), 0 0 26px rgba(60, 150, 255, .35), inset 0 0 22px rgba(62, 180, 255, .12); }
+#speedo .sp-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 6px; }
+#speedo .sp-bar { display: flex; align-items: center; gap: 5px; font-size: 9.5px; color: #8fb4cc; letter-spacing: .5px; }
+#speedo .sp-bar em { font-style: normal; flex: none; width: 26px; }
+#speedo .sp-bar i { flex: 1; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+#speedo .sp-bar i b { display: block; height: 100%; width: 0%; border-radius: 3px; transition: width .06s linear; }
+#speedo .sp-bar span { flex: none; width: 32px; text-align: right; font-variant-numeric: tabular-nums; color: #cfe6f5; }
+#speedo .sp-thr i b { background: linear-gradient(90deg, #35e08a, #ffd44d 70%, #ff8d3a); }
+#speedo .sp-nos i b { background: linear-gradient(90deg, #2a7bd6, #54b8ff); }
+#speedo .sp-nos.on em, #speedo .sp-nos.on span { color: #8fd4ff; text-shadow: 0 0 8px rgba(84, 184, 255, .7); }
+#speedo .sp-nos.on i b { background: linear-gradient(90deg, #54b8ff, #d6f1ff); box-shadow: 0 0 8px rgba(84, 184, 255, .9); }
+#speedo .sp-nos.low span { color: #ff9d8a; }
+#speedo .sp-nos.low i b { background: #ff5a46; }
+#speedo .tg.nos { color: #c8ecff; border-color: rgba(84, 184, 255, .85); background: rgba(40, 130, 230, .28); text-shadow: 0 0 8px rgba(84, 184, 255, .8); }
+#speedo .tg.shift { color: #ffe08a; border-color: rgba(255, 200, 100, .75); background: rgba(255, 180, 70, .2); animation: spShift .28s steps(2) 2; }
+@keyframes spShift { from { opacity: .35; } to { opacity: 1; } }

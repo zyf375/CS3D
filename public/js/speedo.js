@@ -1,5 +1,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// v4.40：载具速率系统（speedo.js）
+// v4.40 / v4.41：载具速率系统（speedo.js）
+//   v4.41：极速只随倍率 ±12%（top = 1 + (倍率-1)×0.2），倍率主要改变动力输出（× 倍率^0.9），
+//   不再出现 1.60× 把跑车推到 200+ km/h 的失真速度；新增「油门开度条」「N₂O 氮气瓶条」+ 氮气 / 换挡标签
 //   · 驾驶载具时屏幕下方出现速度表：km/h 大数字 + 半圆速度弧（到红线区变色）+ 挡位（N / R / D1~D6）
 //     + 转速条 + 状态标签（⛽油门 / 🛑刹车 / ⚡手刹）+ 车辆极速刻度 + 当前速率倍率
 //   · 速率倍率（设置 → 操作与声音 → 载具速率）：0.60× ~ 1.60×，同时作用于
@@ -29,14 +31,14 @@ export class SpeedoSystem {
   /* 把当前倍率套用到所有可驾驶载具（spec 保存原厂数值，可随时还原） */
   apply() {
     const V = this.G.vehicles; if (!V || !V.vehicles) return 0;
-    const m = this.mul, accM = Math.pow(m, 0.7);
+    const m = this.mul, accM = Math.pow(m, 0.9), topM = 1 + (m - 1) * 0.2, revM = 1 + (m - 1) * 0.1;
     let n = 0;
     for (const v of V.vehicles) {
       const s = v.spec || v;
       if (typeof s.maxSpeed !== 'number') continue;
-      v.maxSpeed = s.maxSpeed * m;
+      v.maxSpeed = s.maxSpeed * topM;                     // v4.41：极速只做 ±12% 微调（合理控制车速上限）
       if (typeof s.engine === 'number') v.engine = s.engine * accM;
-      if (typeof s.topSpeedRev === 'number') v.topSpeedRev = s.topSpeedRev * Math.min(1.15, m);
+      if (typeof s.topSpeedRev === 'number') v.topSpeedRev = s.topSpeedRev * revM;
       n++;
     }
     this._applied = n; this._vehCount = V.vehicles.length;
@@ -67,6 +69,10 @@ export class SpeedoSystem {
       + `<div class="sp-gear">N</div>`
       + `</div>`
       + `<div class="sp-rpm"><i></i></div>`
+      + `<div class="sp-bars">`
+      + `<div class="sp-bar sp-thr"><em>油门</em><i><b></b></i><span>0%</span></div>`
+      + `<div class="sp-bar sp-nos"><em>N₂O</em><i><b></b></i><span>100%</span></div>`
+      + `</div>`
       + `<div class="sp-foot"><span class="sp-tags"></span><span class="sp-max"></span></div>`;
     document.body.appendChild(el);
     this._el = el;
@@ -74,6 +80,8 @@ export class SpeedoSystem {
       ico: el.querySelector('.sp-ico'), name: el.querySelector('.sp-name'), badge: el.querySelector('.sp-badge'),
       fg: el.querySelector('.sp-fg'), num: el.querySelector('.sp-num b'), gear: el.querySelector('.sp-gear'),
       rpm: el.querySelector('.sp-rpm i'), tags: el.querySelector('.sp-tags'), max: el.querySelector('.sp-max'),
+      thr: el.querySelector('.sp-thr b'), thrTxt: el.querySelector('.sp-thr span'),
+      nos: el.querySelector('.sp-nos b'), nosTxt: el.querySelector('.sp-nos span'),
     };
     this._p.fg.style.strokeDasharray = `0 ${ARC_LEN.toFixed(1)}`;
   }
@@ -116,19 +124,26 @@ export class SpeedoSystem {
       rpm = clamp((ratio - lo) / Math.max(0.05, hi - lo), 0.1, 1);
     }
 
-    // 输入状态标签
+    // 输入状态标签 + v4.41 油门开度 / 氮气 / 换挡
     const K = (G.player && G.player.keys) || { has: () => false };
     const W = K.has('KeyW') || K.has('ArrowUp'), S = K.has('KeyS') || K.has('ArrowDown'), HB = K.has('Space');
+    const st = (G.vehphys && G.vehphys.peek) ? G.vehphys.peek(v) : null;
+    const thr = st ? (st.throttle || 0) : (W ? 1 : 0);
+    const nosF = st ? (st.nos === undefined ? 1 : st.nos) : 1;
+    const nosOn = !!(st && st.nosOn);
+    const shifting = !!(st && st.shiftT > 0);
     let tags = '';
     if (HB) tags += '<i class="tg hand">手刹</i>';
     else if (S && signed > 1.2) tags += '<i class="tg brake">刹车</i>';
-    if (W) tags += '<i class="tg gas">油门</i>';
+    if (nosOn) tags += '<i class="tg nos">氮气</i>';
+    else if (W) tags += '<i class="tg gas">油门</i>';
+    if (shifting) tags += '<i class="tg shift">换挡</i>';
     if (!tags) tags = '<i class="tg idle">滑行</i>';
 
     const badge = isHeli ? '空中' : isBoat ? '水上' : '陆上';
-    const ico = isHeli ? '🚁' : isBoat ? '🚤' : (v.kind === 'bus' ? '🚌' : v.kind === 'truck' ? '🚚' : v.kind === 'taxi' ? '🚕' : '🚗');
+    const ico = isHeli ? '🚁' : isBoat ? '🚤' : (v.kind === 'bus' ? '🚌' : v.kind === 'truck' ? '🚚' : v.kind === 'taxi' ? '🚕' : (v.kind === 'sports' || v.kind === 'muscle') ? '🏎️' : '🚗');
     const mulTxt = this.mul === 1 ? '' : ` · ×${this.mul.toFixed(2)} ${speedMulLabel(this.mul)}`;
-    const key = `${ico}|${v.name}|${badge}|${kmh}|${gear}|${tags}|${vmaxKmh}|${mulTxt}`;
+    const key = `${ico}|${v.name}|${badge}|${kmh}|${gear}|${tags}|${vmaxKmh}|${mulTxt}|${Math.round(thr * 20)}|${Math.round(nosF * 50)}`;
     const P = this._p;
     if (key !== this._cache) {
       this._cache = key;
@@ -137,11 +152,18 @@ export class SpeedoSystem {
       P.gear.classList.toggle('rev', gear === 'R');
       P.tags.innerHTML = tags;
       P.max.textContent = `极速 ${vmaxKmh} km/h${mulTxt}`;
+      P.thr.style.width = Math.round(thr * 100) + '%';
+      P.thrTxt.textContent = Math.round(thr * 100) + '%';
+      P.nos.style.width = Math.round(nosF * 100) + '%';
+      P.nosTxt.textContent = Math.round(nosF * 100) + '%';
+      P.nos.parentElement.classList.toggle('on', nosOn);
+      P.nos.parentElement.classList.toggle('low', nosF < 0.2);
     }
     // 连续变化：速度弧 + 转速条 + 超速配色
     P.fg.style.strokeDasharray = `${(ratio * ARC_LEN).toFixed(1)} ${ARC_LEN.toFixed(1)}`;
     P.rpm.style.width = Math.round(rpm * 100) + '%';
     this._el.classList.toggle('hot', ratio >= 0.8 && ratio < 0.94);
     this._el.classList.toggle('max', ratio >= 0.94);
+    this._el.classList.toggle('nos', nosOn);
   }
 }

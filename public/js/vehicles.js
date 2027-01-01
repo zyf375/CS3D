@@ -11,21 +11,23 @@ const { sin, cos } = Math;
 
 // 车辆规格（模型前向 = +Z）
 export const VEHICLE_SPECS = {
-  sports: { name: '跑车「赤焰」', hx: 0.92, hy: 0.30, hz: 2.05, wheelR: 0.35, track: 0.82, wbF: 1.30, wbR: 1.28, mass: 1150, engine: 9000, maxSpeed: 36, maxSteer: 0.52, color: 0xd21f2a, topSpeedRev: 10 },
-  suv:    { name: 'SUV「夜枭」', hx: 0.96, hy: 0.42, hz: 2.20, wheelR: 0.40, track: 0.86, wbF: 1.38, wbR: 1.38, mass: 1750, engine: 10500, maxSpeed: 29, maxSteer: 0.48, color: 0x1b2531, topSpeedRev: 9 },
-  pickup: { name: '皮卡「拓荒者」', hx: 0.96, hy: 0.42, hz: 2.35, wheelR: 0.40, track: 0.86, wbF: 1.48, wbR: 1.45, mass: 1650, engine: 9800, maxSpeed: 28, maxSteer: 0.48, color: 0x1d5ea8, topSpeedRev: 9 },
-  van:    { name: '面包车「白鲸」', hx: 1.00, hy: 0.42, hz: 2.40, wheelR: 0.40, track: 0.88, wbF: 1.50, wbR: 1.50, mass: 1950, engine: 9200, maxSpeed: 25, maxSteer: 0.46, color: 0xe4e8ee, topSpeedRev: 8 },
-  taxi:   { name: '出租车「小黄」', hx: 0.90, hy: 0.34, hz: 2.10, wheelR: 0.36, track: 0.82, wbF: 1.34, wbR: 1.30, mass: 1300, engine: 8200, maxSpeed: 31, maxSteer: 0.50, color: 0xf2c01c, topSpeedRev: 9 },
+  sports: { name: '跑车「赤焰」', hx: 0.92, hy: 0.30, hz: 2.05, wheelR: 0.35, track: 0.82, wbF: 1.30, wbR: 1.28, mass: 1150, engine: 9000, maxSpeed: 43.0, maxSteer: 0.52, color: 0xd21f2a, topSpeedRev: 10 },
+  // v4.41 新车型：肌肉车「蛮牛」（V8 长车头 + 双条纹 + 进气凸包 + 鸭尾扰流 + 四出排气）
+  muscle: { name: '肌肉车「蛮牛」', hx: 0.95, hy: 0.36, hz: 2.25, wheelR: 0.37, track: 0.86, wbF: 1.42, wbR: 1.40, mass: 1580, engine: 11000, maxSpeed: 39.5, maxSteer: 0.50, color: 0xf25c05, topSpeedRev: 9 },
+  suv:    { name: 'SUV「夜枭」', hx: 0.96, hy: 0.42, hz: 2.20, wheelR: 0.40, track: 0.86, wbF: 1.38, wbR: 1.38, mass: 1750, engine: 10500, maxSpeed: 34.5, maxSteer: 0.48, color: 0x1b2531, topSpeedRev: 9 },
+  pickup: { name: '皮卡「拓荒者」', hx: 0.96, hy: 0.42, hz: 2.35, wheelR: 0.40, track: 0.86, wbF: 1.48, wbR: 1.45, mass: 1650, engine: 9800, maxSpeed: 32.5, maxSteer: 0.48, color: 0x1d5ea8, topSpeedRev: 9 },
+  van:    { name: '面包车「白鲸」', hx: 1.00, hy: 0.42, hz: 2.40, wheelR: 0.40, track: 0.88, wbF: 1.50, wbR: 1.50, mass: 1950, engine: 9200, maxSpeed: 29.0, maxSteer: 0.46, color: 0xe4e8ee, topSpeedRev: 8 },
+  taxi:   { name: '出租车「小黄」', hx: 0.90, hy: 0.34, hz: 2.10, wheelR: 0.36, track: 0.82, wbF: 1.34, wbR: 1.30, mass: 1300, engine: 8200, maxSpeed: 35.0, maxSteer: 0.50, color: 0xf2c01c, topSpeedRev: 9 },
   // v2.2 空中载具：直升机「海鹰」（悬停 / 升降 / 转向；重力 0 + 速度控制；联机照样走 veh 同步）
-  heli:   { name: '直升机「海鹰」', hx: 1.6, hy: 1.25, hz: 2.6, mass: 1600, wheelR: 0.3, track: 1.0, wbF: 1.0, wbR: 1.0, engine: 0, maxSpeed: 24, maxSteer: 0, color: 0x3f4a38, topSpeedRev: 0, heli: true },
+  heli:   { name: '直升机「海鹰」', hx: 1.6, hy: 1.25, hz: 2.6, mass: 1600, wheelR: 0.3, track: 1.0, wbF: 1.0, wbR: 1.0, engine: 0, maxSpeed: 30.0, maxSteer: 0, color: 0x3f4a38, topSpeedRev: 0, heli: true },
   // v2.9 新增 2 种可驾驶车型：城市公交「12 路」/ 厢式货车「疾风」
-  bus:    { name: '城市公交「12 路」', hx: 1.25, hy: 1.05, hz: 5.20, wheelR: 0.46, track: 1.16, wbF: 3.20, wbR: 3.20, mass: 9500, engine: 7000, maxSpeed: 21, maxSteer: 0.40, color: 0x2f7fc8, topSpeedRev: 7 },
-  truck:  { name: '厢式货车「疾风」', hx: 1.12, hy: 1.00, hz: 3.30, wheelR: 0.44, track: 1.04, wbF: 2.15, wbR: 2.05, mass: 4800, engine: 8200, maxSpeed: 23, maxSteer: 0.44, color: 0xf0f2f5, topSpeedRev: 8 },
+  bus:    { name: '城市公交「12 路」', hx: 1.25, hy: 1.05, hz: 5.20, wheelR: 0.46, track: 1.16, wbF: 3.20, wbR: 3.20, mass: 9500, engine: 7000, maxSpeed: 22.5, maxSteer: 0.40, color: 0x2f7fc8, topSpeedRev: 7 },
+  truck:  { name: '厢式货车「疾风」', hx: 1.12, hy: 1.00, hz: 3.30, wheelR: 0.44, track: 1.04, wbF: 2.15, wbR: 2.05, mass: 4800, engine: 8200, maxSpeed: 24.0, maxSteer: 0.44, color: 0xf0f2f5, topSpeedRev: 8 },
   // v1.4 警车（只给警力系统做 AI 巡逻车用，不进 vehicleSpawns，玩家不能开）
-  police: { name: '警车「巡逻者」', hx: 0.92, hy: 0.36, hz: 2.15, wheelR: 0.36, track: 0.84, wbF: 1.36, wbR: 1.32, mass: 1450, engine: 8600, maxSpeed: 34, maxSteer: 0.50, color: 0xf2f5fa, topSpeedRev: 9 },
+  police: { name: '警车「巡逻者」', hx: 0.92, hy: 0.36, hz: 2.15, wheelR: 0.36, track: 0.84, wbF: 1.36, wbR: 1.32, mass: 1450, engine: 8600, maxSpeed: 40.5, maxSteer: 0.50, color: 0xf2f5fa, topSpeedRev: 9 },
   // v4.16 水上载具：快艇「浪尖」（速度型） / 游艇「海风」（巡航型）—— 只在海面航行，靠岸后可上下船
-  speedboat: { name: '快艇「浪尖」', hx: 0.92, hy: 0.42, hz: 2.55, mass: 900, maxSpeed: 27, topSpeedRev: 7, maxSteer: 1.45, color: 0xe9eef4, float: 0.30, boat: true, boatKind: 'speedboat' },
-  cruiser:   { name: '游艇「海风」', hx: 1.15, hy: 0.60, hz: 3.60, mass: 2600, maxSpeed: 17, topSpeedRev: 5, maxSteer: 1.15, color: 0x1f63b0, float: 0.40, boat: true, boatKind: 'cruiser' },
+  speedboat: { name: '快艇「浪尖」', hx: 0.92, hy: 0.42, hz: 2.55, mass: 900, maxSpeed: 31.0, topSpeedRev: 7, maxSteer: 1.45, color: 0xe9eef4, float: 0.30, boat: true, boatKind: 'speedboat' },
+  cruiser:   { name: '游艇「海风」', hx: 1.15, hy: 0.60, hz: 3.60, mass: 2600, maxSpeed: 18.3, topSpeedRev: 5, maxSteer: 1.15, color: 0x1f63b0, float: 0.40, boat: true, boatKind: 'cruiser' },
 };
 
 /* ───────────── 车轮模型 v1.5（胎纹轮胎 + 胎肩 + 铝合金 10 辐轮毂 + 刹车盘 + 中心盖/螺钉） ───────────── */
@@ -177,7 +179,7 @@ export function buildModel(spec, kind) {
     const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rbm, h, seg), mat);
     m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = true; g.add(m); return m;
   };
-  const plateTxt = { sports: '浙B·A3D1', suv: '浙B·N7K2', pickup: '浙B·P5X8', van: '浙B·W2M6', taxi: '浙B·T2X1', police: '警A·0712', bus: '浙B·B1212', truck: '浙B·H7086' }[kind] || '浙B·0000';
+  const plateTxt = { sports: '浙B·A3D1', suv: '浙B·N7K2', pickup: '浙B·P5X8', van: '浙B·W2M6', taxi: '浙B·T2X1', police: '警A·0712', bus: '浙B·B1212', truck: '浙B·H7086', muscle: '浙B·M8V6' }[kind] || '浙B·0000';
   const plateMat = kind === 'police' ? _plateMat(plateTxt, '#12336b', '#ffffff') : _plateMat(plateTxt, '#eef2f6', '#1a1f27');
   const plate = (zz, y) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.105), plateMat); m.position.set(0, y, zz); if (zz < 0) m.rotation.y = Math.PI; g.add(m); return m; };
   // 轮眉（4 轮）
@@ -227,6 +229,67 @@ export function buildModel(spec, kind) {
     arches(B + r + 0.03);
     rb(0.05, 0.06, 0.16, 0.025, paint, 0, B + 0.82, -0.60);                            // 鲨鱼鳍天线
     plate(hz * 0.985, B + 0.16); plate(-hz * 0.985, B + 0.24);
+  } else if (kind === 'muscle') {
+    // v4.41 肌肉车「蛮牛」：修长车头 + 中央进气凸包 + 双黑赛车条纹 + 斜背座舱 + 鸭尾扰流 + 三竖条尾灯 + 四出排气
+    const stripe = new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.45, metalness: 0.35 });
+    rb(W * 0.985, 0.44, hz * 1.96, 0.10, paint, 0, B + 0.36, 0);                        // 主车身
+    rb(W * 0.88, 0.11, 1.62, 0.04, paint, 0, B + 0.60, hz * 0.34, -0.030);              // 长引擎盖
+    rb(0.52, 0.10, 0.66, 0.045, paint, 0, B + 0.685, hz * 0.36, -0.030);               // 引擎盖进气凸包（shaker）
+    addBox(g, 0.42, 0.055, 0.14, dark, 0, B + 0.70, hz * 0.36 + 0.36, -0.030);         // 凸包进气口
+    addBox(g, 0.07, 0.012, 0.5, chrome, 0, B + 0.745, hz * 0.36, -0.030);              // 凸包镀铬饰条
+    for (const s of [-1, 1]) {                                                         // 双黑赛车条纹（引擎盖 → 车顶 → 尾箱）
+      addBox(g, 0.15, 0.012, 1.60, stripe, s * 0.21, B + 0.660, hz * 0.34, -0.030);
+      addBox(g, 0.15, 0.012, 0.82, stripe, s * 0.21, B + 0.893, -0.34);
+      addBox(g, 0.15, 0.012, 0.70, stripe, s * 0.21, B + 0.760, -hz * 0.70, 0.30);
+    }
+    rb(W * 0.80, 0.30, 1.14, 0.10, glass, 0, B + 0.68, -0.26);                         // 座舱玻璃罩
+    rb(W * 0.70, 0.06, 0.84, 0.03, paint, 0, B + 0.855, -0.30);                        // 车顶
+    rb(W * 0.78, 0.03, 0.74, 0.012, glass, 0, B + 0.70, hz * 0.14, -0.60);             // 前挡风
+    rb(W * 0.80, 0.045, 1.34, 0.02, paint, 0, B + 0.715, -hz * 0.72, 0.34);            // 斜背（fastback）
+    rb(W * 0.74, 0.028, 0.60, 0.012, glass, 0, B + 0.695, -hz * 0.50, 0.96);           // 斜背后窗
+    for (const s of [-1, 1]) {
+      addBox(g, 0.04, 0.035, 0.78, paint, s * hx * 0.76, B + 0.72, hz * 0.13, -0.60);   // A 柱
+      addBox(g, 0.045, 0.30, 0.05, trim, s * hx * 0.79, B + 0.70, -0.08);               // B 柱
+      addBox(g, 0.04, 0.04, 0.66, paint, s * hx * 0.77, B + 0.745, -hz * 0.62, 0.42);   // C 柱
+      addBox(g, 0.075, 0.11, hz * 1.30, dark, s * hx * 0.972, B + 0.07, 0);             // 侧裙
+      addBox(g, 0.05, 0.05, hz * 1.05, trim, s * hx * 0.985, B + 0.16, 0);              // 侧腰镀铬饰条
+      rb(0.16, 0.07, 0.10, 0.025, paint, s * (hx + 0.08), B + 0.62, 0.52);              // 后视镜
+      addBox(g, 0.07, 0.022, 0.045, trim, s * (hx + 0.015), B + 0.59, 0.52);
+      handle(s * hx * 0.995, B + 0.46, -0.02);
+      addBox(g, 0.022, 0.09, 0.24, chrome, s * hx * 0.99, B + 0.40, 0.78);              // 前翼子板 V8 铭牌
+      doorLine(s * hx * 0.972, B + 0.12, B + 0.56, -0.18);
+      doorLine(s * hx * 0.972, B + 0.12, B + 0.56, 0.60);
+      // 三竖条尾灯（每侧 3 条）
+      for (let i = -1; i <= 1; i++) addBox(g, 0.075, 0.19, 0.035, tailMat, s * (hx * 0.62) + i * 0.115, B + 0.57, -hz * 0.988);
+      rb(0.26, 0.07, 0.06, 0.02, amberMat, s * hx * 0.70, B + 0.46, -hz * 0.985);        // 倒车/转向灯
+      // 四出排气
+      for (const k of [-1, 1]) {
+        cy(0.048, 0.048, 0.22, chrome, s * 0.33 + k * 0.13, B + 0.085, -hz * 1.0, Math.PI / 2, 0, 0);
+        cy(0.036, 0.036, 0.02, dark, s * 0.33 + k * 0.13, B + 0.085, -hz * 1.0 - 0.115, Math.PI / 2, 0, 0);
+      }
+      // 双圆大灯 + 镀铬灯圈 + 转向灯
+      cy(0.105, 0.105, 0.05, headMat, s * hx * 0.62, B + 0.50, hz * 0.985, Math.PI / 2, 0, 0);
+      cy(0.125, 0.125, 0.03, chrome, s * hx * 0.62, B + 0.50, hz * 0.972, Math.PI / 2, 0, 0);
+      addBox(g, 0.13, 0.05, 0.045, amberMat, s * hx * 0.90, B + 0.50, hz * 0.965);
+      rb(0.30, 0.085, 0.06, 0.025, paint, s * hx * 0.70, B + 0.30, hz * 0.965);          // 雾灯座
+    }
+    // 前脸：大尺寸格栅 + 镀铬边框 + 前唇
+    rb(W * 0.62, 0.20, 0.06, 0.02, dark, 0, B + 0.44, hz * 0.985);
+    addBox(g, W * 0.64, 0.022, 0.02, chrome, 0, B + 0.54, hz * 0.995);
+    addBox(g, W * 0.64, 0.022, 0.02, chrome, 0, B + 0.34, hz * 0.995);
+    for (let i = -4; i <= 4; i++) addBox(g, 0.018, 0.19, 0.03, trim, i * 0.10, B + 0.44, hz * 0.992);   // 竖栅
+    addBox(g, W * 0.95, 0.11, 0.16, trim, 0, B + 0.20, hz * 0.985);                     // 前保险杠
+    addBox(g, W * 0.70, 0.045, 0.12, dark, 0, B + 0.08, hz * 0.985);                    // 前唇
+    // 尾部：后保险杠 + 扩散器 + 鸭尾扰流
+    addBox(g, W * 0.95, 0.12, 0.15, trim, 0, B + 0.22, -hz * 0.985);
+    rb(W * 0.86, 0.10, 0.20, 0.03, dark, 0, B + 0.09, -hz * 0.98);
+    rb(W * 0.92, 0.045, 0.26, 0.02, paint, 0, B + 0.715, -hz * 0.905, 0.30);           // 鸭尾扰流（上翘）
+    for (const s of [-1, 1]) addBox(g, 0.035, 0.07, 0.22, paint, s * hx * 0.90, B + 0.735, -hz * 0.905, 0.30);
+    addBox(g, 0.30, 0.03, 0.28, dark, 0, B + 0.72, 0.82);                              // 引擎盖散热百叶
+    for (let i = 0; i < 3; i++) addBox(g, 0.26, 0.02, 0.035, trim, 0, B + 0.735, 0.72 + i * 0.10, -0.030);
+    rb(0.05, 0.07, 0.17, 0.025, paint, 0, B + 0.90, -0.62);                            // 鲨鱼鳍天线
+    arches(B + r + 0.03, 2.5);
+    plate(hz * 0.995, B + 0.30); plate(-hz * 0.992, B + 0.30);
   } else if (kind === 'suv') {
     rb(W * 0.97, 0.58, hz * 1.95, 0.13, paint, 0, B + 0.36, 0);                        // 车身
     rb(W * 0.90, 0.10, 1.3, 0.04, paint, 0, B + 0.69, hz * 0.60, -0.03);                // 引擎盖
@@ -1187,6 +1250,7 @@ export class VehicleManager {
       return out;
     }
     if (k === 'sports') { out.push({ x: 0.34, y: yWin(B + 0.73), z: -0.05, side: 1 }); return out; }
+    if (k === 'muscle') { out.push({ x: 0.36, y: yWin(B + 0.80), z: -0.06, side: 1 }); out.push({ x: -0.36, y: yWin(B + 0.80), z: -1.05, side: -1 }); return out; }
     // 出租车 / 警车 / 轿车：副驾 + 后排两座
     const y = yWin(B + 0.94);
     out.push({ x: hx - 0.44, y, z: 0.20, side: 1 }, { x: hx - 0.44, y, z: -0.72, side: 1 }, { x: -(hx - 0.44), y, z: -0.72, side: -1 });
@@ -1231,6 +1295,7 @@ export class VehicleManager {
     const p = this.player; if (!v || this.active || !p.alive) return false;
     if (v.dmg && v.dmg.dead) { this.hud.notify(`「${v.name}」已经报废了，开不动`, 'warn'); this.sfx.play('deny', { vol: 0.5 }); return false; }   // v4.16：残骸不可驾驶
     this.active = v; v.occupied = true;
+    if (this.phys) this.phys.onEnter(v);            // v4.41：载具物理 2.0 状态复位
     p.inVehicle = v;
     p.vel.set(0, 0, 0);
     if (p.vm) p.vm.visible = false;
@@ -1244,9 +1309,9 @@ export class VehicleManager {
     const t = v.rb.translation();
     this.camPos.set(t.x + fwd.x * 7, t.y + 3, t.z + fwd.z * 7);
     this.sfx.play('pickup', { vol: 0.6 });
-    this.hud.notify(v.heli ? '驾驶 直升机「海鹰」 · W/S 前进后退 · A/D 转向 · 空格 上升 · Shift/C 下降 · 降落后 F 下机'
+    this.hud.notify(v.heli ? '驾驶 直升机「海鹰」 · W/S 前进后退 · A/D 转向 · 空格 上升 · C 下降 · Shift 涡增加力 · 降落后 F 下机'
       : v.boat ? `驾驶 ${v.name} · W/S 油门倒车 · A/D 转向 · 空格 刹停 · 靠岸后 F 下船`
-      : `驾驶 ${v.name} · W/S 油门倒车 · A/D 转向 · 空格 手刹 · F 下车`, '');
+      : `驾驶 ${v.name} · W 电子油门（渐进全油门）· S 刹车/倒车 · 空格 手刹 · 按住 Shift 氮气加速 · F 下车`, '');
     // v1.8：联机 → 向服务器申请占用这辆车（被占用会收到 vehDeny 并自动下车）
     if (this.netSend) {
       const ps = this._pose(v);
@@ -1261,13 +1326,15 @@ export class VehicleManager {
     const v = this.active, p = this.player; if (!v) return;
     if (v.heli && !force) {            // v2.2：直升机必须降落后才能下机
       const t0 = v.rb.translation();
-      if (t0.y - v.restY > 2.0) { this.hud.notify('直升机还在空中 —— 先按 Shift / C 降落再下机', 'warn'); this.sfx.play('deny', { vol: 0.5 }); return; }
+      if (t0.y - v.restY > 2.0) { this.hud.notify('直升机还在空中 —— 先按 C 降落后再下机', 'warn'); this.sfx.play('deny', { vol: 0.5 }); return; }
     }
     if (v.boat && !force) {            // v4.16：船必须靠岸（离岸 ≤14m）才能下船 → 直接上岸
       const t0 = v.rb.translation(); const ang = Math.atan2(t0.z, t0.x);
       const R = this.map.islandRadius ? this.map.islandRadius(ang) : 100;
       if (Math.hypot(t0.x, t0.z) - R > 14) { this.hud.notify('离岸太远 —— 先把船开回岸边再按 F 下船', 'warn'); this.sfx.play('deny', { vol: 0.5 }); return; }
     }
+    if (this.phys) this.phys.onExit(v);           // v4.41：清油门/氮气/姿态
+    if (this.fx && this.fx._flames) { const fl = this.fx._flames.get(v); if (fl) fl.grp.visible = false; }
     this.active = null; v.occupied = false; p.inVehicle = null;
     if (this.onPlayerExit) this.onPlayerExit(v, force);   // v4.13：玩家下车 → 乘客跟着下车
     // v1.8：联机 → 上报最终位姿 + 速度（别人那边恢复动态物理，车按惯性滑行后驻停）
@@ -1389,7 +1456,8 @@ export class VehicleManager {
     const p = this.player, K = p.keys;
     const W = K.has('KeyW') || K.has('ArrowUp'), S = K.has('KeyS') || K.has('ArrowDown');
     const A = K.has('KeyA') || K.has('ArrowLeft'), D = K.has('KeyD') || K.has('ArrowRight');
-    const UP = K.has('Space'), DN = K.has('ShiftLeft') || K.has('ShiftRight') || K.has('KeyC');
+    const UP = K.has('Space'), DN = K.has('KeyC');                     // v4.41：下降只保留 C（Shift 让给涡增加力）
+    const NOS = K.has('ShiftLeft') || K.has('ShiftRight');
     const q = v.rb.rotation();
     const yaw = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x));
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
@@ -1397,7 +1465,8 @@ export class VehicleManager {
     const airborne = t.y > v.restY + 0.25;
     // 水平：W 前进 v.maxSpeed m/s（原厂 24m/s），S 后退 0.54×，松手惯性滑行 —— v4.40：接入载具速率倍率（maxSpeed 由 SpeedoSystem 统一缩放）
     const fIn = (W ? 1 : 0) - (S ? 1 : 0);
-    const hMax = v.maxSpeed || 24;
+    const turbo = this.phys ? this.phys.heliNos(v, h, NOS && fIn > 0) : null;   // v4.41：Shift 涡增加力（同一氮气瓶）
+    const hMax = (v.maxSpeed || 24) * (turbo ? turbo.mul : 1);
     const tgtF = fIn > 0 ? hMax : fIn < 0 ? -hMax * 0.54 : 0;
     const fwdSp = lv.x * fx + lv.z * fz;
     const latX = lv.x - fx * fwdSp, latZ = lv.z - fz * fwdSp;
@@ -1435,36 +1504,44 @@ export class VehicleManager {
     const W = K.has('KeyW') || K.has('ArrowUp'), S = K.has('KeyS') || K.has('ArrowDown');
     const A = K.has('KeyA') || K.has('ArrowLeft'), D = K.has('KeyD') || K.has('ArrowRight');
     const HB = K.has('Space');
+    const NOS = K.has('ShiftLeft') || K.has('ShiftRight');           // v4.41：氮气加速（按住）
     const f = this._fwd(v);
     const lv = v.rb.linvel();
     const speed = lv.x * f.x + lv.z * f.z;             // 沿车头方向速度（+ 前进）
     const kmh = Math.abs(speed) * 3.6;
-    const maxSteer = v.maxSteer * (1 - 0.55 * Math.min(1, Math.abs(speed) / v.maxSpeed));
+    const vTop = Math.max(6, v.maxSpeed || 20);
+    const maxSteer = v.maxSteer * (1 - 0.55 * Math.min(1, Math.abs(speed) / vTop));
     const target = (A ? 1 : 0) - (D ? 1 : 0);
     v.steer += ((target * maxSteer) - v.steer) * Math.min(1, h * 7);
 
-    let eng = 0, brake = 0;
-    if (W && speed < v.maxSpeed) eng = v.engine * Math.max(0.12, 1 - Math.max(0, speed) / v.maxSpeed);
-    if (S) {
-      if (speed > 1.2) brake = 1;                       // 前进中按 S = 刹车
-      else if (speed > -v.topSpeedRev) eng = -v.engine * 0.62;   // 静止/低速 = 倒车
+    let eng = 0, decel = 0;
+    if (this.phys) {
+      // v4.41 载具物理 2.0：功率受限 × 自动变速箱 × 扭矩曲线 × 牵引极限 + 风阻 v² + 电子油门 + 氮气
+      const r = this.phys.drive(v, h, { W, S, HB, NOS, speed });
+      eng = r.force; decel = r.brakeDecel;
+      const Fd = r.dragK * speed * Math.abs(speed);                 // 空气阻力 ∝ v²（由 P / vmax³ 反推）
+      if (Math.abs(Fd) > 0.01) v.rb.applyImpulse({ x: -f.x * Fd * h, y: 0, z: -f.z * Fd * h }, true);
+      if (r.coast > 0 && Math.abs(speed) > 0.25) {                  // 滑行阻力（滚阻 + 发动机制动）
+        const dv = Math.min(Math.abs(speed), r.coast * h) * -Math.sign(speed);
+        v.rb.applyImpulse({ x: f.x * dv * v.mass, y: 0, z: f.z * dv * v.mass }, true);
+      }
+    } else {
+      // 回退：旧版线性引擎力
+      if (W && speed < vTop) eng = v.engine * Math.max(0.12, 1 - Math.max(0, speed) / vTop);
+      if (S) { if (speed > 1.2) decel = 16; else if (speed > -v.topSpeedRev) eng = -v.engine * 0.62; }
+      if (HB) decel = 22; else if (!W && !S) decel = 1.6;
     }
-    if (HB) brake = 2;
     for (let i = 0; i < 4; i++) {
       v.ctrl.setWheelSteering(i, i < 2 ? v.steer : 0);
       v.ctrl.setWheelEngineForce(i, eng * 0.25);
       v.ctrl.setWheelBrake(i, 0);
     }
-    // 刹车 / 手刹 / 滚动阻力：用冲量按质量减速，稳定可控
-    let decel = 0;
-    if (brake === 1) decel = 16;                         // 刹车：-16 m/s²
-    else if (brake === 2) decel = 22;                    // 手刹：-22 m/s²
-    else if (!W && !S) decel = 1.6;                      // 松油门滑行阻力
+    // 刹车 / 手刹：用冲量按质量减速，稳定可控
     if (decel > 0) {
       const dv = Math.min(Math.abs(speed), decel * h) * -Math.sign(speed);
       v.rb.applyImpulse({ x: f.x * dv * v.mass, y: 0, z: f.z * dv * v.mass }, true);
       // 手刹时车尾更容易甩出（减小横向抓地）
-      if (brake === 2) { const lx = lv.x - f.x * speed, lz = lv.z - f.z * speed; v.rb.applyImpulse({ x: -lx * v.mass * 0.06, y: 0, z: -lz * v.mass * 0.06 }, true); }
+      if (HB) { const lx = lv.x - f.x * speed, lz = lv.z - f.z * speed; v.rb.applyImpulse({ x: -lx * v.mass * 0.06, y: 0, z: -lz * v.mass * 0.06 }, true); }
     }
     // 高速下压力：防止高速发飘 / 翻滚
     if (kmh > 30 && v.ctrl.wheelIsInContact(0)) {
@@ -1573,7 +1650,9 @@ export class VehicleManager {
       const cam = p.camera;
       cam.position.copy(this.camPos); cam.rotation.set(-0.24, this.camYaw, 0, 'YXZ');
       p.yaw = this.camYaw; p.pitch = -0.24;
-      const tf = 80; if (Math.abs(cam.fov - tf) > 0.05) { cam.fov += (tf - cam.fov) * Math.min(1, dt * 4); cam.updateProjectionMatrix(); }
+      const addH = (this.fx ? this.fx.fovAdd : 0);
+      const tf = 80 + addH; if (Math.abs(cam.fov - tf) > 0.05) { cam.fov += (tf - cam.fov) * Math.min(1, dt * 4); cam.updateProjectionMatrix(); }
+      if (this.fx && this.fx.camShake > 0.001) { const sh = this.fx.camShake; cam.position.x += (Math.random() - 0.5) * sh * 0.5; cam.position.y += (Math.random() - 0.5) * sh * 0.4; }
       return;
     }
     const f = this._fwd(v);
@@ -1582,7 +1661,7 @@ export class VehicleManager {
     let d = camYaw - this.camYaw;
     while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
     this.camYaw += d * Math.min(1, dt * 5.5);
-    const back = 6.2 + Math.min(3.2, sp * 0.16), height = 2.6 + Math.min(0.8, sp * 0.03);
+    const back = 6.2 + Math.min(3.2, sp * 0.16) + (this.fx && this.fx.nos ? 0.9 : 0), height = 2.6 + Math.min(0.8, sp * 0.03);
     const lx = -Math.sin(this.camYaw), lz = -Math.cos(this.camYaw);  // 相机看向的方向
     const desired = new THREE.Vector3(t.x - lx * back, Math.max(1.2, t.y + height), t.z - lz * back);
     // 防止相机钻进墙里：高于地面即可（地图 collideXZ 推一下）
@@ -1592,8 +1671,10 @@ export class VehicleManager {
     cam.position.copy(this.camPos);
     cam.rotation.set(-0.15, this.camYaw, 0, 'YXZ');
     p.yaw = this.camYaw; p.pitch = -0.15;
-    const tf = 76 + Math.min(12, sp * 0.55);
+    const fx = this.fx;
+    const tf = 76 + Math.min(12, sp * 0.55) + (fx ? fx.fovAdd : 0);
     if (Math.abs(cam.fov - tf) > 0.05) { cam.fov += (tf - cam.fov) * Math.min(1, dt * 4); cam.updateProjectionMatrix(); }
+    if (fx && fx.camShake > 0.001) { const sh = fx.camShake; cam.position.x += (Math.random() - 0.5) * sh * 0.32; cam.position.y += (Math.random() - 0.5) * sh * 0.28; }   // v4.41：氮气 / 打滑镜头抖动
   }
 
   // 提示条文案（车速）

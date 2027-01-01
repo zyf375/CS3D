@@ -19,7 +19,9 @@ import { NpcSystem } from './npc.js';
 import { TradeSystem } from './trade.js';   // v4.13：NPC 交易（随身摊 / 买卖 / 好感 / 邀请上车）
 import { TerrorIndustry } from './terror.js';   // v4.14：T 组织产业网络（8 处据点）+ 支援呼叫（援军 / 补给 / 空投 / 火力覆盖）
 import { CopBuddySystem } from './copbuddy.js';   // v4.15：警察局 · 警员跟班派遣（山脊新城警察局东门外派遣亭 · F 申请 · 持枪跟班）
-import { SpeedoSystem, speedMulLabel } from './speedo.js';   // v4.40：载具速率（驾驶速度表 HUD + 速率倍率设置）
+import { SpeedoSystem, speedMulLabel } from './speedo.js';
+import { VehPhysSystem } from './vehphys.js';   // v4.41：载具物理 2.0（功率/变速箱/电子油门/氮气）
+import { VehFxSystem } from './vehfx.js';      // v4.41：载具加速动画（抬头侧倾/氮气火焰/轮胎烟/镜头）   // v4.40：载具速率（驾驶速度表 HUD + 速率倍率设置）
 import { VehicleDamageSystem } from './vehdmg.js';   // v4.16：载具耐久 / 破碎 / 车窗可碎 / 车内乘员可击杀（+ 水上载具快艇 / 游艇）
 import { RailsSystem } from './rails.js';
 import { CpuFast } from './cpufast.js';   // v4.22：CPU 极速渲染优化器（PBR→Lambert 材质降级 + 点光源限流）
@@ -329,6 +331,9 @@ async function boot() {
   G.vehicles.init();
   G.player.vehicles = G.vehicles;
   G.speedo = new SpeedoSystem(G);   // v4.40：载具速率 —— 速度表 + 速率倍率（必须在 vehicles.init 之后，载具列表已就绪）
+  G.vehphys = new VehPhysSystem(G);  // v4.41：载具物理 2.0（必须在 speedo 之后读取速率倍率）
+  G.vehfx = new VehFxSystem(G);      // v4.41：加速动画与特效
+  G.vehicles.phys = G.vehphys; G.vehicles.fx = G.vehfx;
   G.physics.onPreStep = (h) => G.vehicles.preStep(h);
   G.physics.onPostStep = (dt) => G.vehicles.postStep(dt);
   G.items = new ItemSystem(engine.scene, G.map, G.player, G.hud, G.sfx);
@@ -1754,10 +1759,11 @@ function frame(now) {
     if (G.terror && cad2) G.terror.update(dt2, t);   // v4.14：T 组织产业经济 / 守卫 / 援军 / 空投 / 炮火覆盖
     if (G.copbuddy && cad2) G.copbuddy.update(dt2, t);   // v4.15：警察局派遣亭动画 / 值班警长 / 警员跟班跟随与交火
     if (G.vehdmg && cad2) G.vehdmg.update(dt2, t);       // v4.16：载具耐久 / 起火 / 残骸 / 尾迹浪花 / 载具 HUD
-    if (G.speedo && cad2) G.speedo.update(dt2, t);       // v4.40：载具速率表（km/h / 速度弧 / 挡位 / 转速 / 油门刹车手刹）
+    if (G.speedo && cad2) G.speedo.update(dt2, t);       // v4.40：载具速率表（km/h / 速度弧 / 挡位 / 转速 / 油门刹车手刹 / 氮气瓶）
     if (cad2 && G.projectiles) G.projectiles.update(dt2, t);   // v4.30：弹射物引擎（火箭弹 / 榴弹 推进 · 重力 · 跳弹 · 引信 · 命中起爆）
     if (cad2 && G.hazard) G.hazard.update(dt2, t);   // v4.31：燃烧（火格蔓延 / 燃料 / 可燃物 / 油桶殉爆）+ 爆炸连锁队列
     if (cpuQ ? cad3 : cad2) G.physics.update(cpuQ ? dt3 : dt2);   // Rapier 固定步长 1/60 求解（v4.36：CPU 档 1/3 频，单次 41ms 是剩余 JS 最大头）
+    if (G.vehfx && cad2) G.vehfx.update(dt2, t);   // v4.41：载具加速动画（俯仰/侧倾/氮气火焰/轮胎烟/镜头 FOV），必须在 physics.update 之后（物理四元数已刷新）
     if (cad2) G.items.update(dt2, t);         // 搜刮容器标记旋转 + 最近容器检测 + 单人容器刷新
     if (G.trade && cad3) G.trade.update(dt3);   // v4.13：NPC 货摊补货 + 交易面板按钮状态刷新
     if (G.services && cad3) G.services.update(dt3);   // v2.8：功能区最近柜台检测

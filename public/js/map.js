@@ -111,6 +111,7 @@ export class GameMap {
       { id: 'sports2', kind: 'sports', x: 58.4, z: -20.0, yaw: 0 },
       { id: 'pickup2', kind: 'pickup', x: -45.0, z: 28.4, yaw: Math.PI / 2 },
       { id: 'van2', kind: 'van', x: 10.0, z: 58.4, yaw: -Math.PI / 2 },
+      { id: 'muscle', kind: 'muscle', x: -58.4, z: -20.0, yaw: 0 },   // v4.41 新车型：肌肉车「蛮牛」
     ];
     this.staticCars = [
       { kind: 'taxi', x: -31.6, z: 14.0, yaw: Math.PI, color: 0x7fd6c2 },

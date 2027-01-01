@@ -4770,3 +4770,57 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 
 - 联机协议 / 存档格式未变（新增场地全部为本地静态几何 + `map.staticCars` 条目，沿用既有静态车渲染与碰撞行为）。
 - 版本号 6 处升 4.40：`server.js`（顶注释 + `VERSION='4.40'`）、`package.json` / `package-lock.json`（4.40.0）、`start.js`（头注释 + 兜底）、`public/index.html`（tagline / footer / 关于）、`electron/main.js`（`CLIENT_VER`）、`electron/preload.js`（`version`）。
+
+---
+
+## 六十九、v4.41 载具物理 2.0 + 油门/氮气（功率受限牵引 · 自动变速箱 · 肌肉车「蛮牛」· 加速动画）
+
+### 1. 概述
+
+- **载具物理 2.0（`public/js/vehphys.js`，新模块，纯数值不依赖 three，可 node 直接台架仿真）**：全部 11 类载具从「每帧恒定推力」改为**功率受限牵引模型**——`F = 功率(kW) × 电子油门 × 扭矩曲线 × 换挡切断 / max(|v|, vLow)`，再受**牵引极限**约束（超限 → 后轮空转 `wheelSpin` 累积，车速不再涨）；叠加坡度无关的**风阻 v²**（`dragK = P·tfTop / vmax³`，让全油门极速精确收敛到标称极速）与滑行/刹车/手刹阻力。**电子油门** 0→1 渐进约 0.33~0.6s（松开回落 5/s），带来「轻点轻给、深踩才冲」的脚感。**自动变速箱** 5~6 挡：按红线速度比例自动升/降挡，换挡瞬间扭矩中断 0.10s（`shiftEvent` / `shiftT`），倒车自动进 R 挡。
+- **氮气 N₂O 与涡增加力**：陆上载具**按住 Shift + 油门**喷氮气——消耗 `st.nos`（满瓶约 2.2~2.6s 喷完），功率 ×`nosMul`（1.9~2.2），极速按 `nosMul^(1/3)` 自然上浮（约 +8~10%）；松开后按 `nosRegen` 自动回充。直升机 **Shift = 涡增加力**（`heliNos`），下降改为仅按 **C**。
+- **极速重定标**（km/h，×1.00 基准）：跑车 155 / 肌肉车 142 / 警车 146 / SUV 124 / 皮卡 117 / 出租 126 / 面包 104 / 公交 81 / 卡车 86 / 直升机 108 / 快艇 112 / 游艇 66。台架实测 0-60 / 0-100 加速：跑车 2.98s / 5.97s、肌肉车 3.27s / 6.37s、警车 3.17s / 6.60s、SUV 3.23s / 8.10s、皮卡 3.68s / 8.38s、出租 3.72s / 8.22s、面包 4.12s / 9.02s、公交 0-60 9.45s、卡车 7.93s。
+- **新车型：肌肉车「蛮牛」（`muscle`）**：长引擎盖 + 进气凸包 + 贯穿车身双黑条纹（独立 `stripe` 材质）+ 斜背座舱 + 鸭尾扰流 + 三竖条尾灯 + 四出排气 + 双圆大灯 + 格栅，2 座，车牌「浙B·M8V6」；生成点在外环西路 `(-58.4, -20)`（`map.js vehicleSpawns`）。
+- **加速动画（`public/js/vehfx.js`，新模块）**：以物理四元数为基准幂等叠加**加速抬头 / 刹车点头（±0.0052×accel + 换挡 -0.014）/ 过弯侧倾（yawRate×speed×0.0085）**；氮气时排气管两处喷**蓝色加色混合火焰**（外焰 + 白内焰，46Hz 抖动），升挡瞬间**橙色回火**并触发后排小烟；**起步打滑 / 手刹甩尾**时后轮扬起**白色轮胎烟**（30 个 Sprite 池，每轮低位 + 高位两团，1.1~2.0 m/s 上升扩散）；打滑时后轮视觉额外空转。输出 `fovAdd`（氮气 +7.5°，急加速最多 +4.5°）与 `camShake` 供 `vehicles.cameraUpdate` 使用，氮气时镜头后拉 0.9m 形成推背感。
+- **速度表扩展（`speedo.js` + `style.css`）**：新增**油门开度条** `.sp-thr`、**N₂O 氮气瓶条** `.sp-nos`（on / low 状态）与「氮气 / 换挡」标签 `.tg.nos / .tg.shift`，面板宽度 276px；`apply()` 倍率映射改为：极速 `1+(m-1)×0.2`（±12%）、加速 `m^0.9`、转速 `1+(m-1)×0.1`（设置页滑块改名「载具油门响应 0.60×~1.60×」）。
+
+### 2. 台架参数（`VEH_TUNE`，单位 kW）
+
+| 车型 | power | 挡数 | redline | 极速 km/h | nosMul | 说明 |
+| --- | --- | --- | --- | --- | --- | --- |
+| sports 跑车 | 205 | 6 | 7100 | 155 | 2.10 | 高转发力，后段靠风阻收敛 |
+| muscle 肌肉车 | 225 | 6 | 6600 | 142 | 2.10 | 最大功率 + 225kW，扭矩上限更快到顶 |
+| police 警车 | 205 | 6 | 6900 | 146 | 2.00 | 中段追捕有力 |
+| suv | 208 | 5 | 6200 | 124 | 1.95 | 车重偏大，牵引极限明显 |
+| pickup 皮卡 | 184 | 5 | 6000 | 117 | 1.95 | |
+| taxi 出租 | 168 | 5 | 6000 | 126 | 1.90 | |
+| van 面包 | 232 | 5 | 5800 | 104 | 1.85 | 功率大但质量受限，低速扭力足 |
+| bus 公交 | 278 | 5 | 5200 | 81 | 1.70 | 0-60 需 9.5s |
+| truck 卡车 | 168 | 5 | 5000 | 86 | 1.70 | 0-60 约 8s |
+| speedboat 快艇 | 360 | 5 | 7200 | 112 | 2.20 | 水阻模型同风阻 |
+| cruiser 游艇 | 170 | 4 | 5200 | 66 | 1.60 | |
+| heli 直升机 | — | — | — | 108 | 涡增 ×1.35 | Shift 涡增加力，C 下降 |
+
+### 3. 接口与接线
+
+- `vehphys.js` 导出：`VEH_TUNE`、`newDriveState()`、`stepDrive(st, ctx)`、`VehPhysSystem`（`state(v)` / `peek(v)` / `onEnter(v)` / `onExit(v)` / `power(v)` / `dragK(v)` / `drive(v, dt, inp)` / `heliNos(v, dt, on)` / `info(v)`）。
+- `main.js`：`G.vehphys = new VehPhysSystem(G)`、`G.vehfx = new VehFxSystem(G)`，`G.vehicles.phys / fx` 反向注入；主循环在 `G.physics.update(...)` 之后调用 `G.vehfx.update(dt2, t)`（CPU 档随 `cad2` 降频）。
+- `vehicles.js`：`VEHICLE_SPECS` 11 类 + muscle 的 `maxSpeed` 重定标；`_drive` 改由 `phys.drive` 生成风阻 / 滑行 / 刹车 / 手刹冲量（旧版回退保留）；`enter()` 调 `phys.onEnter` 并更新提示文案（「W 电子油门 · S 刹车/倒车 · 空格手刹 · 按住 Shift 氮气加速」/ 直升机「C 下降 · Shift 涡增加力」），`exit()` 调 `phys.onExit` 并隐藏火焰；`cameraUpdate` 叠加 `fx.fovAdd` / `camShake`。
+- 调试：`G.vehphys.peek(v)` 返回 `{v, gear, rpm, throttle, brake, nos, nosOn, wheelSpin, shiftEvent, shiftT, backfire, accel, pitch, roll, dragK …}`；`G.vehfx._smoke`（烟池）/ `_flames`（WeakMap<载具, 火焰组>）可现场检查。
+
+### 4. 测试记录
+
+| 项目 | 结果 |
+| --- | --- |
+| 语法检查 | `node --check` 通过：`vehphys.js` / `vehfx.js` / `vehicles.js` / `speedo.js` / `main.js` / `map.js`（全部改动文件） |
+| node 台架仿真 | `/tmp/sim41.mjs` 直引 `vehphys.js`：11 类 WOT 极速全部收敛到标称值（154.8 / 142.2 / 145.8 / 124.2 / 117 / 126 / 104.4 / 81 / 86.4 …）；0-60 / 0-100 见 §1；氮气极速上浮 +8~10% |
+| 无头接线（t2_41.py） | WIRE：`hasPhys/hasFx/linked = true`，vehicles 62 辆，muscle 生成于 (-58.4, 0.65, -20)、极速 142.2 km/h、2 座；倍率映射 1.6×→sports 48.16（×1.12 极速）、0.6×→39.56、回 1→43；`player.enabled=true` 后真实 Rapier 300 步（1/60）：0.5s 10.6 km/h D1 → 3s 56.7 D3 → 5s 85.3 D5，5s 位移 64.3m；油门 0.92（已修振荡为 1.00）；氮气：nos 0.77→0.01 约 2.2s 后 nosOn=false，喷焰 flame=true、fovAdd 0.63、pitch -0.0019；0 pageerror |
+| 油门修正复验 | `stepDrive` 松开分支改 `else if (tgtThr < st.throttle)`，台架 t100 跑车 6.07→5.97s，极速仍精确 = vmax |
+| 实拍（t8_41.py，冻结主循环手动渲染） | 6 张截图 `v441-screenshots/`：01 肌肉车后 3/4（三竖条尾灯 / 四出排气 / 鸭尾 / 双条纹）· 02 前 3/4（格栅 / 双圆灯 / 引擎盖凸包）· 03 跑车氮气蓝焰（速度表 79 km/h D3 · 氮气标签 · N₂O 84% · 油门 40%）· 04 起步打滑轮胎白烟（12 km/h D1 · 油门 100% · 8 个烟精灵可见）· 05 肌肉车速度表（67 km/h D3 · 极速 142 km/h · 换挡回火）· 06 跑车高速红线氮气（169 km/h D6 · 极速 173 km/h · ×1.60 狂暴 · cls="max nos"）；0 pageerror |
+| 截图环境 | 无头 SwiftShader 下 `G.vehicles.enter(v)` 仍会因 js 堆 ~2GB 崩溃（v4.40 基线同样复现，属环境限制）；实拍采用「冻结 rAF → 手动 physics/vehfx 步进摆拍 → 手动驱动一帧渲染」方式，HUD 数值来自真实 `vehphys` 状态而非伪造文案 |
+
+### 5. 兼容性说明
+
+- 网络协议（`boom` / 载具状态同步字段）未变；`_drive` 的回退旧逻辑保留，`vehphys` 缺失时不报错。
+- 存档（v4.25）兼容：载具位置 / 耐久字段未改，新增的 `nos` 为运行时状态。
+- 版本号 6 处升 4.41：`server.js`（顶注释 + `VERSION='4.41'`）、`package.json` / `package-lock.json`（4.41.0 + description）、`start.js`（头注释 + 兜底）、`public/index.html`（tagline / footer / 关于）、`electron/main.js`（头注释 + `CLIENT_VER='4.41'`）、`electron/preload.js`（`version: '4.41'`）。
