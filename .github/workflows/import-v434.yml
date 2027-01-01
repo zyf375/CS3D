@@ -1,0 +1,25 @@
+name: import-v434
+on:
+  push:
+    paths:
+      - '.github/workflows/import-v434.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and sync v4.34
+        run: |
+          set -e
+          if grep -q '"version": "4.34.0"' package.json; then echo 'already 4.34'; exit 0; fi
+          curl -fL --http1.1 --connect-timeout 20 --max-time 420 --retry 8 --retry-delay 4 --retry-all-errors -C - -o /tmp/cs.zip "https://aka.doubaocdn.com/s/NabLTEJEyc"
+          rm -rf /tmp/cs && mkdir -p /tmp/cs && unzip -q /tmp/cs.zip -d /tmp/cs
+          rsync -a --exclude '.git' --exclude '.github' /tmp/cs/ ./
+          git config user.name 'cs3d-bot'
+          git config user.email 'cs3d-bot@users.noreply.github.com'
+          git add -A
+          git commit -m 'v4.34: Windows/Linux dual-platform hardening (doctor, firewall, shortcuts, port fallback, crash recovery, LAN discovery)' || true
+          git push
