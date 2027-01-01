@@ -292,6 +292,7 @@ async function boot() {
   await step(78, '初始化 Rapier3D 真实物理引擎（刚体世界 · 胶囊角色控制器 · 关节布娃娃）…');
   G.physics = new Physics();
   await G.physics.init(engine.scene, G.map);
+  G.map._physics = G.physics;   // v4.50：此后所有 map.addBox 自动注册进 Rapier 物理世界（玩家 ↔ NPC 碰撞数据统一）
   G.physics.onBounce = (g, speed) => G.sfx.spatial('bounce', g.pos.x, g.pos.y, g.pos.z, { vol: Math.min(1, 0.25 + speed / 9), maxDist: 45 });
   G.physics.onPropImpact = (pr, speed) => {
     const t = pr.rb.translation();
@@ -371,6 +372,7 @@ async function boot() {
   // —— v4.32：街头职业（17 种摊位 / 地摊模型 + 点位 + 塑料凳交互 + 热气粒子）与街头杂物扩容（InstancedMesh，cull.chunkAll 之前创建）——
   G.streetfolk = new StreetFolk({ scene: engine.scene, map: G.map, physics: G.physics, hud: G.hud, sfx: G.sfx, effects: G.effects, citylife: G.citylife, player: G.player });
   G.streetprops = new StreetProps({ scene: engine.scene, map: G.map, citylife: G.citylife, folk: G.streetfolk });
+  { const _s = G.physics.syncStaticColliders(); if (_s) console.log('[physics] v4.50 补齐静态碰撞盒', _s); }   // v4.50：晚创建道具（摊位/长椅/售货机/路牌…）登记进 Rapier
   // v4.47：垂直交通 2.0 —— 绑定电梯系统（F 呼梯 / 乘梯 / 楼层显示器 / 提示音）
   G.elevators = G.map && G.map.elevators ? G.map.elevators : null;
   if (G.elevators && G.elevators.isElevators) bindElevators(G.elevators, { player: G.player, hud: G.hud, sfx: G.sfx });

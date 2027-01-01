@@ -1,7 +1,7 @@
 {
   "name": "cs3d-lan",
-  "version": "4.49.0",
-    "description": "CS3D · 局域网 3D 反恐精英 v4.49 碰撞与视线 2.0 · NPC 软阻力 + 镜头防穿墙 + AI 视野遮挡",
+  "version": "4.50.0",
+    "description": "CS3D · 局域网 3D 反恐精英 v4.50 行走与碰撞 3.0 · 全城物件真碰撞 + 贴墙手感 + NPC 行为 3.0",
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",

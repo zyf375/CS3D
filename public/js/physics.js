@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import RAPIER from 'rapier';
 
 export const GRAVITY = 16.0;                                   // 世界重力 m/s²（约 1.6g，接近 CS 的跳跃节奏；改 9.81 即纯地球重力）
-export const CHAR_R = 0.34, CHAR_HALF = 0.55, CHAR_OFFSET = 0.02;   // 角色胶囊：半径 0.34m，总高 1.78m
+export const CHAR_R = 0.34, CHAR_HALF = 0.55, CHAR_OFFSET = 0.05;   // 角色胶囊：半径 0.34m，总高 1.78m；v4.50：控制器偏移 0.02→0.05（贴墙不再微抖/蹭进薄墙）
 const CHAR_CO = CHAR_HALF + CHAR_R;                           // 胶囊中心离地高度
 
 const _v = { x: 0, y: 0, z: 0 };
@@ -93,16 +93,8 @@ export class Physics {
     }
 
     // 静态世界：墙体 / 立柱 / 集装箱 / 路障（地图里 dyn=true 的交给动态刚体）
-    for (const b of map.colliders) {
-      if (b.dyn || b.noRapier) continue;   // v2.8：高架楼梯踏步改由 rampCols 隐形斜坡承担物理碰撞
-      const hx = (b.maxX - b.minX) / 2, hy = (b.maxY - b.minY) / 2, hz = (b.maxZ - b.minZ) / 2;
-      const cd = RAPIER.ColliderDesc.cuboid(hx, hy, hz)
-        .setTranslation((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, (b.minZ + b.maxZ) / 2)
-        .setFriction(0.8).setRestitution(0.05);
-      const col = world.createCollider(cd);
-      this.bodyOwner.set(col.handle, { kind: 'static', ref: b });
-      b._rcol = col;      // v2.0：记住静态碰撞的 Rapier 句柄（可破坏墙体 / 掩体被摧毁时要移除）
-    }
+    // v4.50：统一走 addStaticBox()（init 之后由 addBox 晚创建的碰撞盒也走同一个函数）
+    for (const b of map.colliders) this.addStaticBox(b);
 
     // v2.8：旋转碰撞板（高架人行楼梯的隐形斜坡 · 胶囊角色控制器平滑上下 29.2° 斜面）
     for (const rp of (map.rampCols || [])) {
@@ -132,6 +124,30 @@ export class Physics {
       this.props.push(prop);
     }
     this.ready = true;
+  }
+
+  /* ============================ v4.50：静态碰撞盒统一注册 ============================ */
+  // 单个静态碰撞盒 → Rapier 世界（幂等：已有 _rcol / dyn / noRapier 直接跳过；退化尺寸标 noRapier 防报错）
+  addStaticBox(b) {
+    if (!this.world || !this.R || !b) return null;
+    if (b._rcol || b.dyn || b.noRapier) return b._rcol || null;
+    const hx = (b.maxX - b.minX) / 2, hy = (b.maxY - b.minY) / 2, hz = (b.maxZ - b.minZ) / 2;
+    if (!(hx > 0.004 && hy > 0.004 && hz > 0.004) || !isFinite(hx + hy + hz)) { b.noRapier = true; return null; }
+    const R = this.R;
+    const cd = R.ColliderDesc.cuboid(hx, hy, hz)
+      .setTranslation((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, (b.minZ + b.maxZ) / 2)
+      .setFriction(0.8).setRestitution(0.05);
+    const col = this.world.createCollider(cd);
+    this.bodyOwner.set(col.handle, { kind: 'static', ref: b });
+    b._rcol = col;      // v2.0：记住静态碰撞的 Rapier 句柄（可破坏墙体 / 掩体被摧毁时要移除）
+    return col;
+  }
+  // 把 map.colliders 里所有「还没有 Rapier 碰撞」的静态盒补注册（v4.50：晚创建的摊位 / 长椅 / 售货机 / 路牌等 278 个）
+  syncStaticColliders() {
+    if (!this.world || !this.map) return 0;
+    let n = 0;
+    for (const b of this.map.colliders) { if (!b._rcol && !b.dyn && !b.noRapier) { if (this.addStaticBox(b)) n++; } }
+    return n;
   }
 
   /* ============================== 角色控制器 ============================== */

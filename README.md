@@ -5238,3 +5238,55 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 | 页面错误 | PAGEERRORS 0 |
 | 实拍 | `v449-screenshots/`：`01_npc_yield.png`（人行道上行走 NPC 贴身让行经过）· `02_wall_hug.png`（贴外墙视角：墙面完整不透视，相机被推到 0.42m 外） |
 | 版本号 | 升 4.49：`server.js` / `package.json` / `package-lock.json` / `start.js` / `public/index.html` / `electron/main.js` / `electron/preload.js` |
+
+---
+
+## 七十八、v4.50 行走与碰撞 3.0（全城物件真碰撞 · 贴墙手感 · 114 栋门洞全通 · NPC 行为 3.0）
+
+> 用户原话：「很多贴墙走路等等细节都做得很不好，重新优化，确认每一个东西都能走进去，并且没有任何 bug。优化 NPC 行为」
+
+### 1. 全城物件真碰撞（找回 278 个只挡 NPC 不挡玩家的碰撞盒）
+
+- **问题定位**：玩家真正的物理世界是 Rapier（`physics.js init()` 只把初始化那一刻 `map.colliders` 里的盒建进物理世界）；而 `citylife / streetfolk / streetprops / stationlife` 是在 `physics.init` **之后**才用 `map.addBox` 摆上去的 278 个静态碰撞盒（金属摊位 / 长椅 / 售货机 / 路灯箱 / 路障 / 箱桶……）从未进 Rapier——NPC 的 `collideXZ` 会挡，玩家却直接穿过去（「东西能穿、贴墙走路细节差」的根因之一）。
+- `physics.js` 新增 `addStaticBox(b)`（幂等：已注册 `_rcol` / 动态 `dyn` / 楼梯踏步 `noRapier` 跳过；尺寸 ≤0.004 标 `noRapier`；`cuboid` 定中心、friction 0.8、restitution 0.05、`bodyOwner` 标 static）与 `syncStaticColliders()`（遍历补齐，返回补注册数）。
+- 两条保险：`physics.init()` 的静态盒循环改走 `addStaticBox`；`map.addBox` 末尾若 `this._physics && this._physics.ready` 自动 `addStaticBox(b)`——**今后任何后创建的碰撞盒都自动进 Rapier**。`main.js` 在 `physics.init` 后挂 `G.map._physics = G.physics`，并在街区系统建完后跑一次 `syncStaticColliders()`。
+- 实测：25,094 个碰撞盒 **`miss = 0`**；朝原本穿透的金属盒（[-10.7,-8.7] × [55.6,56.4] × 0~0.9m）直走 2 秒被挡停在 z = 55.21（盒前沿 55.6 减胶囊半径 0.34）。
+
+### 2. 全建筑门洞审计：114 栋全部进得去、出得来、上得了台阶
+
+- `map.js _enterableBuilding` 把 `bld.doorSide / doorPos / doorWorld / FY / FT / doorW` 落盘，门洞审计不再靠猜。
+- 审计口径（v4.49 旧口径误用「y>0.1 即成功」得出 114 全失败的假结论，已废弃）：① 站在门外 2.3m 朝门洞直走 200 帧 → 必须整个身子进到建筑矩形内；② 进店后 `pos.y` 必须落在 `FY±0.08`（真踩上 0.15m 地板）；③ 从门内 1.9m 朝外直走 170 帧 → 必须出到门外 1.5m。
+- 实测（无头，每帧 `player.update → physics.update`，与游戏主循环同序）：**114 栋 `inFails = 0 / exFails = 0 / floorOk = 114 / floorBad = 0`**。仁和医院南门外朝北走进店：`y: 0.02 → 0.20`（0.15 地板 + 0.05 胶囊偏移，Rapier autostep 0.42/0.18）；拉面店走到柜台被挡在摊前（gap 3.72m、y=0.20）。
+
+### 3. 贴墙行走手感：不抖、不掉速、镜头不跳
+
+- `physics.js`：`CHAR_OFFSET 0.02 → 0.05`（贴墙时胶囊与墙面留 5cm，不蹭薄墙、不微抖）。
+- `player.js` 撞墙滑行保速：`moveCharacter` 之后若本帧期望位移 `wantH`、实际位移 `gotH` 满足 `0.30·wantH < gotH < 0.94·wantH`（即被墙斜切掉一部分）→ 把速度**对齐到实际滑行切向并保住原速率**（`vel = dir(moved) · wantH/dt`）；自由行走（损失 <6%）仍走原混合公式，正常手感不变。
+- `player.js` 镜头推出量时间平滑 `_camS`：目标偏移 `t = pushOut(cam) - cam`，`k = 1 - exp(-dt·28)` 向外（立刻推开不穿模）/ `12` 回弹（阻尼收回）；每帧再跑一次 `cameraPushOut(cam, 0.42)` 保底，平滑滞后也绝不允许镜头进几何。走过壁柱 / 门框 / 窗台不再「啪」地跳镜头。
+- 实测：贴 OI 银行东墙（x=-5）走 20m——实际前进 19.02m、均速 4.79/5.1、镜头单帧最大步 0.21m（起步推出段）/ 均值 0.0803m、**镜头进几何 0 帧、需保底 0 帧**；45° 斜顶墙 3 秒滑行 10.14 / 理想 10.82m（**94%**），中位速度 4.89。
+- 注意：无头测试必须每帧调用 `physics.update(dt)`（`world.step` 才会刷新 Rapier 查询管线与新注册碰撞盒），否则角色控制器读到的是过期碰撞体位置——这是 v4.50 排查中踩到的坑，测试脚本已统一。
+
+### 4. NPC 行为 3.0（预净化路线 · 互避分离 · 朝向/速度平滑）
+
+- `npc.js` 新增 `_cleanPath(path, y)`：`init()` 的 3 处路径生成（12 街区 `pts`、`wp.pts`、`sp.path`）都过一遍——每个路点用 `collideXZ(q, 0.45, …)` 测，被占则在 16 方向 × [0.6, 1.0, 1.5, 2.0, 2.6] m 找最近空位并 `navStats.pathFixed++`，全堵剔除、相邻 <0.5m 去重。
+- 新增 `_sepNpc(dt, px, py, pz)`：玩家 45m 内的行走 NPC 进 2m 空间哈希格，<0.95m 的一对互相半推 + `collideXZ` 校正 + 写回 `n.x/n.z/r.x/r.z/group.position`，`navStats.sep++`。
+- `_walkNpc` 平滑：方向向量 `n.smx/smz` 以 `k = min(1, dt·6.5)` 插值再归一（拐弯走弧线不急转）；速度 `n.vcur` 以 `speed·2.4 + 2.2` m/s² 加速到 `n.speed`（起步/停顿自然，不瞬移般起步；pause 时 `vcur=0`）；yaw 跟随 `dt·7`。
+- `navStats` 统一扩为 `{ detours, skips, relocs, yields, sep, pathFixed }`（构造与 `init()` 重置两处一致，修掉 `sepDelta = NaN`）。
+- 保留 v4.49 机制：软阻力 `resistMul`（1.1m 内最低 0.42×）、`_softPush`（0.95m 内推开 + 沿墙侧滑 + `yieldT`）、`_walkNpc` 让行（1.7m 叉积绕行、<0.6m 暂缓）、撞墙 0.16s 探测绕障、卡死 1.8s 跳路点 / 4.2s 环上重定位。
+
+### 5. 无头测试与实拍（无头 Chromium + SwiftShader CPU 档）
+
+| 项目 | 结果 |
+| --- | --- |
+| 语法 | `node --check` physics.js / map.js / main.js / player.js / npc.js 全过 |
+| 碰撞一致 | 25,094 盒 `miss = 0`；金属道具阻挡 `blocked = true`（停在 z=55.21） |
+| 门洞 114 栋 | `inFails 0 / exFails 0 / floorOk 114 / floorBad 0` |
+| 进店台阶 | 仁和医院 y 0.02 → 0.20（FY 0.15）；拉面店室内 y 0.20、被柜台挡在 3.72m |
+| 贴墙走 20m | moved 19.02m · avgSp 4.79 · maxCamStep 0.21m · camClips 0 · insideFrames 0 |
+| 斜顶墙 | slideZ 10.14 / ideal 10.82（94%）· spMed 4.89 |
+| NPC 20s（102 行人，两轮） | frozen 0 · minDisp 3.94m / 1.82m · 非停顿最长原地 2.1s / 2.2s · overlaps(<0.5m) 0 · insideColliders 0 · nav 例 `{detours 92~121, skips 1~2, relocs 0, sep 0, pathFixed 0}` |
+| 玩家挤 NPC | 玩家直走穿过 NPC：passed=true、avgSp 4.05、minSp 2.06（≈0.42×）、最近 0.09m、NPC 侧滑 0.39m、yields 1 |
+| NPC 互避 | 两个行人重叠 0.45m → 40 帧后分开到 0.93m，sep 计数 40 次 |
+| 页面错误 | PAGEERRORS 0 |
+| 实拍 | `v450-screenshots/`：`01_door_enter.png`（走进仁和医院门内，y=0.20 站上地板）· `02_interior.png`（医院室内陈设与柜台）· `03_stall_block.png`（拉面店室内：柜台挡住去路，师傅在柜台后）· `04_wall_hug.png`（贴 OI 银行外墙：镜头推出 0.42m、墙面完整不透视）· `05_npc_street.png`（人行横道上面向镜头走来的行人 NPC） |
+| 版本号 | 升 4.50：`server.js` / `package.json` / `package-lock.json` / `start.js` / `public/index.html` / `electron/main.js` / `electron/preload.js` |

@@ -2192,8 +2192,17 @@ export class Player {
       const r = this.physics.moveCharacter(this.char, this.vel.x * dt, this.vel.y * dt, this.vel.z * dt);
       this.pos.x = r.x; this.pos.y = r.y; this.pos.z = r.z;
       movedX = r.x - (this._px !== undefined ? this._px : r.x); movedZ = r.z - (this._pz !== undefined ? this._pz : r.z);
-      // 以实际位移反推水平速度（撞墙时不会假装还在跑）
-      if (dt > 1e-4) { this.vel.x = movedX / dt * (this.onGround ? 0.6 : 0.25) + this.vel.x * (this.onGround ? 0.4 : 0.75); this.vel.z = movedZ / dt * (this.onGround ? 0.6 : 0.25) + this.vel.z * (this.onGround ? 0.4 : 0.75); }
+      // v4.50：贴墙滑行 —— 斜向顶墙 / 贴墙走时把速度对齐到实际滑行切向并保住原速率（原实现撞墙每帧掉速，沿墙走会"挫"一下）
+      //   自由行走（位移损失 <6%）仍走原混合公式，不改变正常手感
+      const wantH = Math.hypot(this.vel.x, this.vel.z) * dt, gotH = Math.hypot(movedX, movedZ);
+      if (dt > 1e-4) {
+        if (wantH > 1e-4 && gotH > wantH * 0.30 && gotH < wantH * 0.94) {
+          const tx = movedX / gotH, tz = movedZ / gotH, sp = wantH / dt;
+          this.vel.x = tx * sp; this.vel.z = tz * sp;
+        } else {
+          this.vel.x = movedX / dt * (this.onGround ? 0.6 : 0.25) + this.vel.x * (this.onGround ? 0.4 : 0.75); this.vel.z = movedZ / dt * (this.onGround ? 0.6 : 0.25) + this.vel.z * (this.onGround ? 0.4 : 0.75);
+        }
+      }
       grounded = r.grounded; hitCeil = r.ceil;
       this._px = r.x; this._pz = r.z;
       if (hitCeil && this.vel.y > 0) this.vel.y = 0;
@@ -2336,8 +2345,16 @@ export class Player {
     let camX = this.pos.x, camY = this.pos.y + this.eyeH + bobY, camZ = this.pos.z;
     if (this.map && this.map.cameraPushOut && this.alive && !this.sit && !this.inVehicle && !this.elevator && !this.ride && !this.aaman && this.pose !== 'prone' && this.pose !== 'supine') {
       const cp = this.map.cameraPushOut(camX, camY, camZ, 0.42);
-      camX = cp.x; camY = cp.y; camZ = cp.z;
-    }
+      // v4.50：镜头推出量做时间平滑 —— 向墙外推出立刻生效（不穿模），回弹按阻尼收回；走过壁柱 / 门框 / 窗台时不再"啪"地跳镜头
+      const cs = this._camS || (this._camS = { ox: 0, oy: 0, oz: 0 });
+      const tx = cp.x - camX, ty = cp.y - camY, tz = cp.z - camZ;
+      const magT = Math.abs(tx) + Math.abs(ty) + Math.abs(tz), magS = Math.abs(cs.ox) + Math.abs(cs.oy) + Math.abs(cs.oz);
+      const k = 1 - Math.exp(-dt * (magT > magS + 1e-4 ? 28 : 12));
+      cs.ox += (tx - cs.ox) * k; cs.oy += (ty - cs.oy) * k; cs.oz += (tz - cs.oz) * k;
+      if (magS < 0.002 && magT < 0.002) { cs.ox = cs.oy = cs.oz = 0; } else { camX += cs.ox; camY += cs.oy; camZ += cs.oz; }
+      const cp2 = this.map.cameraPushOut(camX, camY, camZ, 0.42);   // 保底：平滑滞后时也不允许镜头进几何
+      camX = cp2.x; camY = cp2.y; camZ = cp2.z;
+    } else if (this._camS) { this._camS.ox = this._camS.oy = this._camS.oz = 0; }
     this.camera.position.set(
       camX + (Math.random() - 0.5) * shake * 0.05,
       camY + (Math.random() - 0.5) * shake * 0.05,

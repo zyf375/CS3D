@@ -33,7 +33,35 @@ export class NpcSystem {
     this._hailT = 0;
     this.folk = null;      // v4.32：streetfolk.js（main.js 注入）
     this.far2 = 72 * 72; this.farEvery = 3;   // v4.36：远处行人 LOD 半径平方 / 步进分频（main.applyRender 按画质覆盖）
-    this.navStats = { detours: 0, skips: 0, relocs: 0, yields: 0 };   // v4.49：NPC 绕障 / 脱困 / 让路 统计（测试与调试）
+    this.navStats = { detours: 0, skips: 0, relocs: 0, yields: 0, sep: 0, pathFixed: 0 };   // v4.49 · v4.50 加 sep(互避)/pathFixed(坏路点修正)：NPC 绕障 / 脱困 / 让路 统计（测试与调试）
+  }
+
+  /* v4.50：行走路线净化 —— 路点在碰撞盒里（墙 / 摊位 / 花坛）时挪到 2m 内最近的空闲点；全堵则剔除；去重相邻点 */
+  _cleanPath(path, y = 0) {
+    if (!path || !path.length) return path;
+    const out = [];
+    for (const pt of path) {
+      let x = pt[0], z = pt[1];
+      if (out.length && Math.hypot(x - out[out.length - 1][0], z - out[out.length - 1][1]) < 0.5) continue;
+      if (this.map && this.map.collideXZ) {
+        const q = { x, y, z }; this.map.collideXZ(q, 0.45, 1.75, 0.42);
+        if (Math.hypot(q.x - x, q.z - z) > 0.05) {
+          let best = null, bd = 9;
+          for (let a = 0; a < 16; a++) {
+            const ang = a / 16 * Math.PI * 2, cx = Math.cos(ang), cz = Math.sin(ang);
+            for (const rr of [0.6, 1.0, 1.5, 2.0, 2.6]) {
+              if (rr >= bd) continue;
+              const t = { x: x + cx * rr, y, z: z + cz * rr }, tx = t.x, tz = t.z;
+              this.map.collideXZ(t, 0.45, 1.75, 0.42);
+              if (Math.hypot(t.x - tx, t.z - tz) < 0.03) { bd = rr; best = [t.x, t.z]; }
+            }
+          }
+          if (best) { x = best[0]; z = best[1]; if (this.navStats) this.navStats.pathFixed++; } else { if (this.navStats) this.navStats.pathFixed++; continue; }
+        }
+      }
+      out.push([x, z]);
+    }
+    return out.length >= 2 ? out : path;
   }
 
   /* 清掉旧 NPC，按地图点位（map.npcSpots）+ 街头路线重新生成 */
@@ -59,8 +87,8 @@ export class NpcSystem {
     for (const [c, row] of blocks) {
       const x0 = ROAD_C[c] + ROAD_HW + BLOCK_INSET, x1 = ROAD_C[c + 1] - ROAD_HW - BLOCK_INSET;
       const z0 = ROAD_C[row] + ROAD_HW + BLOCK_INSET, z1 = ROAD_C[row + 1] - ROAD_HW - BLOCK_INSET;
-      const pts = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
-      const start = Math.floor(Math.random() * 4);
+      const pts = this._cleanPath([[x0, z0], [x1, z0], [x1, z1], [x0, z1]], 0);
+      const start = Math.floor(Math.random() * pts.length);
       const path = pts.slice(start).concat(pts.slice(0, start));
       const id = 'npc' + (++this.seq);
       const wx = path[0][0], wz = path[0][1];
@@ -76,7 +104,7 @@ export class NpcSystem {
       airport: ['旅客', '机场地勤', '空管员', '飞行员'], cbd: ['金融白领', '银行职员', '办公职员', '路人'], bay: ['游客', '救生员', '冲浪教练', '渔民'],
       sport: ['运动员', '体育教练', '路人', '球迷'], wind: ['风电场运维', '巡检员'], marina: ['渔民', '船工', '游客'], wetland: ['护林员', '游客', '摄影师'], quarry: ['采石工', '卡车司机'] };
     for (const wp of (this.map.walkPaths || [])) {
-      const pts = wp.pts; if (!pts || pts.length < 2) continue;
+      const pts = this._cleanPath(wp.pts, wp.y || 0); if (!pts || pts.length < 2) continue;
       const start = Math.floor(Math.random() * pts.length);
       const path = pts.slice(start).concat(pts.slice(0, start));
       const wx = path[0][0], wz = path[0][1], wy = wp.y || 0;
@@ -98,7 +126,7 @@ export class NpcSystem {
         const n = { id, r, kind: sp.kind || 'stand', x: sp.x, z: sp.z, y: y0, yaw: sp.yaw || 0, home: [sp.x, sp.z, sp.yaw || 0], phase: Math.random() * 6.28,
           desk: null, respawnT: 0, region: 'inner', role: sp.role, job: sp.job, tpl: sp.tpl || null, noRide: !!sp.noRide, reach: sp.reach || 0.8,
           lines: sp.lines || null, seatY: sp.seatY || 0.42, prop: sp.pet != null ? sp.pet : null };
-        if (sp.path) { n.path = sp.path; n.pi = 1; n.speed = sp.speed || 1.25; n.pause = 0; n.stuck = 0; }
+        if (sp.path) { n.path = this._cleanPath(sp.path, y0); n.pi = 1; n.speed = sp.speed || 1.25; n.pause = 0; n.stuck = 0; }
         r.npcData = n;
         this.npcs.push(n);
         if (this.folk.onNpc) this.folk.onNpc(n);
@@ -106,7 +134,7 @@ export class NpcSystem {
     }
     for (const n of this.npcs) { n.ride = null; n.board = null; n.rideCd = 0; n._nearVeh = null; }   // v4.13：乘员 / 上车状态
     this.nearNpc = null; this.nearDist = 99; this._hailT = 0;
-    this.navStats = { detours: 0, skips: 0, relocs: 0, yields: 0 };   // v4.49
+    this.navStats = { detours: 0, skips: 0, relocs: 0, yields: 0, sep: 0, pathFixed: 0 };   // v4.49 · v4.50 含互避/坏路点统计
   }
 
   _add(id, name, x, y, z, yaw, styleIdx, styleStr) {
@@ -176,6 +204,7 @@ export class NpcSystem {
       if (n.kind === 'walk') this._walkNpc(n, dt, t);
       this._pose(n, dt, t);
     }
+    this._sepNpc(dt, px, py, pz);   // v4.50：行走 NPC 互相礼让（不叠在一起）
     this._hailTick(dt, t);
     this._updateNear(playerPos);
   }
@@ -455,10 +484,46 @@ export class NpcSystem {
     }
   }
 
+  /* v4.50：行走 NPC 之间的软分离 —— 两人挤到 0.95m 内互相侧让（玩家 45m 内才参与，空间哈希 2m 格） */
+  _sepNpc(dt, px, py, pz) {
+    const R2 = 45 * 45, list = [];
+    for (let i = 0; i < this.npcs.length; i++) {
+      const n = this.npcs[i], r = n.r;
+      if (n.kind !== 'walk' || n.ride || n.board || !r.alive || n.pause > 0) continue;
+      const dx = n.x - px, dz = n.z - pz; if (dx * dx + dz * dz > R2) continue;
+      if (Math.abs((r.y || 0) - py) > 1.8) continue;
+      list.push(n);
+    }
+    if (list.length < 2) return;
+    const cells = new Map(), C = 2.0;
+    for (const n of list) { const k = Math.floor(n.x / C) * 4096 + Math.floor(n.z / C); let a = cells.get(k); if (!a) { a = []; cells.set(k, a); } a.push(n); }
+    const D = 0.95, D2 = D * D, map = this.map;
+    for (const a of list) {
+      const cx = Math.floor(a.x / C), cz = Math.floor(a.z / C);
+      for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) {
+        const arr = cells.get((cx + ix) * 4096 + (cz + iz)); if (!arr) continue;
+        for (const b of arr) {
+          if (b === a || (b.id < a.id)) continue;              // 每对只处理一次
+          let dx = b.x - a.x, dz = b.z - a.z; const d2 = dx * dx + dz * dz;
+          if (d2 >= D2) continue;
+          let d = Math.sqrt(d2); if (d < 1e-3) { dx = 1; dz = 0; d = 1; } else { dx /= d; dz /= d; }
+          const push = (D - d) * 0.5 * Math.min(1, dt * 14);
+          for (const [m, sgn] of [[a, -1], [b, 1]]) {
+            const q = { x: m.x + dx * push * sgn, y: m.r.y, z: m.z + dz * push * sgn };
+            if (map.collideXZ) map.collideXZ(q, 0.34, 1.75, 0.42);
+            const mx = q.x - m.x, mz = q.z - m.z;
+            if (Math.abs(mx) + Math.abs(mz) > 1e-5) { m.x = q.x; m.z = q.z; m.r.x = q.x; m.r.z = q.z; m.r.group.position.x = q.x; m.r.group.position.z = q.z; }
+          }
+          this.navStats.sep++;
+        }
+      }
+    }
+  }
+
   _walkNpc(n, dt, t) {
     const r = n.r, map = this.map;
     if (n.yieldT > 0) n.yieldT = Math.max(0, n.yieldT - dt);
-    if (n.pause > 0) { n.pause -= dt; r.flags = 0; r.yaw += Math.sin(t * 0.7 + n.phase) * 0.006; r.group.rotation.y = r.yaw; return; }
+    if (n.pause > 0) { n.pause -= dt; n.vcur = 0; r.flags = 0; r.yaw += Math.sin(t * 0.7 + n.phase) * 0.006; r.group.rotation.y = r.yaw; return; }
     const [tx, tz] = n.path[n.pi];
     let dx = tx - n.x, dz = tz - n.z; const d = Math.hypot(dx, dz);
     if (d < 0.4) {
@@ -492,7 +557,14 @@ export class NpcSystem {
       dx = dx * 0.3 + n.detour.dx * 0.7; dz = dz * 0.3 + n.detour.dz * 0.7;
       const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
     }
-    const step = Math.min(n.speed * dt, d);
+    // v4.50：朝向平滑（拐角走弧线而不是原地急转）+ 速度平滑（起停有加速/减速，不瞬移般起步）
+    const kDir = Math.min(1, dt * 6.5);
+    if (n.smx === undefined) { n.smx = dx; n.smz = dz; }
+    n.smx += (dx - n.smx) * kDir; n.smz += (dz - n.smz) * kDir;
+    const sl = Math.hypot(n.smx, n.smz);
+    if (sl > 1e-3) { dx = n.smx / sl; dz = n.smz / sl; }
+    n.vcur = Math.min(n.speed, (n.vcur || 0) + (n.speed * 2.4 + 2.2) * dt);
+    const step = Math.min(n.vcur * dt, d);
     const pos = { x: n.x + dx * step, y: r.y, z: n.z + dz * step };
     map.collideXZ(pos, 0.36, 1.75, 0.42);
     const moved = Math.hypot(pos.x - n.x, pos.z - n.z);
@@ -500,7 +572,7 @@ export class NpcSystem {
     n.x = pos.x; n.z = pos.z; r.x = pos.x; r.z = pos.z;
     const wantYaw = Math.atan2(-dx, -dz);
     let dyaw = wantYaw - r.yaw; while (dyaw > Math.PI) dyaw -= Math.PI * 2; while (dyaw < -Math.PI) dyaw += Math.PI * 2;
-    r.yaw += dyaw * Math.min(1, dt * 6);
+    r.yaw += dyaw * Math.min(1, dt * 7);
     if (map.floorHeight) {
       // v2.5：不能用 `|| 0` —— 地下楼层是负值（B1 -4 / B2 -10 / B3 -16 / B4 -22）；找不到楼板（-1e4）时保持原高度
       const fy = map.floorHeight(n.x, n.z, 0.3, r.y + 0.45);

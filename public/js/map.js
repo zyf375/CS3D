@@ -223,6 +223,8 @@ export class GameMap {
     const b = { minX, minY, minZ, maxX, maxY, maxZ, mat, resist: MAT_RESIST[mat] || 1, dyn };
     this.colliders.push(b);
     this._colDirty = true;       // v4.49：碰撞盒空间网格失效，下次查询时重建
+    // v4.50：物理世界就绪后，新加的碰撞盒立刻注册进 Rapier（玩家 / 刚体 / 可破坏物 与 NPC 的 collideXZ 用同一套碰撞数据）
+    if (this._physics && this._physics.ready && this._physics.addStaticBox) this._physics.addStaticBox(b);
     return b;                    // v2.0：返回碰撞盒引用（可破坏模块要记住它）
   }
 
@@ -795,6 +797,8 @@ export class GameMap {
     // 门框（顶梁 + 两侧立柱，纯装饰）
     const lintel = (bx, bz, bw, bd) => { const m = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.22, bd), trimMat); m.position.set(bx, H1 - 0.3, bz); m.castShadow = true; g.add(m); };
     const doorWorld = doorSide === 'south' ? { x: dj, z: z1 } : doorSide === 'north' ? { x: dj, z: z0 } : doorSide === 'east' ? { x: x1, z: dj } : { x: x0, z: dj };
+    // v4.50：记录门洞信息（供审计 / NPC 寻路 / 室内提示使用）：doorSide / doorPos / doorWorld / FY / FT
+    bld.doorSide = doorSide; bld.doorPos = dj; bld.doorWorld = doorWorld; bld.FY = FY; bld.FT = FT; bld.doorW = doorW;
     const jh = H1 - 0.4;
     if (doorSide === 'south' || doorSide === 'north') { lintel(dj, doorWorld.z, doorW + 0.5, 0.42); for (const s of [-1, 1]) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.26, jh, 0.42), trimMat); m.position.set(dj + s * (half + 0.13), jh / 2, doorWorld.z); m.castShadow = true; g.add(m); } }
     else { lintel(doorWorld.x, dj, 0.42, doorW + 0.5); for (const s of [-1, 1]) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.42, jh, 0.26), trimMat); m.position.set(doorWorld.x, jh / 2, dj + s * (half + 0.13)); m.castShadow = true; g.add(m); } }
