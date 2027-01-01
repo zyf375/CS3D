@@ -19,6 +19,7 @@ import { NpcSystem } from './npc.js';
 import { TradeSystem } from './trade.js';   // v4.13：NPC 交易（随身摊 / 买卖 / 好感 / 邀请上车）
 import { TerrorIndustry } from './terror.js';   // v4.14：T 组织产业网络（8 处据点）+ 支援呼叫（援军 / 补给 / 空投 / 火力覆盖）
 import { CopBuddySystem } from './copbuddy.js';   // v4.15：警察局 · 警员跟班派遣（山脊新城警察局东门外派遣亭 · F 申请 · 持枪跟班）
+import { SpeedoSystem, speedMulLabel } from './speedo.js';   // v4.40：载具速率（驾驶速度表 HUD + 速率倍率设置）
 import { VehicleDamageSystem } from './vehdmg.js';   // v4.16：载具耐久 / 破碎 / 车窗可碎 / 车内乘员可击杀（+ 水上载具快艇 / 游艇）
 import { RailsSystem } from './rails.js';
 import { CpuFast } from './cpufast.js';   // v4.22：CPU 极速渲染优化器（PBR→Lambert 材质降级 + 点光源限流）
@@ -231,6 +232,7 @@ function resetSettings() {
   applyFov(75);
   G.sfx.setVolume(0.7); LS.set('vol', 0.7); $('vol-input').value = 0.7; $('vol-val').textContent = '70%';
   applyShowFps(false); const fc = $('showfps-check'); if (fc) fc.checked = false;
+  if (G.speedo) G.speedo.setMul(1); LS.set('vehspeed', 1); { const vi = $('vehspeed-input'); if (vi) vi.value = 1; const vl = $('vehspeed-val'); if (vl) vl.textContent = '1.00× · 标准'; }
   G.p2pWanted = true; LS.set('p2p', true); const pc = $('p2p-check'); if (pc) pc.checked = true;
   G.stunWanted = false; LS.set('stun', false); const sc = $('stun-check'); if (sc) sc.checked = false;
   if (G.p2p) G.p2p.setStun(false);
@@ -326,6 +328,7 @@ async function boot() {
   G.vehicles = new VehicleManager(engine.scene, G.map, G.physics, G.player, G.hud, G.sfx);
   G.vehicles.init();
   G.player.vehicles = G.vehicles;
+  G.speedo = new SpeedoSystem(G);   // v4.40：载具速率 —— 速度表 + 速率倍率（必须在 vehicles.init 之后，载具列表已就绪）
   G.physics.onPreStep = (h) => G.vehicles.preStep(h);
   G.physics.onPostStep = (dt) => G.vehicles.postStep(dt);
   G.items = new ItemSystem(engine.scene, G.map, G.player, G.hud, G.sfx);
@@ -444,6 +447,8 @@ async function boot() {
   setupGpuBar();   // v4.28：首页顶部「GPU 渲染 / CPU 极速 / 画质 / 实测帧率自动选档」渲染条
   $('sens-input').value = G.player.sensitivity; $('sens-val').textContent = Number(G.player.sensitivity).toFixed(2);
   $('vol-input').value = G.sfx.volume; $('vol-val').textContent = Math.round(G.sfx.volume * 100) + '%';
+  // v4.40：载具速率倍率恢复
+  { const vm = Number((G.speedo && G.speedo.mul) || LS.get('vehspeed', 1)) || 1; const vi = $('vehspeed-input'); if (vi) vi.value = vm; const vl = $('vehspeed-val'); if (vl) vl.textContent = vm.toFixed(2) + '× · ' + speedMulLabel(vm); }
   // v4.37：设置页新增项（视野 FOV / 帧率角标）恢复
   { const fv = LS.get('fov', 75); const fi = $('fov-input'); if (fi) fi.value = fv; applyFov(fv);
     const sf = LS.get('showfps', false) === true; const sc = $('showfps-check'); if (sc) sc.checked = sf; applyShowFps(sf); }
@@ -586,6 +591,12 @@ function bindMenu() {
   $('vol-input').addEventListener('input', (e) => {
     const v = parseFloat(e.target.value);
     G.sfx.setVolume(v); LS.set('vol', v); $('vol-val').textContent = Math.round(v * 100) + '%';
+  });
+  // v4.40：载具速率倍率（0.60× ~ 1.60×，同时作用于最高速度与加速，自动记住）
+  const vehSp = $('vehspeed-input');
+  if (vehSp) vehSp.addEventListener('input', (e) => {
+    const v = G.speedo.setMul(parseFloat(e.target.value));
+    LS.set('vehspeed', v); const vl = $('vehspeed-val'); if (vl) vl.textContent = v.toFixed(2) + '× · ' + speedMulLabel(v);
   });
   // v2.6：联机玩法模式按钮（经典团战 / 寻墓模式 / 阵地战）
   const savedMode = LS.get('mode', 'classic');
@@ -1743,6 +1754,7 @@ function frame(now) {
     if (G.terror && cad2) G.terror.update(dt2, t);   // v4.14：T 组织产业经济 / 守卫 / 援军 / 空投 / 炮火覆盖
     if (G.copbuddy && cad2) G.copbuddy.update(dt2, t);   // v4.15：警察局派遣亭动画 / 值班警长 / 警员跟班跟随与交火
     if (G.vehdmg && cad2) G.vehdmg.update(dt2, t);       // v4.16：载具耐久 / 起火 / 残骸 / 尾迹浪花 / 载具 HUD
+    if (G.speedo && cad2) G.speedo.update(dt2, t);       // v4.40：载具速率表（km/h / 速度弧 / 挡位 / 转速 / 油门刹车手刹）
     if (cad2 && G.projectiles) G.projectiles.update(dt2, t);   // v4.30：弹射物引擎（火箭弹 / 榴弹 推进 · 重力 · 跳弹 · 引信 · 命中起爆）
     if (cad2 && G.hazard) G.hazard.update(dt2, t);   // v4.31：燃烧（火格蔓延 / 燃料 / 可燃物 / 油桶殉爆）+ 爆炸连锁队列
     if (cpuQ ? cad3 : cad2) G.physics.update(cpuQ ? dt3 : dt2);   // Rapier 固定步长 1/60 求解（v4.36：CPU 档 1/3 频，单次 41ms 是剩余 JS 最大头）

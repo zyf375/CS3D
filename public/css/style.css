@@ -1057,3 +1057,35 @@ body.cpu-mode #fps-chip { backdrop-filter: none; text-shadow: none; }
 .st-chip.limb.sev { border-color: #ff3b3b; background: linear-gradient(180deg, rgba(96, 10, 10, .92), rgba(40, 4, 4, .86)); color: #ffc2b8; box-shadow: 0 0 10px rgba(255, 50, 40, .35) inset; animation: limbPulse 1.6s infinite; }
 @keyframes limbPulse { 0%, 100% { box-shadow: 0 0 6px rgba(255, 60, 40, .25) inset; } 50% { box-shadow: 0 0 16px rgba(255, 60, 40, .6) inset; } }
 body.cpu-mode .st-chip.limb.sev { animation: none; }
+
+/* ═══════════ v4.40：载具速率 · 驾驶速度表（#speedo） ═══════════ */
+#speedo { position: fixed; left: 50%; bottom: 224px; transform: translateX(-50%); z-index: 26; width: 264px; padding: 8px 12px 7px; border-radius: 14px; background: rgba(5, 11, 20, .82); border: 1px solid rgba(95, 200, 255, .35); box-shadow: 0 6px 22px rgba(0, 0, 0, .5), inset 0 0 22px rgba(62, 230, 255, .06); font-family: var(--mono); pointer-events: none; color: #e6f4ff; }
+#speedo.hidden { display: none; }
+#speedo.hot { border-color: rgba(255, 194, 61, .55); }
+#speedo.max { border-color: rgba(255, 90, 70, .65); }
+#speedo .sp-head { display: flex; align-items: center; gap: 6px; font-size: 13px; letter-spacing: .5px; }
+#speedo .sp-ico { font-size: 15px; }
+#speedo .sp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+#speedo .sp-badge { flex: none; font-size: 10.5px; padding: 1px 7px; border-radius: 999px; border: 1px solid rgba(110, 220, 255, .45); color: #a9e6ff; background: rgba(60, 170, 230, .12); }
+#speedo .sp-body { position: relative; height: 100px; margin-top: 2px; }
+#speedo .sp-svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+#speedo .sp-bg { fill: none; stroke: rgba(255, 255, 255, .12); stroke-width: 9; stroke-linecap: round; }
+#speedo .sp-red { fill: none; stroke: rgba(255, 80, 64, .42); stroke-width: 9; stroke-linecap: butt; }
+#speedo .sp-mark { stroke: rgba(255, 255, 255, .28); stroke-width: 2; }
+#speedo .sp-fg { fill: none; stroke: #3ee6ff; stroke-width: 9; stroke-linecap: round; }
+#speedo.hot .sp-fg { stroke: #ffc23d; }
+#speedo.max .sp-fg { stroke: #ff5a46; }
+#speedo .sp-num { position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); text-align: center; line-height: 1; }
+#speedo .sp-num b { font-size: 38px; font-weight: 800; letter-spacing: 1px; text-shadow: 0 0 12px rgba(62, 230, 255, .35); font-variant-numeric: tabular-nums; }
+#speedo .sp-num i { display: block; font-style: normal; font-size: 10px; color: #8fb4cc; letter-spacing: 1.5px; margin-top: 2px; }
+#speedo .sp-gear { position: absolute; right: 4px; bottom: 4px; min-width: 40px; text-align: center; font-size: 16px; font-weight: 800; color: #8ff0b4; padding: 3px 6px; border-radius: 8px; border: 1px solid rgba(120, 220, 160, .45); background: rgba(80, 220, 140, .1); }
+#speedo .sp-gear.rev { color: #ffd479; border-color: rgba(255, 200, 100, .55); background: rgba(255, 190, 80, .12); }
+#speedo .sp-rpm { height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .1); overflow: hidden; margin: 2px 0 6px; }
+#speedo .sp-rpm i { display: block; height: 100%; width: 8%; border-radius: 3px; background: linear-gradient(90deg, #35e08a, #ffd44d 70%, #ff5a46); transition: width .08s linear; }
+#speedo .sp-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 10.5px; color: #9fc0d8; }
+#speedo .sp-tags { display: flex; gap: 4px; }
+#speedo .tg { font-style: normal; font-size: 10px; padding: 1px 6px; border-radius: 999px; border: 1px solid rgba(120, 140, 160, .4); color: #8fa6b8; background: rgba(60, 70, 80, .25); }
+#speedo .tg.gas { color: #8ff0b4; border-color: rgba(120, 220, 160, .5); background: rgba(80, 220, 140, .12); }
+#speedo .tg.brake { color: #ff8d7a; border-color: rgba(255, 110, 90, .55); background: rgba(255, 90, 70, .14); }
+#speedo .tg.hand { color: #ffd479; border-color: rgba(255, 200, 100, .55); background: rgba(255, 190, 80, .12); }
+body.cpu-mode #speedo { box-shadow: none; }

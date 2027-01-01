@@ -1,6 +1,6 @@
 'use strict';
 /*
- * CS3D · 自研桌面终端（Electron）主进程 —— v4.39「高楼 2.0（可打碎玻璃 + 楼梯/电梯/扶梯 + 15 种功能房间）」（v4.38 断肢影响动作 2.0 · v4.37 设置中心 + 主菜单精简 · v4.36 渲染加速 2.0 · v4.35 换弹动作与人物动作大升级 · v4.34 起 Windows / Linux 双适配加强）
+ * CS3D · 自研桌面终端（Electron）主进程 —— v4.40「城市布局 4.0 + 载具速率（社区公园 / 生态停车场 / 口袋广场 + 驾驶速度表 + 速率倍率 0.60×~1.60×）」（v4.39 高楼 2.0 · v4.38 断肢影响动作 2.0 · v4.37 设置中心 + 主菜单精简 · v4.36 渲染加速 2.0 · v4.35 换弹动作与人物动作大升级 · v4.34 起 Windows / Linux 双适配加强）
  * ---------------------------------------------------------------------------
  * 不再依赖 Chrome / Edge 等外部浏览器：
  *   - 自带渲染内核（Electron / Chromium），双击即开独立的 CS3D 桌面窗口（没有地址栏、标签页、书签栏）；
@@ -37,7 +37,7 @@ const { spawn } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
 const CLIENT_NAME = 'CS3D 自研桌面终端';
-const CLIENT_VER = '4.39';
+const CLIENT_VER = '4.40';
 const PLAT = process.platform;
 
 // 打包版 argv 是 [exe, ...args]，源码版是 [electron, appPath, ...args]

@@ -1395,9 +1395,10 @@ export class VehicleManager {
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
     const t = v.rb.translation(), lv = v.rb.linvel();
     const airborne = t.y > v.restY + 0.25;
-    // 水平：W 前进 24m/s，S 后退 13m/s，松手惯性滑行
+    // 水平：W 前进 v.maxSpeed m/s（原厂 24m/s），S 后退 0.54×，松手惯性滑行 —— v4.40：接入载具速率倍率（maxSpeed 由 SpeedoSystem 统一缩放）
     const fIn = (W ? 1 : 0) - (S ? 1 : 0);
-    const tgtF = fIn > 0 ? 24 : fIn < 0 ? -13 : 0;
+    const hMax = v.maxSpeed || 24;
+    const tgtF = fIn > 0 ? hMax : fIn < 0 ? -hMax * 0.54 : 0;
     const fwdSp = lv.x * fx + lv.z * fz;
     const latX = lv.x - fx * fwdSp, latZ = lv.z - fz * fwdSp;
     const nF = fwdSp + (tgtF - fwdSp) * Math.min(1, h * (fIn ? 1.1 : 1.8));

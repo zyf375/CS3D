@@ -4718,3 +4718,55 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 - 只改 6 栋现代塔楼（`rough=false` 的 16～18m 方楼）；其余 38 栋 `rough=true` 外围高楼保持原样（百叶窗式贴图网格 10～15 列 ×14 行，逐窗会再添数千碰撞盒、拖慢 CPU 档；首层仍是真墙 + 可碎玻璃）。
 - 联机协议 / 存档格式未变（玻璃破坏仍走既有 `destr` 广播；电梯为本地瞬移 + 轿厢视觉）。
 - 版本号 6 处升 4.39：`server.js`（顶注释 + `VERSION='4.39'`）、`package.json` / `package-lock.json`（4.39.0）、`start.js`（头注释 + 兜底）、`public/index.html`（tagline / footer / 关于）、`electron/main.js`（`CLIENT_VER`）、`electron/preload.js`（`version`）。
+
+
+---
+
+## 六十八、v4.40 城市布局 4.0 + 载具速率（空地再开发 · 驾驶速度表 · 速率倍率）
+
+### 1. 概述
+
+- **城市布局 4.0（`public/js/citylayout.js`，新模块）**：扫描全城 R∈[70, 336] 的空白地块（复用 `cityplan.js` 导出的 `buildClearField(m)`，要求 5m 网格 clear ≥ 13m、与既有组团 / 已选地块 ≥ 52m），再开发 **12 处**：**4 座社区公园、5 座生态停车场、3 处口袋广场**。全部自带碰撞盒、雷达图块与合并网格；额外新增 **30 辆静态停放车**（静车 37 → 67）。
+- **载具速率（`public/js/speedo.js`，新模块）**：驾驶载具时在屏幕下方弹出速度表 HUD——km/h 大数字、SVG 半圆弧速度条（含红线区）、自动挡位（N / R / D1~D6 / B1~B6 / ✈）、转速条、油门 / 刹车 / 手刹 / 滑行标签、极速刻度与当前倍率；**设置页「操作与声音」新增「载具速率」滑块 0.60× ~ 1.60×**，同时缩放全部可驾驶载具的最高速度与加速，并自动作用到后加入的载具。
+- `vehicles.js` 的飞行控制（`_fly`）原本硬编码 24 / -13 m/s 作为巡航目标，现改为读取 `v.maxSpeed`，因此速率倍率对直升机同样生效。
+
+### 2. 城市布局 4.0 细节
+
+| 类型 | 数量 | 构成 | 碰撞 / 雷达 |
+| --- | --- | --- | --- |
+| 社区公园 `park` | 4 | 草坪圆盘 + 环形步道 + 4 条径向步道 + 路缘环 + 中央花坛花境（3 色花）+ 4 长椅 + 4 路灯 + 6 树池（全局 InstancedMesh 树干 / 树冠）+ 2 垃圾桶 + 「社区公园 COMMUNITY PARK · OPEN 24H」霓虹招牌 + 立柱 | 130 个碰撞盒合计；雷达 `type:'park'` |
+| 生态停车场 `parking` | 5 | 沥青地台（高 0.08）+ 两排垂直车位（车位宽 2.75m × 深 4.5m，中心 z=±4.35）+ 两端路灯 + 充电桩 + 「生态停车场 ECO PARKING · EV CHARGE」招牌；每排按 `round(n×0.42)` 停放静态车 | 雷达 `type:'parking'` |
+| 口袋广场 `pocket` | 3 | 铺装圆场 + 环形坐凳带 + 中央花坛 + 2 长椅 + 2 路灯 + 2 树池 + 1 垃圾桶 | 雷达 `type:'pocket'` |
+
+- 场地参数：公园半径 R = clamp(c×0.42, 8.0, 11.5)；停车场半宽 hw = clamp(c×0.48, 6.5, 9.5)、半深 hd = 7.0；口袋广场 R = min(c−1.9, 7.4)。
+- 所有场地网格按材质合并（每个场地 8~10 个 draw call）；树 2 个全局 `InstancedMesh`（`frustumCulled = false`，不随场地卸载）。
+- 选址结果（`G.map.citylayout.info()` 实测）：公园 (-55,-140)、(180,185)、(250,-145)、(155,-265)；停车场 (-205,240)、(-160,-95)、(150,140)、(-135,120)、(270,-90)；口袋广场 (-45,-235)、(145,260)、(-270,-190)。
+- 统计：`{sites:12, parks:4, parking:5, pocket:3, cars:30, trees:30, benches:22, lamps:32, cols:130, meshes:120}`；`map.staticCars` 37 → 67，`radarRects` 新增 12 块。
+- 调试接口：`G.map.citylayout.sites`（`{kind,x,z,c,r}` 列表）、`.stats`、`.info()`。
+
+### 3. 载具速率细节
+
+- 速度表结构（`#speedo`，CSS 追加在 `style.css` 末尾）：`.sp-head`（图标 / 车名 / 陆上·水上·空中徽章）→ `.sp-body`（SVG 半圆底弧 `.sp-bg`、红线区 `.sp-red`、刻度 `.sp-mark`、进度弧 `.sp-fg`（`stroke-dasharray = π×88`）、大数字 `.sp-num b`、单位 `km/h`、挡位 `.sp-gear`）→ `.sp-rpm i` 转速条 → `.sp-foot`（`.sp-tags` 油门/刹车/手刹/滑行 + `.sp-max` 极速刻度与倍率）。
+- 挡位阈值 `GEARS = [0, 0.16, 0.34, 0.52, 0.70, 0.86, 1.01]`（按 |speed| / maxSpeed）；倒车为 `R`；直升机为 `✈`、快艇/游艇为 `B1~B6`；速度比 ≥ 0.86 加 `.hot`（橙），≥ 0.99 或红线区加 `.max`（红）。
+- `SpeedoSystem`：构造时 `apply()` 记录原厂 `spec.maxSpeed / spec.engine`；`setMul(mul)` 夹取 0.60~1.60 后重算 `v.maxSpeed = spec.maxSpeed × mul`、`v.engine = spec.engine × mul^0.7`、`v.topSpeedRev = min(1.15, mul)`；`update(dt, t)` 只更新 DOM 变化项（20Hz），退出载具自动 `.hidden`；每帧比对 `_vehCount` 自动为新生成载具应用倍率。
+- 设置页：`#vehspeed-input`（range 0.60~1.60 step 0.05）+ `#vehspeed-val` 实时读数，写入 `localStorage['cs3d_vehspeed']`；主菜单 boot 时恢复滑块值，`resetSettings` 重置为 1.00。
+- 实测倍率（跑车「赤焰」原厂极速 130 km/h）：1.60× → 207.4 km/h；0.70× 生效；1.40× 时表显极速刻度「181 km/h · ×1.40 狂暴」。
+- 布局：速度表 `bottom: 224px`（叠在载具耐久条 `#veh-hud`（bottom 118）与下车提示 `#interact-prompt`（bottom 178）之上），实测 DOM 矩形互不重叠：速度表 401~576px、提示 582~606px、耐久条 619~682px（1280×800）。
+
+### 4. 测试（无头 Chromium + Playwright · SwiftShader · CPU 档 · 0 pageerror）
+
+| 项目 | 结果 |
+| --- | --- |
+| 地图构建 / 布局统计 | sites 12（park 4 / parking 5 / pocket 3）、cars 30、trees 30、benches 22、lamps 32、cols 130、meshes 120 |
+| 场地碰撞与雷达 | 12 处场地近旁均检出地面碰撞盒；雷达新增 12 块（park 4 / parking 5 / pocket 3） |
+| 停车场静态车 | 5 座停车场各 6 辆，共 30 辆；`map.staticCars` 37 → 67 |
+| 速率倍率 | `setMul(1.6)` 跑车极速 129.6 → 207.4 km/h；`localStorage` 读取生效 |
+| 速度表 HUD 逻辑 | 跑车 20 m/s → 72 km/h · D4 · 滑行；W → 油门；空格 → 手刹 · N · 0 km/h；倒车 -6 m/s → R · 22 km/h；退出载具 → hidden |
+| 速度表实拍 | 95 km/h · D5 · 油门 · 极速 130 km/h（×1.0）；124 km/h · D4 · 极速 181 km/h · ×1.40 狂暴 |
+| 截图 | `v440-screenshots/01_community_park.png` ~ `06_speedo_hot.png` 共 6 张 |
+| 已知环境限制 | 无头 SwiftShader 下 `G.vehicles.enter(v)` 会因渲染进程内存（js heap ~2GB）崩溃，禁用 citylayout 的基线同样复现，判断为无头环境限制而非本版引入；速度表通过伪造 `vehicles.active` + 设定速度的方式完成验证与实拍 |
+
+### 5. 兼容性说明
+
+- 联机协议 / 存档格式未变（新增场地全部为本地静态几何 + `map.staticCars` 条目，沿用既有静态车渲染与碰撞行为）。
+- 版本号 6 处升 4.40：`server.js`（顶注释 + `VERSION='4.40'`）、`package.json` / `package-lock.json`（4.40.0）、`start.js`（头注释 + 兜底）、`public/index.html`（tagline / footer / 关于）、`electron/main.js`（`CLIENT_VER`）、`electron/preload.js`（`version`）。

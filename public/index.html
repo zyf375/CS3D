@@ -34,7 +34,7 @@
   <div class="menu-wrap">
     <header class="menu-head menu-head2">
       <div class="logo">CS<span>3D</span><em>// LAN</em></div>
-      <div class="tagline">v4.39 高楼 2.0 · 可打碎玻璃 / 楼梯 / 电梯 / 扶梯 / 功能房间</div>
+      <div class="tagline">v4.40 城市布局 4.0 + 载具速率 · 社区公园 / 生态停车场 / 口袋广场 · 驾驶速度表</div>
       <div class="head-actions">
         <button type="button" id="btn-open-lan" class="btn tiny head-btn">🌐 联机大厅</button>
         <button type="button" id="btn-open-settings" class="btn tiny head-btn">⚙ 设置</button>
@@ -143,7 +143,7 @@
       </section>
     </div>
 
-    <footer class="menu-foot">v4.39 高楼 2.0 ｜ 上一版 v4.38 断肢影响动作 2.0 · v4.37 设置中心 · v4.36 渲染加速 2.0</footer>
+    <footer class="menu-foot">v4.40 城市布局 4.0 + 载具速率 ｜ 上一版 v4.39 高楼 2.0 · v4.38 断肢影响动作 2.0 · v4.37 设置中心</footer>
   </div>
 </div>
 
@@ -375,9 +375,10 @@
           <h4>鼠标 · 视野 · 声音</h4>
           <label class="field"><span>鼠标灵敏度 <b id="sens-val">1.00</b></span><input id="sens-input" type="range" min="0.2" max="3" step="0.05" value="1" /></label>
           <label class="field"><span>视野 FOV <b id="fov-val">75°</b></span><input id="fov-input" type="range" min="65" max="105" step="1" value="75" /></label>
+          <label class="field"><span>载具速率 <b id="vehspeed-val">1.00× · 标准</b></span><input id="vehspeed-input" type="range" min="0.6" max="1.6" step="0.05" value="1" /></label>
           <label class="field"><span>音量 <b id="vol-val">70%</b></span><input id="vol-input" type="range" min="0" max="1" step="0.05" value="0.7" /></label>
           <label class="st-check"><input type="checkbox" id="showfps-check" /> <span><b>显示帧率</b>（屏幕右上角实时显示 FPS 与每帧耗时，方便判断该开哪档画质）</span></label>
-          <div class="tips">FOV 越大视野越宽、目标显得越小；默认 75° 与原版一致，开镜缩放不受影响。</div>
+          <div class="tips"><b>载具速率</b>：0.60× 悠闲 / 1.00× 标准 / 1.25× 运动 / 1.60× 狂暴——同时缩放全部可驾驶载具（跑车·SUV·皮卡·面包车·出租·公交·货车·直升机·快艇·游艇）的最高速度与加速，驾驶时屏幕下方速度表实时显示 km/h、挡位与极速刻度。<br>FOV 越大视野越宽、目标显得越小；默认 75° 与原版一致，开镜缩放不受影响。</div>
           <div class="st-reset-row"><button type="button" id="btn-settings-reset" class="btn small ghost">↺ 恢复默认设置（保留昵称 / 房间 / 存档）</button></div>
         </section>
 
@@ -414,7 +415,8 @@
           <h4>关于 CS3D</h4>
           <div class="tips">
             <b>CS3D · 局域网 3D FPS</b>（自研桌面终端，不依赖浏览器）<br>
-            当前版本 <b>v4.39 高楼 2.0</b>：6 栋现代高楼 2F 以上全部改成真实楼层——逐层真墙 + 真窗洞 + 856 块可打碎玻璃（第一枪打裂、第二枪整扇碎，碎后可翻窗）；楼内直跑楼梯逐级可走，大堂电梯按 F 循环停靠各层，星际电玩城 / 天际中心还有 1F→2F 自动扶梯；每层 4 间功能房（客房 / 套房 / 办公 / 会议 / 机房 / 健身房 / 金库 / 柜员区 / 街机厅 / 影厅 / VIP 影厅 / 仓库 / 酒廊 / 诊所 / 茶水间）共 136 间，带家具、搜刮容器与常驻 NPC。<br><br>
+            当前版本 <b>v4.40 城市布局 4.0 + 载具速率</b>：把城郊 12 处空旷空地重新开发——4 座社区公园（草坪 + 环形步道 + 中央花境 + 长椅 + 路灯 + 树池 + 入口霓虹招牌）、5 座生态停车场（双排车位线 + 充电桩 + 30 辆静态停放车）、3 处口袋广场，全部带碰撞与雷达图块；新增驾驶速度表：km/h 大数字、SVG 半圆弧速度条（含红线区）、自动挡位 N/R/D1~D6/B1~B6 与直升机 ✈、转速条、油门/刹车/手刹/滑行标签、极速刻度与当前倍率；设置页「载具速率」0.60×~1.60× 同步缩放全部可驾驶载具的最高速度与加速。<br><br>
+            上一版 v4.39 高楼 2.0：6 栋现代高楼 2F 以上全部改成真实楼层——逐层真墙 + 真窗洞 + 856 块可打碎玻璃，楼内直跑楼梯 / 电梯 / 自动扶梯，15 种功能房共 136 间。<br><br>
             上一版 v4.36 渲染加速 2.0：角色 / 行人距离 LOD、雷达底图离屏烘焙、CPU 档降频与收紧视距、关闭雨丝浮尘与窗玻璃。<br>
             v4.35 换弹动作与人物动作升级 · v4.33 自研桌面终端 · v4.31 燃烧 / 爆炸 / 打碎逻辑 2.0。
           </div>

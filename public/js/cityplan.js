@@ -24,7 +24,7 @@ const ROOF_KINDS = {
 };
 
 /* ═══════════════ 净空场（与 shapes.js 同思路：额外把建筑内部 / 载具点 / NPC 点也算占用）═══════════════ */
-function buildClearField(m) {
+export function buildClearField(m) {
   const blk = new Uint8Array(N * N);
   const rect = (x0, z0, x1, z1, pad = 0) => {
     x0 = Math.min(x0, x1) - pad; x1 = Math.max(x0, x1) + pad; z0 = Math.min(z0, z1) - pad; z1 = Math.max(z0, z1) + pad;
