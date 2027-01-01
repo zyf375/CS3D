@@ -1,0 +1,25 @@
+name: import-v439
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: fetch
+        run: |
+          curl -fsSL -o /tmp/v439.zip "https://aka.doubaocdn.com/s/phMmAc6993"
+          rm -rf /tmp/v439 && mkdir -p /tmp/v439
+          unzip -q /tmp/v439.zip -d /tmp/v439
+          grep -q '"version": "4.39.0"' /tmp/v439/package.json
+      - name: sync
+        run: |
+          rsync -a --delete --exclude '.git' --exclude '.github' /tmp/v439/ ./
+          git config user.name 'zyf375'
+          git config user.email '934818913@qq.com'
+          git add -A
+          git commit -m "v4.39 高楼 2.0：可打碎玻璃 + 楼梯/电梯/自动扶梯 + 15 种功能房间 136 间" || echo "no changes"
+          git push
