@@ -38,7 +38,8 @@ import { ServiceSystem } from './services.js';    // v2.8：功能性建筑办�
 import { CityLife } from './citylife.js';
 import { StreetFolk } from './streetfolk.js';     // v4.32：街头职业（摊贩 / 乞丐 / 艺人 / 擦鞋匠 / 卖报人 / 算命 / 画师 / 协管 / 摄影 / 外卖 / 遛狗人）+ 摊位模型
 import { StreetProps } from './streetprops.js';   // v4.32：城市街头杂物扩容（InstancedMesh 批量摆放 ~640 件：纸箱 / 筐 / 托盘 / 垃圾袋 / 购物车 / 水马 / A 字招牌 / 轮胎 …）
-import { RoofPro } from './roofpro.js';   // v4.8：屋顶交互（观光电梯上/下楼 + 屋顶防空炮操控）          // v4.6：城市生活 —— 更多街道家具 / 可交互物件（消防栓 · 长椅 · 躺椅 · 售货机 …）/ 水效果 / 姿态
+import { RoofPro } from './roofpro.js';
+import { TowerPro } from './towerpro.js';   // v4.39：高楼电梯 / 自动扶梯交互   // v4.8：屋顶交互（观光电梯上/下楼 + 屋顶防空炮操控）          // v4.6：城市生活 —— 更多街道家具 / 可交互物件（消防栓 · 长椅 · 躺椅 · 售货机 …）/ 水效果 / 姿态
 import { InteriorLights } from './interiors.js';   // v2.9：室内灯光池（2 盏点光源跟随玩家所在楼栋）
 import { Spectator } from './spectator.js';       // v3.3：观战系统（自由飞行 / 跟随视角 / 观战面板）
 import { CHARM_MAP, MAX_CHARMS } from './charms.js';   // v3.5：徽章系统（技能即徽章）
@@ -353,6 +354,7 @@ async function boot() {
   G.streetfolk = new StreetFolk({ scene: engine.scene, map: G.map, physics: G.physics, hud: G.hud, sfx: G.sfx, effects: G.effects, citylife: G.citylife, player: G.player });
   G.streetprops = new StreetProps({ scene: engine.scene, map: G.map, citylife: G.citylife, folk: G.streetfolk });
   G.roofpro = new RoofPro(engine.scene, G.map, G.physics, G.player, G.hud, G.sfx, G.effects);   // v4.8：屋顶可达 + 防空炮
+  G.towerpro = new TowerPro(G);   // v4.39：高楼电梯（F）/ 自动扶梯传送带
   G.interiorLights = new InteriorLights(G);   // v2.9：室内电灯（动态点光源池）
   G.cyber = buildCyberpunk(G.map, engine.scene, engine);
   G.coast = buildCoastPro(G.map, engine.scene, engine);   // v4.11：周边地标 2.0（纯视觉 + 动画）   // v4.9：赛博朋克城市层（纯视觉 + 导视，不改任何碰撞/选址）
@@ -673,6 +675,7 @@ function bindWorldInput() {
       if (G.story && G.story.active && G.story.interact()) return;
       if (G.tomb && G.tomb.active && G.tomb.interact()) return;
       if (G.roofpro && G.roofpro.tryUse()) return;                               // v4.8：观光电梯上/下楼 · 接管/离开屋顶防空炮
+      if (G.towerpro && G.towerpro.tryUse()) return;                              // v4.39：塔楼多楼层电梯（循环停靠）
       // v4.32：站在摊位前先与摊主 / 乞丐 / 艺人等街头职业 NPC 交互（距离不比塑料凳远时）
       {
         const jn = G.npcs && G.npcs.nearNpc;
@@ -765,6 +768,7 @@ function updatePrompt() {
   else if (G.story && G.story.active && G.story.promptText()) txt = G.story.promptText();
   else if (G.tomb && G.tomb.active && G.tomb.prompt()) txt = G.tomb.prompt();
   else if (G.roofpro && G.roofpro.promptText && G.roofpro.promptText()) txt = G.roofpro.promptText();   // v4.8：电梯 / 防空炮提示
+  else if (G.towerpro && G.towerpro.promptText && G.towerpro.promptText()) txt = G.towerpro.promptText();   // v4.39：塔楼电梯提示
   // v4.32：街头职业 NPC 提示优先于城市交互物（站在摊位前先显示「与摊主交易 / 施舍 / 打赏点歌 …」）
   else if (G.npcs && G.npcs.nearNpc && G.npcs.nearNpc.job && !G.npcs.nearNpc.ride && G.npcs.nearDist <= ((G.citylife && G.citylife.near) ? Math.hypot(G.citylife.near.p.x - p.pos.x, G.citylife.near.p.z - p.pos.z) : 99) + 0.4) txt = G.npcs.promptOf(G.npcs.nearNpc);
   else if (G.citylife && G.citylife.promptText && G.citylife.promptText()) txt = G.citylife.promptText();   // v4.6：城市可交互物提示（v4.20：优先于搜刮容器提示，避免「踢翻垃圾桶」被同位置容器盖住）
@@ -1747,7 +1751,8 @@ function frame(now) {
     if (G.services && cad3) G.services.update(dt3);   // v2.8：功能区最近柜台检测
     if (G.citylife && cad2) G.citylife.update(dt2, t);
     if (G.streetfolk && G.streetfolk.update) G.streetfolk.update(dt2, t, G.player.pos);   // v4.32：摊位热气 / 炭烟粒子 + 遛狗人的小狗跟随 + 牵引绳
-    if (G.roofpro && cad2) G.roofpro.update(dt2, t);   // v4.8：屋顶电梯 / 防空炮操控   // v4.6：城市道具交互 / 消防栓水柱 / 洒水器 / 水洼 / 信号灯 / 水声
+    if (G.roofpro && cad2) G.roofpro.update(dt2, t);   // v4.8：屋顶电梯 / 防空炮操控
+    if (G.towerpro) G.towerpro.update(cad2 ? dt2 : dt, t);   // v4.39：塔楼电梯轿厢动画 / 扶梯传送带 / 呼叫点检测   // v4.6：城市道具交互 / 消防栓水柱 / 洒水器 / 水洼 / 信号灯 / 水声
     if (G.map.shapes && cad3) G.map.shapes.update(dt3, t);   // v4.17：异形建筑航标灯闪烁
     if (G.cyber && cad2) G.cyber.update(dt2, t, G.engine.camera);
     if (G.coast && cad3) G.coast.update(dt3, t, G.engine.camera);   // v4.11：周边地标 2.0 动画（光束 / 旗帜 / 风机 / 浮标 / 货轮）   // v4.9：赛博朋克层（天轨车流 / 霓虹雨 / LED 巨幕 / 障碍灯 / 光柱）

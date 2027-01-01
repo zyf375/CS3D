@@ -4623,3 +4623,98 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 - 断肢判定仍由服务器权威广播（`server.js` arm 65 / leg 90 阈值未改），客户端只按 `severedLocal` 改变动作表现与操作，联机双方 v4.37 / v4.38 可混用（旧版客户端只看到旧的小数值惩罚）。
 - 存档 / 设置 / 网络协议格式均未变。
 - 版本号 6 处升 4.38：`server.js`（顶注释 + `VERSION='4.38'`）、`package.json` / `package-lock.json`（4.38.0）、`start.js`（头注释 + 兜底）、`public/index.html`（tagline / footer / 关于）、`electron/main.js`（`CLIENT_VER`）、`electron/preload.js`（`version`）。
+
+
+---
+
+## 六十七、v4.39 高楼 2.0（逐层真墙 · 可打碎玻璃 · 楼梯 / 电梯 / 自动扶梯 · 15 种功能房间）
+
+之前所有现代高楼只有 **首层** 是真实室内（真墙 / 真窗 / 可碎玻璃），2F 以上是 `bld.upperMesh` 整块盒子 + `_facadeTexture` 假窗户贴图 + 一整块 `upperBox` 碰撞盒。v4.39 新建 `public/js/towers.js` + `public/js/towerpro.js`，把 6 栋现代塔楼的 2F～顶层全部拆成真实楼层。
+
+### 1. 拆除旧壳 + 逐层重建幕墙
+
+- `map.js` 构造序列 `buildCityPlan() → buildTowerFloors(this) → _finalizeWindows()`；新模块必须在合批窗实例之前运行，新增玻璃自动并入 `windowGlass` / `windowFrames` InstancedMesh（渲染与 v4.20 分块剔除一致）。
+- 6 栋改造对象（`rough=false` 且有 `upperMesh`）：
+
+| 楼 | 尺寸 | 高 | 上部层数 | 窗格网格 | 窗玻璃 |
+|---|---|---|---|---|---|
+| 霓虹酒店 | 16×16 | 20 | 5 | 6×6 | 120 |
+| 格罗夫大厦 | 18×18 | 26 | 7 | 7×7 | 196 |
+| 星际电玩城 | 16×16 | 16 | 4 | 6×6 | 96 |
+| OI 商业银行 | 16×18 | 22 | 6 | 6×7 | 156 |
+| 霓虹影城 | 16×16 | 19 | 5 | 6×6 | 120 |
+| 天际中心 | 16×16 | 24 | 7 | 6×6 | 168 |
+| **合计** | | | **34 层** | | **856 块** |
+
+- 每面每层按 `facade3d.js` 同一套网格（`colsX/colsZ/rows/fh`）重建：窗台带 + 窗楣带 + 窗间墙墩（真墙 collider），窗洞位置与 `facade3d` 的窗台/窗楣/中梃完全对齐；每格一块玻璃实例（`hp 6`，`_regDestruct({mat:'glass', kind:'glass'})`），玻璃碰撞盒单独占窗洞（子弹从外面打穿玻璃后可继续射入室内），并写入 `windowOpenings`（`y0 = 楼层地面 + 0.42`）→ **碎玻璃后可直接翻窗**（`_tryWindowVault` 的原逻辑对高层同样生效）。
+- 玻璃沿用 v4.31 两段碎：第一枪打裂（裂纹贴花 + 玻璃碴），第二枪 / 重武器整扇碎（`hideGlassInstance` + 碎片刚体 + 玻璃碎裂声 + 联网 `destr` 广播）。
+- 首层天花板由 `map.js` 存入 `bld.ceilMesh`，`towers.js` 将其替换为 **留楼梯井洞口** 的版本（原来一整块会挡住上楼的楼梯 / 扶梯）。
+
+### 2. 楼板 / 隔墙 / 门洞 / 灯光
+
+- 每层楼板由 3 块（楼梯井洞 A/B/C）组成，既有视觉也有 **Rapier 静态碰撞**（碎片 / 实体可落在楼层上），下表面自动加白顶棚。
+- 核心筒自动选址：四角各试一次，选首层既有碰撞（柜台 / 装饰门）冲突最少的一角，并清除核心筒首层范围内冲突碰撞（6 栋共清 14 个）。
+- 核心筒：楼梯间（3.0m 宽，双门洞：南门进 / 北门出）+ 大堂走廊 + 电梯井（2.4×2.4，门洞 1.16m，钢门框 + 青色楼层指示灯 + 地面琥珀色呼叫地贴）。
+- 每层 4 间功能房（两两隔墙 + 走廊两侧，门洞宽 1.1m、高 2.12m）+ 2m 中央走廊 + 贯通大堂走廊；`InteriorLights` 接 `map.towerLights`，逐层室内灯（每层 3 个灯位 + 吸顶灯板 Mesh，地面层原逻辑不变）；`spaceAt` 对塔楼楼层返回 `indoor` / 楼梯间返回 `stairs`（脚步与混响）。
+
+### 3. 竖直交通
+
+| 设施 | 数量 | 说明 |
+|---|---|---|
+| 直跑楼梯 | 34 段（每栋每层一段，1F→顶层） | 354 级台阶（每级 collider `noRapier`，级高 0.26～0.33 ≤ 0.42 自动跨步），每段再加一块隐形斜坡（`m.rampCols`，共 +34）+ 黄色防滑条 + 楼梯区 `stairZones`（+34） |
+| 多楼层电梯 | 6 部（每栋 1 部） | `m.towerLifts`：1F 大堂 + 2F～顶层停靠（共 40 站）；靠近地贴 → `🛗 按 F 乘XX（楼名）→ 下一站`，F 键循环切换楼层并瞬移玩家 + 轿厢沿井道平滑升到目标层；轿厢为独立动态 Group（钢框 + 玻璃三面 + 顶灯） |
+| 自动扶梯 | 2 部（星际电玩城 / 天际中心 1F→2F） | 金属梯级 + 黄色梳齿 + 倾斜玻璃栏板 + 橡胶扶手；`towerpro.update` 检测玩家脚在梯段内沿上行方向 1.45 m/s 推进（带 `collideXZ` 滑移），上楼省力 |
+
+### 4. 15 种功能房间模板（136 间）
+
+`hotel` 客房 / `suite` 总统套房 / `office` 办公区 / `meeting` 会议室 / `server` 机房 / `gym` 健身房 / `vault` 金库 / `teller` 柜员区 / `arcade` 街机厅 / `cinema` 影厅 / `vipcinema` VIP 影厅 / `storage` 仓库 / `lounge` 酒廊 / `clinic` 诊所 / `kitchen` 茶水间 —— 每间房独立地板材质、吸顶灯板、按主题摆放的几合批家具（床 / 沙发 / 工位隔断 + 显示器 / 会议长桌 + 墙屏 / 机柜 LED / 跑步机 / 保管箱墙 + 保险柜 / 防弹玻璃柜台 + 一米线 / 街机柜 / 银幕 + 座椅 + 放映机 / 货架 + 油桶 / 吧台 + 酒柜 / 病床 + 药柜 / 自动售货机等），门口地垫。
+
+- 主题表 `THEMES`：每栋楼按楼层循环分配房间组合，顶层固定为特色层（总统套房层 / 行政酒廊层 / VIP 影厅层 / 金库层 / 天空酒廊层）。
+- **搜刮容器 126 个**：`towers.js` 自己补 `metal` 碰撞盒（`_buildLootColliders` 已在模块之前跑过），容器 `y = 楼层地面`；`items.js` 的容器垂直判定 `|dy| < 2.4` 与层高 2.9～3.3 匹配，不会隔着楼层搜。
+- **常驻 NPC 54 名**：`m.npcSpots.push({y: 楼层地面})`，按房间主题给身份（酒店保洁 / 公司职员 / 机房运维 / 银行柜员 / 网管 / 影院检票员 / 押运保安 / 值班医生 / 调酒师等）。
+
+### 5. 接线
+
+- `map.js`：`import { buildTowerFloors } from './towers.js'`；构造器 `this.towers39 = buildTowerFloors(this)`；`_enterableBuilding` 存 `bld.ceilMesh`；`spaceAt` 加塔楼楼层判断。
+- `interiors.js`：`InteriorLights.update` 先扫 `map.towerLights`（每层 `fy ± 范围`），再退回原建筑首层逻辑。
+- `main.js`：`import { TowerPro }`、`G.towerpro = new TowerPro(G)`、F 键 `G.towerpro.tryUse()`（接在 roofpro 之后）、HUD 提示链（接在 roofpro 之后）、主循环 `G.towerpro.update(dt, t)`（轿厢动画 / 扶梯传送带 / 呼叫点检测）。
+- `towerpro.js`：`promptText()` / `tryUse()` / `update(dt, t)`，与 `roofpro.js` 同一套交互约定（`_tp` 改 `player.pos` + `_px/_pz` + `physics.teleportCharacter`）。
+
+### 6. 测试（无头 Chromium + Playwright · SwiftShader · CPU 档，`/tmp/v439/t1.py ~ t4.py`）
+
+**0 pageerror / 0 console error**；地图构建数据：
+
+| 项 | v4.38 | v4.39 | 增量 |
+|---|---|---|---|
+| colliders | 20463 | 24766 | +4303（+21%） |
+| destructibles | 14252 | 15108 | +856（全部为塔楼玻璃） |
+| 窗（windowOpenings / panes） | 2848 | 3704 | +856 |
+| stairZones | 35 | 69 | +34 |
+| rampCols | 69 | 103 | +34 |
+| lootSpots | 798 | 924 | +126 |
+| npcSpots | 720 | 774 | +54 |
+| 新网格（合批后） | — | 210 个 | 平均 1.6 个/间房 |
+| 构建耗时（无头到菜单） | ~53s | ~55s | +~2s |
+
+功能断言（全部通过）：
+
+| 检查 | 实测 |
+|---|---|
+| 塔楼/楼层/房间统计 | 6 栋 / 34 层 / 136 间房 / 856 块玻璃 / 6 电梯 / 2 扶梯 / 354 级台阶 |
+| 3F 楼板 `floorHeight` | `7.48` = 该层 `fy` |
+| 隔墙 `collideXZ` | 把玩家从墙中线推开 0.42m（墙阻挡生效） |
+| 楼梯台阶高度序列 | 逐级升高、最大相邻差 0.33m ≤ 0.42（可自动跨步上楼） |
+| 玻璃两段碎 | 第 1 次伤害 `cracked=true, destroyed=false`；第 2 次（≥剩余 HP）`destroyed=true` 且碰撞盒已从 `colliders` 移除、`hideGlassInstance` 生效 |
+| 电梯 1F→2F→3F | 提示 `🛗 按 F 乘观光客梯（霓虹酒店）→ 2F 客房层`；`tryUse()` 后 `y 0.15 → 4.26 → 7.53`（2F / 3F 楼层地面 +0.05），轿厢 0.5s 上升 1.3m |
+| 自动扶梯 | 星际电玩城 1F 扶梯 3 秒推进 `Δz = +3.99`（方向与 `dirZ` 一致） |
+| 逐层室内灯 | 3F 房间中心点亮 `isTower=true`、灯高 6.8（层顶下 0.45） |
+| `spaceAt` | 房间 `indoor`、楼梯间 `stairs` |
+| 旧壳拆除 | `ceilMesh / upperMesh / upperBox` 均为 `null` |
+
+实拍截图（`v439-screenshots/`）：`01_exterior_tower_glass.png`（酒店外立面真窗格，可见亮灯房间与窗帘）、`02_interior_hotel_floor.png`（3F 客房：双床 / 床头灯 / 衣柜 / 电视 / 真窗）、`03_interior_corridor.png`（3F 走廊纵深：吸顶灯板 / 门洞 / 门垫）、`04_stairs_interior.png`（2F 楼梯间上行台阶 + 黄色防滑条）、`05_elevator_prompt.png`（2F 电梯门与 `按 F 乘观光客梯 → 3F 客房层` 提示）、`06_escalator_arcade.png`（电玩城 1F 玻璃栏板自动扶梯）。
+
+### 7. 兼容性与说明
+
+- 只改 6 栋现代塔楼（`rough=false` 的 16～18m 方楼）；其余 38 栋 `rough=true` 外围高楼保持原样（百叶窗式贴图网格 10～15 列 ×14 行，逐窗会再添数千碰撞盒、拖慢 CPU 档；首层仍是真墙 + 可碎玻璃）。
+- 联机协议 / 存档格式未变（玻璃破坏仍走既有 `destr` 广播；电梯为本地瞬移 + 轿厢视觉）。
+- 版本号 6 处升 4.39：`server.js`（顶注释 + `VERSION='4.39'`）、`package.json` / `package-lock.json`（4.39.0）、`start.js`（头注释 + 兜底）、`public/index.html`（tagline / footer / 关于）、`electron/main.js`（`CLIENT_VER`）、`electron/preload.js`（`version`）。

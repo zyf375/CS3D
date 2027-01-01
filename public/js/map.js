@@ -15,7 +15,8 @@ import { buildShopProp, isShopProp } from './shop_props.js';
 import { buildShapes } from './shapes.js';   // v4.17：异形建筑（明珠塔 / 三角大厦 / 圆柱塔 / 八棱塔 / 玻璃金字塔 / 扭转塔）
 import { buildBridge, extraSDF } from './bridge.js';   // v4.18：星港跨海大桥 + 雾隐岛（第二座岛）
 import { buildCityPlan } from './cityplan.js';   // v4.26：城市布局 3.0 —— 中环新城组团（自动净空选址 + 口袋广场 + 4 种新式楼宇）
-import { dressFacade3D } from './facade3d.js';   // v4.2：立面 3D 精修（窗台/腰线/壁柱/阳台/空调外机）   // v4.1：店铺专用家具/陈设构建库
+import { dressFacade3D } from './facade3d.js';
+import { buildTowerFloors } from './towers.js';   // v4.39：高楼 2.0（逐层真墙/可碎玻璃/楼梯/电梯/扶梯/功能房间）   // v4.2：立面 3D 精修（窗台/腰线/壁柱/阳台/空调外机）   // v4.1：店铺专用家具/陈设构建库
 
 const MAT_RESIST = { brick: 1.0, wood: 0.55, metal: 1.6, concrete: 1.2, container: 1.45, sand: 0.9, glass: 0.35 };
 const CITY = 82;                           // 内城（霓虹城）半径：±82 → 164m × 164m（v2.1 起是 720m 世界的中心城区）
@@ -141,7 +142,8 @@ export class GameMap {
     this.fleet = buildFleet(this);   // v2.9：新车型（公交 / 货车）+ 15 辆沿路网自动选址加车（不压碰撞盒）
     this.shapes = buildShapes(this);   // v4.17：异形建筑群（全岛净空场自动选址 + 碰撞盒）
     this.bridge = buildBridge(this);   // v4.18：星港跨海大桥 + 雾隐岛（碰撞盒 / 斜坡 / 地标建筑 / 岛面）
-    this.cityplan = buildCityPlan(this);   // v4.26：城市布局 3.0 —— 中环新城 6 组团（广场 + 新式楼宇，自动避开既有建筑 / 道路 / 海岸）
+    this.cityplan = buildCityPlan(this);
+    this.towers39 = buildTowerFloors(this);   // v4.39：现代塔楼逐层真实室内化（需在 _finalizeWindows 之前合批玻璃）   // v4.26：城市布局 3.0 —— 中环新城 6 组团（广场 + 新式楼宇，自动避开既有建筑 / 道路 / 海岸）
     this._finalizeWindows();         // v3.8：全部建筑的窗框 / 玻璃实例合批（InstancedMesh），并把玻璃可破坏件绑定到实例
   }
 
@@ -192,6 +194,7 @@ export class GameMap {
   // v3.8：空间类型判定（用于声效：室外 / 室内 / 地下 / 楼梯 / 高架桥面）
   spaceAt(x, y, z) {
     if (y < -1.2) return 'underground';
+    if (this.towerFloors) { for (const f of this.towerFloors) { if (x > f.sx0 && x < f.sx1 && z > f.sz0 && z < f.sz1 && y > f.fy - 0.4 && y < f.y1 + 0.6) return 'stairs'; if (x > f.x0 && x < f.x1 && z > f.z0 && z < f.z1 && y > f.fy - 0.35 && y < f.y1 + 0.2) return 'indoor'; } }
     // 楼梯区（外挂楼梯 / 高架楼梯塔）
     for (const s of this.stairZones) {
       if (x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1 && y >= s.y0 && y <= s.y1) return 'stairs';
@@ -689,6 +692,7 @@ export class GameMap {
     { const uv = clGeo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (w - FT * 2) / deco.ceilTW, uv.getY(i) * (d - FT * 2) / deco.ceilTH); }
     const ceil = new THREE.Mesh(clGeo, deco.ceilMat);
     ceil.rotation.x = Math.PI / 2; ceil.position.set(cx, H1 - 0.02, cz); ceil.receiveShadow = true; g.add(ceil);
+    bld.ceilMesh = ceil;   // v4.39：塔楼改造时可移除首层天花板（重做留楼梯井洞口的版本）
     bld.interior = { floor: deco.floorStyle, ceil: deco.ceilStyle, lamp: deco.lampStyle, lightColor: deco.lightColor, lamps: deco.lamps, meshes: deco.meshes };
     if (cfg.light !== false) { const pl = new THREE.PointLight(deco.lightColor, 22, Math.max(w, d) * 1.5, 1.7); pl.position.set(cx, H1 - 0.5, cz); g.add(pl); }
 

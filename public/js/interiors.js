@@ -763,7 +763,14 @@ export class InteriorLights {
     const P = this.G.player, p = P && P.pos; if (!p) return;
     this.t += dt;
     let found = null;
-    if (p.y > -0.6 && p.y < 9.5) {
+    // v4.39：高层塔楼逐层室内灯（towers.js 登记的每层灯板，支持 y 到楼顶）
+    const tls = this.G.map.towerLights;
+    if (tls && tls.length) {
+      for (const f of tls) {
+        if (p.x > f.x0 + 0.1 && p.x < f.x1 - 0.1 && p.z > f.z0 + 0.1 && p.z < f.z1 - 0.1 && p.y > f.fy - 0.9 && p.y < f.H1 + 0.6) { found = f; break; }
+      }
+    }
+    if (!found && p.y > -0.6 && p.y < 9.5) {
       for (const b of this.G.map.buildings) {
         if (b.collapsed || p.y > b.H1 - 0.6) continue;
         if (p.x > b.x0 + 0.15 && p.x < b.x1 - 0.15 && p.z > b.z0 + 0.15 && p.z < b.z1 - 0.15) { found = b; break; }
