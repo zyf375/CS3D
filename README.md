@@ -1,6 +1,6 @@
 # CS3D · 局域网 3D 反恐精英
 
-用 **three.js（WebGL2）+ Node.js** 写的局域网对战 FPS：**v4.33 起自带「自研桌面终端」**（Electron 独立窗口，自带渲染内核，**不用浏览器**），Windows 双击预打包客户端 `CS3D.exe` 即玩；同一 Wi-Fi 下每台电脑运行同一个客户端就会自动发现房间、一键加入 5v5 开打（也仍兼容浏览器访问 http://localhost:8090 ）。
+用 **three.js（WebGL2）+ Node.js** 写的局域网对战 FPS：**v4.33 起自带「自研桌面终端」**（v4.34 起 Windows / Linux 双端适配全面加固：自检、防火墙、桌面快捷方式、端口冲突一键换端口、崩溃恢复）（Electron 独立窗口，自带渲染内核，**不用浏览器**），Windows 双击预打包客户端 `CS3D.exe` 即玩；同一 Wi-Fi 下每台电脑运行同一个客户端就会自动发现房间、一键加入 5v5 开打（也仍兼容浏览器访问 http://localhost:8090 ）。
 高画质（PBR 材质 / 物理天空 + IBL / GTAO 环境光遮蔽 / Bloom 泛光 / ACES 色调映射 / SMAA 抗锯齿 / 2K~4K 阴影）+ **36 种武器**的完整弹药与投掷物系统 + **Rapier3D 真实物理引擎**（可推倒的木箱油桶 / 弹跳的手雷 / 带关节的布娃娃 / 爆炸冲击波掀飞一切）。
 **v1.3「霓虹城大都会」扩城**：城市从 v1.2 的 84m × 84m 扩到 **164m × 164m（±82m）** —— 5×5 路网 / **16 个街区** / **8 栋可进入建筑**（银行、医院、军械店、公寓 + 24H 便利店、一乐拉面、阿强汽修、铁馆健身）/ **6 栋外围高楼**（霓虹酒店、格罗夫大厦、星际电玩城、OI 商业银行、霓虹影城、天际中心）/ **A·B 两个包点广场** / 外围环形停车带 —— 以及 **9 辆可驾驶载具 + 8 辆静态车**、**36 个搜刮容器**、**12 个训练假人**。三角洲式物品系统（背包 / 搜刮 / 稀有度 / 贵重品）与三页商店（武器·护具 / 物品道具 / 回收出售）保持不变。
 
@@ -4281,3 +4281,77 @@ v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 Capsu
 ### 7. 版本号（6 处）
 
 `server.js` 顶注释 + `VERSION = '4.33'` → `package.json` `"version": "4.33.0"` + description（`main` = `electron/main.js`）→ `start.js` 头注释（标注为浏览器回退）+ 兜底 `'4.33'` → `public/index.html` 第 37 行 tagline 与 footer → `electron/main.js` `CLIENT_VER = '4.33'` / `electron/preload.js` `version: '4.33'` → 本 README 第六十一章（上一版 v4.32 为第六十章）。`package-lock.json` 同步 `4.33.0`。
+
+## 六十二、v4.34 Windows / Linux 双适配加固
+
+目标：v4.33 把游戏装进了 Electron 独立窗口（不用浏览器），v4.34 把「在 Windows 和 Linux 两种电脑上都能顺顺利利装上、启动、联机、排查问题」做扎实。全部改动围绕桌面终端 `electron/`、发现层 `lan-discovery.js`、节点 `server.js` 与各平台启动 / 辅助脚本，不改动游戏玩法。
+
+### 1. 桌面终端 `electron/main.js`（v4.34 重写）
+
+| 能力 | 说明 |
+|---|---|
+| Windows 任务栏归组 | 启动最早阶段 `app.setAppUserModelId('com.zyf375.cs3d')`，固定到任务栏 / 通知都归到 CS3D 名下 |
+| 端口被占用一键换端口重启 | 30 秒内本机节点没就绪且检测到端口被占：弹窗「端口 8090 已被占用…可以改用空闲端口 8091 重新启动」，点「改用 8091 重新启动」自动用 `--port=8091` 重新拉起客户端（`nextFreePort` 从当前端口向后找） |
+| 渲染进程崩溃自动恢复 | 监听 `render-process-gone`：非正常退出时弹窗（原因 + 是否重新加载），用户确认后 `win.reload()`，不用整局关掉重开 |
+| 未捕获异常落盘 | `uncaughtException` / `unhandledRejection` 写入 `userData/logs/cs3d-client.log`，便于远程让玩家发日志排查 |
+| `--doctor` 环境自检 | 新增命令行诊断模式：输出 系统 / CPU 内存 / 安装位置 / 启动参数 / 桌面会话 / Chromium 沙箱 / chrome-sandbox 权限 / 局域网 IPv4 / TCP 端口 / UDP 45654 / 本机节点探测 / GPU / 日志路径，写入 `userData/logs/cs3d-doctor.txt`，并在窗口里弹摘要（`CS3D_DOCTOR_QUIET=1` 只写文件不弹窗）。GPU 查询加了 2.5 秒超时兜底，无显卡的虚拟机 / 远程桌面不会卡住 |
+| `--version` | 打印 `CS3D 自研桌面终端 v4.34 (Electron 31.7.7, Linux x64)` 后退出 |
+| Linux 沙箱自动适配 | 启动时检测 `/proc/sys/kernel/unprivileged_userns_clone=0` 或 AppArmor `restrict_unprivileged_userns=1`（Ubuntu 24.04+），命中时自动追加 `--no-sandbox`，并打印原因 |
+| 单实例 | 正常模式保持单实例锁（再次双击会唤起已有窗口）；`--doctor` / `--version` 是纯诊断命令，不受正在运行的游戏窗口影响 |
+| 打包版参数解析修复 | 打包后 `process.argv` 是 `[CS3D.exe, ...参数]`（源码版是 `[electron, app, ...参数]`），改为 `slice(app.isPackaged ? 1 : 2)`，修复打包版 `--port=` / `--doctor` / `--no-open` 被吞掉的问题（实测中发现并修复） |
+| UDP 端口检测 | `udpPortFree` 修正（`reuseAddr:false` + 超时兜底），`--doctor` 能准确判断 45654 是否已有 CS3D 在广播 |
+
+`electron/preload.js` 版本同步为 `4.34`。
+
+### 2. 局域网发现网络层 `lan-discovery.js`
+
+- **网卡筛选与评分**：新增 `lanInfos()` 返回每块 IPv4 网卡的 `{ name, address, netmask, broadcast, virtual, linkLocal, score }`；自动识别虚拟网卡（docker / veth / vmnet / virbr / vboxnet / tun / tap / utun / wg / tailscale / zerotier / hyper-v / loopback 等）和 169.254.x.x 链路本地地址，物理 Wi-Fi / 有线网卡排在前面；`lanIPs()` 基于它返回按优先级排序的地址。
+- **子网定向广播**：新增 `lanBroadcasts()`，按每块网卡的 `address | ~netmask` 计算真正的子网广播地址（如 192.168.1.5/24 → 192.168.1.255，10.8.2.15/23 → 10.8.3.255），UDP 发送时向「每块物理网卡的定向广播 + 255.255.255.255 + 组播 239.255.61.33」同时发，多网卡电脑（同时插网线 + 连 Wi-Fi / 开热点）也能被其他电脑发现。
+- **候选 IP 轮换**：收到其他电脑的发现包时，把对方广播源地址和包内自带地址都作为候选（`n.cands` + `n.ci`），连接时优先尝试最近一次真正收到包的地址，失败自动换下一个，避免多网卡 / 多 IP 环境下点「加入」连到不可达的地址。
+
+### 3. 节点 `server.js`
+
+- 接入新版 `lan-discovery.js` 导出（`LanDiscovery, lanIPs, lanInfos, lanBroadcasts`），删除文件内重复的旧 `lanIPs` 实现。
+- `/api/info` 与 `/api/lan` 增加 `platform / arch / broadcasts` 字段（联机平台面板与自检能直接看到对端系统与广播地址）。
+- 启动日志增加平台 / 网卡 / 防火墙提示：Windows 提示首次启动在安全警报勾选「专用网络」或运行 `allow-firewall.bat`；Linux 提示 ufw / firewalld 需放行 TCP 端口与 UDP 45654（可运行 `allow-firewall.sh`）。
+
+### 4. 启动脚本与平台辅助脚本
+
+| 文件 | 平台 | 作用 |
+|---|---|---|
+| `start.sh`（重写） | Linux / macOS | 自动 `chmod +x`；`--doctor / --version` 等纯诊断命令在**无显示器的服务器 / SSH 下**自动追加 `--ozone-platform=headless` 运行；正常启动无显示时给出中文提示（桌面终端运行 / `ssh -X` / `export DISPLAY=:0` / 可先 `--doctor`）；`ldd` 检查缺失的运行库并给出 Debian/Ubuntu 与 Fedora/RHEL 两套安装命令；检测 userns / AppArmor 且 `chrome-sandbox` 非 `0 4755` 时自动 `--no-sandbox`；支持 `CS3D_GPU_FLAGS` 附加参数 |
+| `start.bat` / `start.ps1` | Windows | 修正从 `start.bat` 所在目录向上找预打包客户端的位置（`..\CS3D-win32-x64\CS3D.exe`、`..\CS3D-win-x64\CS3D.exe`），统一使用 CRLF 换行，PowerShell 版同样逻辑 |
+| `allow-firewall.bat` | Windows | 右键 / 双击自动请求管理员权限（UAC 自提权），用 `netsh advfirewall` 添加「CS3D LAN TCP」（TCP 8090）与「CS3D LAN UDP」（UDP 45654）两条入站放行规则；漏点 Windows 安全警报时一键补救 |
+| `allow-firewall.sh` | Linux | 自动识别 ufw / firewalld / nftables，提示并执行放行 TCP 8090 与 UDP 45654（需要 sudo 时给出对应命令） |
+| `doctor.bat` / `doctor.sh` | 双平台 | 一键运行 `--doctor` 自检（Windows 结束后 `pause` 方便看结果；Linux 调 `./CS3D --doctor` 或 `start.sh --doctor`） |
+| `install-shortcut.bat` | Windows | 用 `WScript.Shell` 在桌面创建「CS3D 自研桌面终端.lnk」快捷方式（指向同目录 `CS3D.exe`，带图标） |
+| `install-desktop.sh` | Linux | 写入 `~/.local/share/applications/cs3d.desktop`（Exec 指向同目录 `CS3D`，Icon 指向 `resources/app/electron/assets/icon.png`），应用菜单里出现 CS3D 并可固定到 Dock |
+
+上述 Windows 辅助脚本（`allow-firewall.bat / doctor.bat / install-shortcut.bat / start.bat`）与 Linux 辅助脚本（`allow-firewall.sh / doctor.sh / install-desktop.sh / start.sh`）已复制到 `dist-client/CS3D-win32-x64/` 与 `dist-client/CS3D-linux-x64/` 根目录（和 `CS3D.exe` / `CS3D` 同级），解压即用。
+
+### 5. 实测（Linux 虚拟显示器 Xvfb + SwiftShader · 打包版 `dist-client/CS3D-linux-x64/`）
+
+| 项目 | 结果 |
+|---|---|
+| `--doctor`（打包版，Xvfb 下） | 退出码 0，输出 15 行报告：v4.34 / Electron 31.7.7 / Chromium 126 / Node 20.18.0、Linux x64、CPU 4 核 7.9GB、安装位置「预打包客户端」、桌面会话、沙箱、chrome-sandbox（mode 755 uid 1234 非 setuid）、局域网 IPv4、TCP 8090 空闲、UDP 45654 空闲、本机节点探测、GPU 未识别（虚拟机软件渲染）、日志路径；报告落盘 `~/.config/cs3d-lan/logs/cs3d-doctor.txt` |
+| `--doctor`（无显示器） | `start.sh --doctor` 自动加 `--ozone-platform=headless`，无 DISPLAY 也能输出完整报告 |
+| `--version`（无显示器） | `start.sh --version` → `CS3D 自研桌面终端 v4.34 (Electron 31.7.7, Linux x64)` |
+| `start.sh` 无显示正常启动 | 输出中文提示并退出 1（不刷一屏 X 错误） |
+| 打包版正常启动（`PORT=8199`） | 日志：`CS3D 自研桌面终端 v4.34 启动（Linux/x64 … Electron 31.7.7 · 端口 8199 · 会话 x11）` → 启动节点 `resources/app/server.js`（端口 8199）→ 节点启动横幅 `v4.34`、`平台：linux x64 · 节点运行时 Electron 31.7.7`、`网卡：169.254.114.131→169.254.127.255`、Linux 防火墙提示 → `/api/info` 就绪 v4.34 → 加载 `http://127.0.0.1:8199/?desktop=1&client=electron&os=linux` → `window.cs3dDesktop = true` |
+| 主菜单渲染 | 实拍见 `v434-screenshots/s1_packed_menu.png`：v4.34 文案、联机平台面板「本机节点 v434-pack · 节点 ID · 正在广播（UDP 45654 · 每 2 秒一次）· 版本 v4.34」、GPU 条显示 SwiftShader 与 CPU 极速说明 |
+| 页面报错 | **0 个 `[renderer error]`** |
+| 退出清理 | `SIGTERM` 后节点日志 `本机节点退出：code=null sig=SIGTERM`，无残留 `server.js` 进程 |
+| 打包 | `CS3D-win32-x64` 282MB、`CS3D-linux-x64` 283MB，根目录含对应辅助脚本；`package.json version 4.34.0` |
+| 说明 | Windows 版为 Linux 交叉打包（无 wine / rcedit，exe 图标沿用 v4.33 说明），未在 Windows 实机验证；Electron 内核相同（31.7.7），bat / ps1 已按 CRLF 保存并做过语法检查 |
+
+实拍截图：`v434-screenshots/s1_packed_menu.png`。
+
+### 6. 分发
+
+- `CS3D-Client-Windows-x64-v4.34.zip`：解压后双击 `CS3D.exe`；遇到防火墙拦截可运行 `allow-firewall.bat`，出问题先跑 `doctor.bat`，想要桌面图标跑 `install-shortcut.bat`。
+- `CS3D-Client-Linux-x64-v4.34.zip`：解压后 `./start.sh`（或 `./CS3D`）；自检 `./doctor.sh`，放行防火墙 `./allow-firewall.sh`，添加应用菜单 `./install-desktop.sh`。
+- `CS3D-LAN-v4.34.zip`：源码包（不含 `node_modules` / `dist-client`），`npm install` 后 `npm start` 为源码模式自研终端，`npm run pack:win` / `npm run pack:linux` 重新打包。
+
+### 7. 版本号（6 处）
+
+`server.js` 顶注释 + `VERSION = '4.34'` → `package.json` `"version": "4.34.0"` + description（`main` = `electron/main.js`）→ `start.js` 头注释 + 兜底 `'4.34'` → `public/index.html` tagline 与 footer → `electron/main.js` `CLIENT_VER = '4.34'` / `electron/preload.js` `version: '4.34'` → 本 README 第六十二章（上一版 v4.33 为第六十一章）。`package-lock.json` 同步 `4.34.0`。

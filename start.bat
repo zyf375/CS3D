@@ -3,19 +3,27 @@ chcp 65001 >nul
 title CS3D · 自研桌面终端
 cd /d "%~dp0"
 
-rem ================= CS3D v4.33 自研桌面终端启动器（Windows） =================
+rem ================= CS3D v4.34 自研桌面终端启动器（Windows） =================
 rem 优先使用 Electron 自研客户端（独立桌面窗口，不打开浏览器）：
-rem   ① 同目录或上级目录里有预打包客户端 CS3D.exe → 直接启动；
+rem   ① 同目录或上级目录的预打包客户端 CS3D.exe → 直接启动；
 rem   ② 本目录已装 Electron 运行时（node_modules\electron）→ 用 electron.exe 启动；
 rem   ③ 两者都没有 → 提示获取方式，并降级用旧的桌面 App 窗口启动（需要 Node.js）。
-rem 支持参数：--port=8091  --name=客厅台式机
+rem 支持参数：--port=8091  --name=客厅台式机  --doctor（环境自检）  --version
 
 if exist "%~dp0CS3D.exe" (
-  start "" "%~dp0CS3D.exe" %*
+  start "" /D "%~dp0" "%~dp0CS3D.exe" %*
+  exit /b 0
+)
+if exist "%~dp0..\CS3D-win32-x64\CS3D.exe" (
+  pushd "%~dp0..\CS3D-win32-x64" || exit /b 1
+  start "" "CS3D.exe" %*
+  popd
   exit /b 0
 )
 if exist "%~dp0..\CS3D-win-x64\CS3D.exe" (
-  start "" "%~dp0..\CS3D-win-x64\CS3D.exe" %*
+  pushd "%~dp0..\CS3D-win-x64" || exit /b 1
+  start "" "CS3D.exe" %*
+  popd
   exit /b 0
 )
 if exist "%~dp0node_modules\electron\dist\electron.exe" (

@@ -18,13 +18,56 @@ const STALE_MS = 8000;           // 8 秒没再收到广播 → 认为该电脑�
 const PROBE_EVERY = 4000;        // 每 4 秒 HTTP 探测一遍（拿实时房间 + ping）
 const PROBE_TIMEOUT = 1000;
 
-function lanIPs() {
+// v4.34 Windows / Linux 局域网适配：网卡筛选 + 排序 + 子网定向广播
+//  - 跳过回环 / 169.254 链路本地（除非没有别的地址）；
+//  - 虚拟网卡（WSL / Hyper-V / Docker / VMware / VirtualBox / Tailscale / ZeroTier / WireGuard / 蓝牙 …）排到最后：
+//    Windows 上多网卡时 255.255.255.255 可能只从"默认路由"那张网卡发出，所以再按每张网卡的子网掩码算定向广播地址（192.168.x.255 等）；
+//  - 家用/办公局域网常见私网段（192.168 / 10 / 172.16-31）排前，公网/其他排后。
+const VIRTUAL_IF_RE = /(vethernet|wsl|docker|veth|virbr|vmware|vmnet|virtualbox|vbox|hyper-?v|loopback|tailscale|zerotier|wireguard|wintun|tun\d|tap\d|utun|npcap|bluetooth|host-only|docker0|br-[0-9a-f]|lxcbr|lxdbr|podman|cni|flannel|calico)/i;
+function ipToInt(ip) { const p = String(ip).split('.').map(Number); return ((p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]) >>> 0; }
+function intToIp(n) { n = n >>> 0; return [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.'); }
+function isPrivateV4(ip) {
+  const p = String(ip).split('.').map(Number);
+  if (p.length !== 4) return false;
+  return p[0] === 10 || (p[0] === 192 && p[1] === 168) || (p[0] === 172 && p[1] >= 16 && p[1] <= 31);
+}
+function lanInfos() {
   const out = [];
-  const ifs = os.networkInterfaces();
-  for (const k of Object.keys(ifs)) {
-    for (const a of ifs[k] || []) {
-      if (a.family === 'IPv4' && !a.internal) out.push(a.address);
+  let ifs = {};
+  try { ifs = os.networkInterfaces() || {}; } catch (e) {}
+  for (const name of Object.keys(ifs)) {
+    for (const a of ifs[name] || []) {
+      if (!a || a.internal) continue;
+      const fam = a.family === 'IPv4' || a.family === 4;
+      if (!fam) continue;
+      const ip = a.address;
+      const linkLocal = /^169\.254\./.test(ip);
+      const virtual = VIRTUAL_IF_RE.test(name) || VIRTUAL_IF_RE.test(a.scopeid ? '' : '');
+      let score = 0;
+      if (virtual) score -= 50;
+      if (linkLocal) score -= 80;
+      if (isPrivateV4(ip)) score += 20;
+      const mask = a.netmask || '255.255.255.0';
+      let broadcast = null;
+      try {
+        const m = ipToInt(mask);
+        if (m !== 0xffffffff && m !== 0xfffffffe) {
+          const b = ((ipToInt(ip) & m) | (~m >>> 0)) >>> 0;
+          if (intToIp(b) !== ip) broadcast = intToIp(b);
+        }
+      } catch (e) {}
+      out.push({ name, address: ip, netmask: mask, family: 'IPv4', broadcast, virtual, linkLocal, score });
     }
+  }
+  // 虚拟网卡名称可能被系统本地化（如「以太网 2」），若只剩虚拟/链路本地也照常返回，避免完全拿不到地址
+  out.sort((a, b) => (b.score - a.score) || String(a.name).localeCompare(String(b.name)));
+  return out;
+}
+function lanIPs() { return lanInfos().map((x) => x.address); }
+function lanBroadcasts() {
+  const out = [];
+  for (const x of lanInfos()) {
+    if (x.broadcast && !x.linkLocal && out.indexOf(x.broadcast) < 0) out.push(x.broadcast);
   }
   return out;
 }
@@ -94,6 +137,8 @@ class LanDiscovery {
     const buf = Buffer.from(this.packet(), 'utf8');
     this._send(buf, GROUP);            // 组播（同网段多播组）
     this._send(buf, '255.255.255.255'); // 全网广播
+    // v4.34：每张网卡的子网定向广播（Windows 多网卡 / 多网段时比 255.255.255.255 更可靠）
+    for (const b of lanBroadcasts()) this._send(buf, b);
     this._send(buf, '127.0.0.1');       // 本机回环（同一台电脑跑多个节点 / 自动化测试）
   }
 
@@ -120,7 +165,8 @@ class LanDiscovery {
       this.timer = setInterval(() => this.announce(), BEACON_MS);
       this.probeTimer = setInterval(() => this.probeAll(), PROBE_EVERY);
       this.probeAll();
-      this.onLog(`局域网发现已启动：UDP ${this.udpPort}（广播 255.255.255.255 + 组播 ${GROUP}），节点「${this.name}」ID ${this.nodeId}`);
+      const bcs = lanBroadcasts();
+      this.onLog(`局域网发现已启动：UDP ${this.udpPort}（广播 255.255.255.255${bcs.length ? ' + 子网定向广播 ' + bcs.join(' / ') : ''} + 组播 ${GROUP}），节点「${this.name}」ID ${this.nodeId}`);
     });
   }
 
@@ -130,12 +176,16 @@ class LanDiscovery {
     if (!msg || msg.m !== 'cs3d-beacon' || !msg.nodeId || msg.nodeId === this.nodeId) return;
     const port = +msg.port || 0;
     if (!port) return;
-    // 优先用对方自报的局域网 IP（同机多节点时 rinfo.address 是 127.0.0.1，对方 ips[0] 才是可访问地址）
-    const ip = (Array.isArray(msg.ips) && msg.ips[0]) || rinfo.address;
+    // 优先用对方自报的局域网 IP（对方已按 物理网卡/私网段 排好序；同机多节点时 rinfo.address 是 127.0.0.1）
+    const rep = Array.isArray(msg.ips) ? msg.ips.filter((x) => typeof x === 'string' && /^\d+\.\d+\.\d+\.\d+$/.test(x)) : [];
+    const cands = rep.slice(0, 4);
+    if (rinfo.address && rinfo.address !== '127.0.0.1' && cands.indexOf(rinfo.address) < 0) cands.push(rinfo.address);
+    if (!cands.length && rinfo.address && rinfo.address !== '127.0.0.1') cands.push(rinfo.address);
+    const ip = cands[0] || rinfo.address;
     const now = Date.now();
     let n = this.nodes.get(msg.nodeId);
     if (!n) {
-      n = { nodeId: msg.nodeId, name: String(msg.name || 'CS3D 电脑').slice(0, 28), ip, ips: Array.isArray(msg.ips) ? msg.ips.slice(0, 6) : [], port,
+      n = { nodeId: msg.nodeId, name: String(msg.name || 'CS3D 电脑').slice(0, 28), ip, cands: cands.slice(), ci: 0, ips: Array.isArray(msg.ips) ? msg.ips.slice(0, 6) : [], port,
         ver: msg.ver || '', rooms: [], seen: now, pingMs: null, lastProbe: 0, probing: false };
       this.nodes.set(msg.nodeId, n);
       this.onLog(`发现局域网电脑：${n.name} @ ${n.ip}:${n.port}`);
@@ -143,6 +193,7 @@ class LanDiscovery {
     n.name = String(msg.name || n.name).slice(0, 28);
     n.port = port;
     n.ips = Array.isArray(msg.ips) ? msg.ips.slice(0, 6) : n.ips;
+    if (cands.length) { n.cands = cands.slice(); }   // v4.34：记录候选地址，探测失败自动换下一个
     if (!(Array.isArray(msg.ips) && msg.ips[0]) && rinfo.address && rinfo.address !== '127.0.0.1') n.ip = rinfo.address;
     n.ver = msg.ver || n.ver;
     n.seen = now;
@@ -160,6 +211,12 @@ class LanDiscovery {
     probeInfo(n.ip, n.port, (r) => {
       n.probing = false;
       if (this._closed) return;
+      if (!r.ok && Array.isArray(n.cands) && n.cands.length > 1) {
+        // v4.34：这个地址不通（对方多网卡 / 虚拟网卡地址在前）→ 下一次探测换下一个候选地址
+        n.ci = ((n.ci || 0) + 1) % n.cands.length;
+        n.ip = n.cands[n.ci];
+        n.lastProbe = 0;
+      }
       if (r.ok && r.data) {
         n.pingMs = r.ping;
         n.seen = Date.now();
@@ -201,4 +258,4 @@ class LanDiscovery {
   }
 }
 
-module.exports = { LanDiscovery, UDP_PORT, GROUP, lanIPs };
+module.exports = { LanDiscovery, UDP_PORT, GROUP, lanIPs, lanInfos, lanBroadcasts };

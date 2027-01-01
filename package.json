@@ -1,7 +1,7 @@
 {
   "name": "cs3d-lan",
-  "version": "4.33.0",
-  "description": "CS3D · 局域网 3D 反恐精英 v4.33 自研桌面终端（electron/main.js：自带渲染内核的独立桌面窗口，不再依赖浏览器；启动自动拉起本机节点 server.js + 局域网 UDP 广播，端口 8090 可参数覆盖；单实例 / F11 全屏 / F12 调调试 / 关窗停服；预打包 Windows 客户端 CS3D.exe 双击即玩） + v4.32 街头百业 + 城市物品扩容（streetfolk.js 17 种街头职业 + 22 张塑料凳 + 4 只小狗；streetprops.js 628 件街头杂物；21 种街头物品 + 16 种货摊）+ v4.31 燃烧/爆炸/打碎逻辑 2.0 + v4.30 弹射物引擎 2.0 + v4.29 屋顶真实屋面 + v4.28 GPU 渲染/画质切换",
+  "version": "4.34.0",
+  "description": "CS3D · 局域网 3D 反恐精英 v4.34 Windows / Linux 双适配加强（electron/main.js：AppUserModelId + 端口占用一键换端口重启 + 渲染进程崩溃恢复 + --doctor 自检 + Linux 自动沙箱检测；lan-discovery.js/server.js：网卡智能筛选 + 子网定向广播 + 候选 IP 轮换；start.sh 自动补执行位/显示检查/缺库提示/沙箱检测；allow-firewall.bat/.sh + doctor.bat/.sh + install-shortcut.bat + install-desktop.sh；预打包 CS3D.exe / CS3D 客户端）+ v4.33 自研桌面终端（Electron 独立窗口，不依赖浏览器，端口 8090）+ v4.32 街头百业 + 城市物品扩容 + v4.31 燃烧/爆炸/打碎逻辑 2.0 + v4.30 弹射物引擎 2.0 + v4.28 GPU 渲染/画质切换",
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",
