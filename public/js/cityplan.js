@@ -12,8 +12,16 @@
 // ═══════════════════════════════════════════════════════════════════════════
 import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
+import { roofSurfaceMat, roofDeckGeo } from './roofs.js';   // v4.29：屋面材质 / 屋面几何（真实屋面贴图，杜绝把窗户贴图铺到屋顶）
 
 const G5 = 5, O = -470, N = 188;
+/* v4.29：中环新城各楼型的屋面材质（全部来自 roofs.js 的真实屋面贴图，不再用立面窗户贴图） */
+const ROOF_KINDS = {
+  0: ['membrane', 'tech', 'gravel', 'asphalt'],     // 双子板楼：白色卷材 / 科技甲板 / 砾石 / 沥青
+  1: ['paver', 'green', 'deck', 'checker'],          // 退台公寓：地砖 / 屋顶绿化 / 木平台 / 棋盘地砖
+  2: ['gravel', 'slate', 'membrane', 'checker'],     // L 形楼
+  3: ['tech', 'membrane', 'asphalt', 'gravel'],      // 裙楼 + 塔楼（裙楼露台固定地砖 paver）
+};
 
 /* ═══════════════ 净空场（与 shapes.js 同思路：额外把建筑内部 / 载具点 / NPC 点也算占用）═══════════════ */
 function buildClearField(m) {
@@ -92,6 +100,102 @@ function boxGeo(w, h, d, x, y, z, uv = false) {
 function cylGeo(rt, rb, h, seg, x, y, z) { const g = new THREE.CylinderGeometry(rt, rb, h, seg); g.translate(x, y, z); return g; }
 function torusY(r, tube, y, x, z, seg = 32, tubeSeg = 6) { const g = new THREE.TorusGeometry(r, tube, tubeSeg, seg); g.rotateX(Math.PI / 2); g.translate(x, y, z); return g; }
 
+/* ═══════════════ v4.29：立面盒与屋面彻底分离 ═══════════════
+ *   旧版：立面盒（贴窗户贴图）直接当楼体，BoxGeometry 的 +Y 顶面也带窗户 → 从上方看整片屋顶都是窗户
+ *   新版：facadeBox() 生成楼体时剔除 +Y 顶面三角；另生成一块真实屋面（roofs.js 的屋面材质：沥青 / 地砖 / 砾石 / 卷材 / 科技甲板 / 棋盘地砖 …）
+ *        屋顶再用 parapet / hvacBox / roofTank / ventStack / skylight / solarRow / planter / mastAnt 做立体化细部 */
+function facadeBox(w, h, d, x, y, z, out, roofKind = 'asphalt') {
+  const g = new THREE.BoxGeometry(w, h, d);
+  const n = g.attributes.normal, u = g.attributes.uv;
+  for (let i = 0; i < u.count; i++) {            // 立面 UV：1 重复 = 8m 宽 × 12m 高
+    const nx = Math.abs(n.getX(i)), ny = Math.abs(n.getY(i));
+    if (ny > 0.5) continue;
+    const uu = u.getX(i), vv = u.getY(i);
+    if (nx > 0.5) u.setXY(i, uu * (d / 8), vv * (h / 12));
+    else u.setXY(i, uu * (w / 8), vv * (h / 12));
+  }
+  const idx = g.index.array, keep = [];
+  for (let t = 0; t < idx.length; t += 3) { if (n.getY(idx[t]) > 0.5) continue; keep.push(idx[t], idx[t + 1], idx[t + 2]); }
+  g.setIndex(keep); g.clearGroups();
+  g.translate(x, y, z);
+  // 真实屋面（同一套屋面贴图 · 平面 UV 按米）
+  const top = y + h / 2;
+  const rf = roofDeckGeo(w, d, roofKind); rf.translate(x, top, z);
+  out.roof.push({ g: rf, kind: roofKind, w, d, x, z, top });
+  return g;
+}
+
+/* ── 屋顶立体细部（建筑局部坐标；y 均从屋面顶 top 起算）── */
+function parapet(out, x, z, w, d, top, ph = 0.9, neon = true) {
+  // 四面女儿墙（0.24 厚）+ 压顶石 + 屋顶霓虹轮廓线
+  const t = 0.24, t2 = t / 2, yy = top + ph / 2;
+  out.parapet.push(boxGeo(w, ph, t, x, yy, z - d / 2 + t2));
+  out.parapet.push(boxGeo(w, ph, t, x, yy, z + d / 2 - t2));
+  out.parapet.push(boxGeo(t, ph, d - t * 2, x - w / 2 + t2, yy, z));
+  out.parapet.push(boxGeo(t, ph, d - t * 2, x + w / 2 - t2, yy, z));
+  const c = 0.32, ch = 0.08, cy = top + ph + ch / 2;
+  out.trim.push(boxGeo(w + 0.12, ch, c, x, cy, z - d / 2 + c / 2));
+  out.trim.push(boxGeo(w + 0.12, ch, c, x, cy, z + d / 2 - c / 2));
+  out.trim.push(boxGeo(c, ch, d + 0.12 - c * 2, x - w / 2 + c / 2, cy, z));
+  out.trim.push(boxGeo(c, ch, d + 0.12 - c * 2, x + w / 2 - c / 2, cy, z));
+  if (neon) {
+    const ny = top + ph - 0.14, nw = 0.07, nd = 0.05;
+    out.neon.push(boxGeo(w - 0.6, nw, nd, x, ny, z + d / 2 + 0.012));
+    out.neon.push(boxGeo(w - 0.6, nw, nd, x, ny, z - d / 2 - 0.012));
+    out.neon.push(boxGeo(nd, nw, d - 0.6, x + w / 2 + 0.012, ny, z));
+    out.neon.push(boxGeo(nd, nw, d - 0.6, x - w / 2 - 0.012, ny, z));
+  }
+}
+function hvacBox(out, x, y, z, rot = 0, s = 1) {         // 屋顶空调机组：机身 + 双风扇 + 底座
+  const w = 1.9 * s, h = 0.85 * s, d = 1.25 * s;
+  const parts = [
+    [out.ac, boxGeo(w, h, d, 0, h / 2, 0)],
+    [out.steel, boxGeo(w + 0.1, 0.07, d + 0.1, 0, 0.035, 0)],
+    [out.steel, cylGeo(0.48 * s, 0.48 * s, 0.1, 12, -w * 0.2, h + 0.05, 0)],
+    [out.steel, cylGeo(0.48 * s, 0.48 * s, 0.1, 12, w * 0.22, h + 0.05, 0)],
+  ];
+  for (const [arr, g] of parts) { if (rot) g.rotateY(rot); g.translate(x, y, z); arr.push(g); }
+}
+function roofTank(out, x, y, z, r = 0.8, h = 1.5) {      // 屋顶水箱：圆罐 + 锥帽 + 四条支腿
+  out.ac.push(cylGeo(r, r, h, 12, x, y + 0.55 + h / 2, z));
+  out.steel.push(cylGeo(r * 0.35, r * 1.05, 0.34, 12, x, y + 0.55 + h + 0.17, z));
+  for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) out.steel.push(cylGeo(0.06, 0.06, 0.55, 6, x + sx * r * 0.62, y + 0.275, z + sz * r * 0.62));
+}
+function ventStack(out, x, y, z, h = 0.8) {              // 通风帽 / 排气管
+  out.steel.push(cylGeo(0.12, 0.14, h, 8, x, y + h / 2, z));
+  out.steel.push(cylGeo(0.25, 0.2, 0.1, 8, x, y + h + 0.05, z));
+}
+function skylight(out, x, y, z, w = 1.8, d = 1.2) {      // 采光天窗：矮井壁 + 发光玻璃顶
+  out.parapet.push(boxGeo(w + 0.26, 0.26, d + 0.26, x, y + 0.13, z));
+  out.glass.push(boxGeo(w, 0.1, d, x, y + 0.29, z));
+}
+function solarRow(out, x, y, z, n = 3, alongX = true) {  // 太阳能板阵列（倾斜 + 支架）
+  for (let i = 0; i < n; i++) {
+    const p = new THREE.BoxGeometry(alongX ? 1.7 : 1.1, 0.06, alongX ? 1.1 : 1.7);
+    if (alongX) p.rotateX(-0.3); else p.rotateZ(0.3);
+    const o = (i - (n - 1) / 2) * 2.15;
+    p.translate(alongX ? x + o : x, y + 0.46, alongX ? z : z + o);
+    out.solar.push(p);
+    for (const s of [-0.6, 0.6]) out.steel.push(boxGeo(0.08, 0.4, 0.08, alongX ? x + o + s : x, y + 0.2, alongX ? z : z + o + s));
+  }
+}
+function planter(out, x, y, z, w, d) {                   // 屋顶绿化花池（池壁 + 绿篱 + 灌木球）
+  out.parapet.push(boxGeo(w, 0.46, d, x, y + 0.23, z));
+  out.green.push(boxGeo(w - 0.24, 0.3, d - 0.24, x, y + 0.56, z));
+  const n = Math.max(2, Math.round(Math.max(w, d) / 1.15));
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1) - 0.5;
+    const px = x + (w >= d ? t * (w - 0.85) : 0), pz = z + (w >= d ? 0 : t * (d - 0.85));
+    const sh = BufferGeometryUtils.mergeVertices(new THREE.IcosahedronGeometry(0.3 + (i % 2) * 0.07, 1));   // 合并顶点→带索引，才能与花池盒体合并
+    sh.translate(px, y + 0.88, pz); out.green.push(sh);
+  }
+}
+function mastAnt(out, x, y, z, h = 4.2) {                // 屋顶天线桅杆 + 航空障碍灯
+  out.steel.push(cylGeo(0.06, 0.12, h, 6, x, y + h / 2, z));
+  for (let i = 0; i < 3; i++) out.steel.push(boxGeo(0.75 - i * 0.16, 0.04, 0.04, x, y + h * 0.72 + i * 0.28, z));
+  const b = new THREE.SphereGeometry(0.09, 8, 6); b.translate(x, y + h + 0.07, z); out.beacon.push(b);
+}
+
 /* ═══════════════ 立面材质（3 套共享 · RepeatWrapping 让任意尺寸楼体窗格密度一致）═══════════════ */
 function makeFacadeMats(m) {
   const defs = [
@@ -108,43 +212,60 @@ function makeFacadeMats(m) {
 }
 
 /* ═══════════════ 楼体造型（局部坐标 · 原点为楼心）
- *   返回 { facade, trim, glass, neon, cols:[[x0,z0,x1,z1,h]], h, signY, signW, halfX, halfZ } ═══════════════ */
-function shapeGeo(style, h) {
-  const out = { facade: [], trim: [], glass: [], neon: [], cols: [], h, signY: 5.6, signW: 7.4, halfX: 10, halfZ: 10 };
+ *   返回 { facade, roof:[{g,kind,w,d,x,z,top}], trim, glass, neon, parapet, ac, steel, solar, green, beacon, cols, h, signY, signW, halfX, halfZ } ═══════════════ */
+function shapeGeo(style, h, roofKind = 'asphalt') {
+  const out = { facade: [], roof: [], trim: [], glass: [], neon: [], parapet: [], ac: [], steel: [], solar: [], green: [], beacon: [], cols: [], h, signY: 5.6, signW: 7.4, halfX: 10, halfZ: 10 };
   const add = (arr, g) => arr.push(g);
   if (style === 0) {
     // A 双子板楼 + 空中连廊
-    const w1 = 11, d1 = 9.5, w2 = 10, d2 = 9.5, off = 6.6;
-    add(out.facade, boxGeo(w1, h, d1, -off, h / 2, 0, true));
-    add(out.facade, boxGeo(w2, h * 0.82, d2, off, h * 0.41, 0, true));
+    const w1 = 11, d1 = 9.5, w2 = 10, d2 = 9.5, off = 6.6, h2 = h * 0.82;
+    add(out.facade, facadeBox(w1, h, d1, -off, h / 2, 0, out, roofKind));       // 主楼（顶面已剔除 → 由真实屋面承担）
+    add(out.facade, facadeBox(w2, h2, d2, off, h2 / 2, 0, out, roofKind));     // 副楼（略矮）
     add(out.trim, boxGeo(3.2, 2.2, 4.2, 0, h * 0.5, 0));                  // 空中连廊
     add(out.glass, boxGeo(3.4, 1.2, 3.6, 0, h * 0.5, 0));
-    add(out.trim, boxGeo(4.2, 2.2, 4.0, -off, h + 0.4, 0));               // 屋顶设备
-    add(out.trim, boxGeo(3.6, 1.8, 3.4, off, h * 0.82 + 0.2, 0));
-    add(out.trim, cylGeo(0.08, 0.2, 7, 6, -off, h + 4.5, 0));
+    add(out.trim, boxGeo(4.2, 2.2, 4.0, -off, h + 1.1, 0));               // 屋顶设备间（坐落在屋面上）
+    add(out.trim, boxGeo(3.6, 1.8, 3.4, off, h2 + 0.9, 0));
+    add(out.steel, cylGeo(0.08, 0.2, 7, 6, -off, h + 2.2 + 3.5, 0));      // 设备间顶天线
+    // 主楼屋面：女儿墙 + 空调 + 水箱 + 排气管
+    parapet(out, -off, 0, w1, d1, h, 0.95, true);
+    hvacBox(out, -off - 3.0, h, 2.7, Math.PI / 2, 0.95);
+    roofTank(out, -off + 3.1, h, 3.0, 0.62, 1.2);
+    ventStack(out, -off + 3.7, h, -3.4, 0.75); ventStack(out, -off + 2.6, h, -3.9, 0.6);
+    // 副楼屋面：女儿墙 + 空调 + 天窗 + 排气管
+    parapet(out, off, 0, w2, d2, h2, 0.9, true);
+    hvacBox(out, off - 2.9, h2, 3.0, 0, 0.95);
+    skylight(out, off + 2.7, h2, -2.9, 1.6, 1.1);
+    ventStack(out, off + 3.6, h2, 3.5, 0.7);
     add(out.glass, boxGeo(w1 + 0.3, 2.4, d1 + 0.3, -off, 2.6, 0));        // 裙楼橱窗
     add(out.glass, boxGeo(w2 + 0.3, 2.4, d2 + 0.3, off, 2.6, 0));
-    add(out.neon, boxGeo(w1 + 0.5, 0.18, 0.3, -off, h + 0.1, d1 / 2));
-    add(out.neon, boxGeo(w1 + 0.5, 0.18, 0.3, -off, h + 0.1, -d1 / 2));
-    add(out.neon, boxGeo(0.3, 0.18, d1 + 0.5, -off - w1 / 2, h + 0.1, 0));
-    add(out.neon, boxGeo(0.3, 0.18, d1 + 0.5, -off + w1 / 2, h + 0.1, 0));
-    add(out.neon, boxGeo(w2 + 0.5, 0.18, 0.3, off, h * 0.82 + 0.1, d2 / 2));
-    add(out.neon, boxGeo(w2 + 0.5, 0.18, 0.3, off, h * 0.82 + 0.1, -d2 / 2));
     add(out.neon, boxGeo(w1 + w2 + off * 2 + 1, 0.16, 0.28, 0, 4.0, d1 / 2 + 0.15));
     add(out.neon, boxGeo(w1 + w2 + off * 2 + 1, 0.16, 0.28, 0, 4.0, -d1 / 2 - 0.15));
     out.cols.push([-off - w1 / 2 - 0.4, -d1 / 2 - 0.3, -off + w1 / 2 + 0.4, d1 / 2 + 0.3, h]);
-    out.cols.push([off - w2 / 2 - 0.4, -d2 / 2 - 0.3, off + w2 / 2 + 0.4, d2 / 2 + 0.3, h * 0.82]);
+    out.cols.push([off - w2 / 2 - 0.4, -d2 / 2 - 0.3, off + w2 / 2 + 0.4, d2 / 2 + 0.3, h2]);
     out.signY = 5.6; out.signW = 7.4; out.halfX = off + w1 / 2 + 0.4; out.halfZ = d1 / 2 + 0.3;
   } else if (style === 1) {
-    // B 退台公寓（三级收分）
-    add(out.facade, boxGeo(19, h * 0.45, 19, 0, h * 0.225, 0, true));
-    add(out.facade, boxGeo(15, h * 0.33, 15, 0, h * 0.45 + h * 0.165, 0, true));
-    add(out.facade, boxGeo(11, h * 0.22, 11, 0, h * 0.78 + h * 0.11, 0, true));
-    add(out.trim, boxGeo(9.6, 0.5, 9.6, 0, h + 0.25, 0));
-    add(out.trim, boxGeo(3.8, 1.9, 3.6, 2.4, h + 1.4, -2.2));
-    add(out.trim, cylGeo(0.07, 0.16, 5.5, 6, -3.4, h + 3.2, 3.4));
+    // B 退台公寓（三级收分 · 逐级屋顶花园 / 露台）
+    const y1 = h * 0.45, y2 = h * 0.78;
+    add(out.facade, facadeBox(19, y1, 19, 0, y1 / 2, 0, out, roofKind));
+    add(out.facade, facadeBox(15, h * 0.33, 15, 0, y1 + h * 0.165, 0, out, roofKind));
+    add(out.facade, facadeBox(11, h * 0.22, 11, 0, y2 + h * 0.11, 0, out, roofKind));
+    add(out.trim, boxGeo(3.8, 1.9, 3.6, 2.4, h + 0.95, -2.2));            // 顶层设备间
+    add(out.steel, cylGeo(0.07, 0.16, 5.5, 6, -3.4, h + 2.75, 3.4));       // 天线
+    // 一级退台大露台：女儿墙 + 四边绿化花池
+    parapet(out, 0, 0, 19, 19, y1, 0.85, true);
+    planter(out, -8.55, y1, 0, 0.95, 5.2); planter(out, 8.55, y1, 0, 0.95, 5.2);
+    planter(out, 0, y1, -8.55, 5.2, 0.95); planter(out, 0, y1, 8.55, 5.2, 0.95);
+    // 二级退台：女儿墙 + 绿化花池
+    parapet(out, 0, 0, 15, 15, y2, 0.8, true);
+    planter(out, -6.65, y2, 0, 0.8, 4.2); planter(out, 6.65, y2, 0, 0.8, 4.2);
+    planter(out, 0, y2, -6.65, 4.2, 0.8); planter(out, 0, y2, 6.65, 4.2, 0.8);
+    // 顶层屋面：女儿墙 + 空调 + 天窗 + 排气管
+    parapet(out, 0, 0, 11, 11, h, 0.9, true);
+    hvacBox(out, -2.7, h, -2.6, 0, 0.9);
+    skylight(out, -2.6, h, 2.9, 1.6, 1.1);
+    ventStack(out, 3.5, h, 3.2, 0.7); ventStack(out, 2.4, h, 3.6, 0.55);
     add(out.glass, boxGeo(19.3, 2.4, 19.3, 0, 2.6, 0));
-    for (const [y, s, half] of [[h * 0.45 + 0.08, 15.4, 7.5], [h * 0.78 + 0.08, 11.4, 5.5]]) {
+    for (const [y, s, half] of [[y1 + 0.08, 15.4, 7.5], [y2 + 0.08, 11.4, 5.5]]) {
       add(out.neon, boxGeo(s, 0.16, 0.3, 0, y, half)); add(out.neon, boxGeo(s, 0.16, 0.3, 0, y, -half));
       add(out.neon, boxGeo(0.3, 0.16, s, half, y, 0)); add(out.neon, boxGeo(0.3, 0.16, s, -half, y, 0));
     }
@@ -155,30 +276,55 @@ function shapeGeo(style, h) {
   } else if (style === 2) {
     // C 转角 L 形楼
     const h1 = h, h2 = h * 0.78;
-    add(out.facade, boxGeo(20, h1, 9, 0, h1 / 2, -5.5, true));
-    add(out.facade, boxGeo(9, h2, 20, 5.5, h2 / 2, 0, true));
-    add(out.trim, boxGeo(4.4, 2.0, 3.6, -4.6, h1 + 0.2, -5.5));
-    add(out.trim, boxGeo(3.6, 1.8, 3.8, 5.5, h2 + 0.2, 3.4));
+    add(out.facade, facadeBox(20, h1, 9, 0, h1 / 2, -5.5, out, roofKind));
+    add(out.facade, facadeBox(9, h2, 20, 5.5, h2 / 2, 0, out, roofKind));
+    add(out.trim, boxGeo(4.4, 2.0, 3.6, -4.6, h1 + 1.0, -5.5));           // 设备间（落在屋面 A 上）
+    add(out.trim, boxGeo(3.6, 1.8, 3.8, 5.5, h2 + 0.9, 3.4));             // 设备间（落在屋面 B 上）
+    // 屋面 A（20×9 @ z=-5.5，高 h1）：女儿墙 + 空调 + 水箱 + 排气管
+    parapet(out, 0, -5.5, 20, 9, h1, 0.95, true);
+    hvacBox(out, 5.0, h1, -5.5, 0, 0.95);
+    roofTank(out, 7.9, h1, -7.6, 0.65, 1.25);
+    ventStack(out, 6.4, h1, -3.2, 0.75); ventStack(out, 5.3, h1, -3.1, 0.6);
+    // 屋面 B（9×20 @ x=5.5，高 h2）：女儿墙 + 空调 + 天窗 + 排气管（靠外一侧，避开高楼遮压区）
+    parapet(out, 5.5, 0, 9, 20, h2, 0.85, true);
+    hvacBox(out, 7.4, h2, 7.4, Math.PI / 2, 0.9);
+    skylight(out, 4.4, h2, 7.6, 1.6, 1.1);
+    ventStack(out, 2.3, h2, 5.4, 0.7); ventStack(out, 2.3, h2, 4.3, 0.55);
     add(out.glass, boxGeo(20.3, 2.4, 9.3, 0, 2.6, -5.5));
     add(out.glass, boxGeo(9.3, 2.4, 20.3, 5.5, 2.6, 0));
-    add(out.neon, boxGeo(20.5, 0.18, 0.3, 0, h1 + 0.1, -1));
-    add(out.neon, boxGeo(20.5, 0.18, 0.3, 0, h1 + 0.1, -10));
     add(out.neon, boxGeo(0.3, 0.18, 9.4, -10, h1 + 0.1, -5.5));
     add(out.neon, boxGeo(0.3, 0.18, 9.4, 10, h1 + 0.1, -5.5));
     add(out.neon, boxGeo(9.4, 0.18, 0.3, 5.5, h2 + 0.1, 10));
     add(out.neon, boxGeo(0.3, 0.18, 20.4, 10, h2 + 0.1, 0));
-    add(out.neon, boxGeo(0.3, 0.18, 20.4, 1, h2 + 0.1, 0));
     out.cols.push([-10.3, -10.3, 10.3, -0.7, h1]);
     out.cols.push([0.7, -10.3, 10.3, 10.3, h2]);
     out.signY = 5.7; out.signW = 7.2; out.halfX = 10.1; out.halfZ = 10.1;
   } else {
-    // D 裙楼 + 塔楼 + 屋顶设备
-    add(out.facade, boxGeo(20, 6.0, 20, 0, 3.0, 0, true));
-    add(out.facade, boxGeo(12.5, h - 6.0, 12.5, 0, 6.0 + (h - 6.0) / 2, 0, true));
-    add(out.trim, boxGeo(13.4, 0.6, 13.4, 0, h + 0.3, 0));
-    add(out.trim, boxGeo(11.6, 2.6, 11.6, 0, h + 1.9, 0));
-    add(out.trim, boxGeo(4.6, 1.8, 4.2, 0, h + 4.1, 0));
-    add(out.trim, cylGeo(0.09, 0.22, 8.5, 6, 0, h + 8.2, 0));
+    // D 裙楼 + 塔楼 + 屋顶设备（裙楼露台花园 / 塔楼设备层）
+    const TH = h - 6.0;
+    add(out.facade, facadeBox(20, 6.0, 20, 0, 3.0, 0, out, 'paver'));           // 裙楼（顶面 = 露台地砖）
+    add(out.facade, facadeBox(12.5, TH, 12.5, 0, 6.0 + TH / 2, 0, out, roofKind)); // 塔楼
+    for (const s of [-1, 1]) {                                               // 塔顶檐口圈（环形，不遮屋面）
+      add(out.trim, boxGeo(13.4, 0.6, 0.75, 0, h + 0.3, s * 6.32));
+      add(out.trim, boxGeo(0.75, 0.6, 11.9, s * 6.32, h + 0.3, 0));
+    }
+    add(out.trim, boxGeo(6.4, 2.4, 5.4, 0, h + 1.2, -2.6));                // 屋顶设备间
+    add(out.trim, boxGeo(4.6, 1.8, 4.2, 0, h + 3.3, -2.6));
+    add(out.steel, cylGeo(0.09, 0.22, 8.5, 6, 0, h + 6.75, -2.6));         // 桅杆
+    // 塔顶屋面：女儿墙霓虹 + 空调 + 水箱 + 排气管
+    hvacBox(out, 1.6, h, 3.6, 0, 0.9);
+    roofTank(out, 4.6, h, 4.2, 0.6, 1.15);
+    ventStack(out, -1.8, h, 4.2, 0.7); ventStack(out, -2.7, h, 4.6, 0.55);
+    add(out.neon, boxGeo(13.54, 0.09, 0.08, 0, h + 0.45, 6.72));
+    add(out.neon, boxGeo(13.54, 0.09, 0.08, 0, h + 0.45, -6.72));
+    add(out.neon, boxGeo(0.08, 0.09, 13.54, 6.72, h + 0.45, 0));
+    add(out.neon, boxGeo(0.08, 0.09, 13.54, -6.72, h + 0.45, 0));
+    // 裙楼屋面露台（y=6）：女儿墙 + 绿化花池 + 天窗 + 空调
+    parapet(out, 0, 0, 20, 20, 6.0, 0.8, true);
+    planter(out, -8.6, 6.0, 0, 1.0, 7.6); planter(out, 8.6, 6.0, 0, 1.0, 7.6);
+    planter(out, 0, 6.0, 8.6, 6.4, 1.0);
+    skylight(out, -3.4, 6.0, -8.55, 2.4, 1.3); skylight(out, 3.4, 6.0, -8.55, 2.4, 1.3);
+    hvacBox(out, 8.6, 6.0, 7.9, 0, 0.85); hvacBox(out, -8.6, 6.0, 7.9, 0, 0.85);
     add(out.glass, boxGeo(20.4, 3.0, 20.4, 0, 2.8, 0));
     for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) add(out.neon, boxGeo(0.22, h - 6, 0.22, sx * 6.3, 6 + (h - 6) / 2, sz * 6.3));
     add(out.neon, boxGeo(20.5, 0.2, 0.3, 0, 6.1, 10.1)); add(out.neon, boxGeo(20.5, 0.2, 0.3, 0, 6.1, -10.1));
@@ -193,7 +339,7 @@ function shapeGeo(style, h) {
  *  buildCityPlan(m)
  * ═══════════════════════════════════════════════════════════════════════════ */
 export function buildCityPlan(m) {
-  const stats = { clusters: 0, buildings: 0, plazas: 0, trees: 0, cols: 0 };
+  const stats = { clusters: 0, buildings: 0, plazas: 0, trees: 0, cols: 0, roofs: 0 };
   let field;
   try { field = buildClearField(m); } catch (e) { return { clusters: [], sites: [], info: () => stats }; }
   const { dist } = field;
@@ -221,6 +367,13 @@ export function buildCityPlan(m) {
   /* ── 共享材质 / 贴图 ── */
   const facMats = makeFacadeMats(m);
   const matTrim = new THREE.MeshStandardMaterial({ color: 0x262d38, roughness: 0.62, metalness: 0.38 });
+  // v4.29：屋顶细部材质（女儿墙 / 设备钢 / 空调 / 太阳能 / 屋顶绿化 / 航空障碍灯）
+  const matParapet = new THREE.MeshStandardMaterial({ color: 0x8a919c, roughness: 0.9, metalness: 0.05 });
+  const matSteel = new THREE.MeshStandardMaterial({ color: 0x8e98a4, roughness: 0.42, metalness: 0.7 });
+  const matAC = new THREE.MeshStandardMaterial({ color: 0xb6bcc4, roughness: 0.55, metalness: 0.35 });
+  const matSolar = new THREE.MeshStandardMaterial({ color: 0x112544, roughness: 0.2, metalness: 0.6, emissive: 0x0d2a55, emissiveIntensity: 0.35 });
+  const matGreen = new THREE.MeshStandardMaterial({ color: 0x3d6b3e, roughness: 0.95 });
+  const matBeacon = new THREE.MeshBasicMaterial({ color: 0xff3d4d });
   const matStone = new THREE.MeshStandardMaterial({ color: 0x70757f, roughness: 0.78, metalness: 0.12 });
   const matWood = new THREE.MeshStandardMaterial({ color: 0x7a5a3a, roughness: 0.78, metalness: 0.05 });
   const matTrunk = new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 0.9 });
@@ -245,7 +398,7 @@ export function buildCityPlan(m) {
     const cx = ct.x, cz = ct.z;
     const cg = new THREE.Group(); cg.name = 'ringCluster' + ci; cg.position.set(cx, 0, cz);
     const fm = facMats[ci % facMats.length];
-    const G_F = [], G_T = [], G_GL = [], G_NC = [];
+    const G_F = [], G_T = [], G_GL = [], G_NC = [], G_P = [], G_AC = [], G_ST = [], G_SL = [], G_GR = [], G_BC = [], G_RF = {};
     const blds = [];
 
     // ② 楼宇选址：从 12 个偏移里按 clear≥13m 选，彼此 ≥23m、离广场中心 ≥20m，最多 4 栋
@@ -267,12 +420,19 @@ export function buildCityPlan(m) {
     picked.forEach((p, bi) => {
       const style = (ci + bi) % 4;
       const h = [23, 28, 33, 39][style] + [0, 3, 6][(ci + bi) % 3];        // 每栋略有高差，形成错落天际线
-      const sg = shapeGeo(style, h);
+      const sg = shapeGeo(style, h, ROOF_KINDS[style][(ci * 3 + bi) % ROOF_KINDS[style].length]);
       const lx = p.x - cx, lz = p.z - cz;
       for (const g of sg.facade) { g.translate(lx, 0, lz); G_F.push(g); }
+      for (const r of sg.roof) { r.g.translate(lx, 0, lz); (G_RF[r.kind] = G_RF[r.kind] || []).push(r.g); stats.roofs++; }
       for (const g of sg.trim) { g.translate(lx, 0, lz); G_T.push(g); }
       for (const g of sg.glass) { g.translate(lx, 0, lz); G_GL.push(g); }
       for (const g of sg.neon) { g.translate(lx, 0, lz); G_NC.push(g); }
+      for (const g of sg.parapet) { g.translate(lx, 0, lz); G_P.push(g); }
+      for (const g of sg.ac) { g.translate(lx, 0, lz); G_AC.push(g); }
+      for (const g of sg.steel) { g.translate(lx, 0, lz); G_ST.push(g); }
+      for (const g of sg.solar) { g.translate(lx, 0, lz); G_SL.push(g); }
+      for (const g of sg.green) { g.translate(lx, 0, lz); G_GR.push(g); }
+      for (const g of sg.beacon) { g.translate(lx, 0, lz); G_BC.push(g); }
       // 碰撞盒（世界坐标） + 雷达矩形
       let rx0 = 1e9, rz0 = 1e9, rx1 = -1e9, rz1 = -1e9;
       for (const c of sg.cols) {
@@ -341,9 +501,17 @@ export function buildCityPlan(m) {
     addMesh(cg, pWood, matWood, true);
     // 楼体网格（按材质合并 → 每组团 4 个网格）
     addMesh(cg, G_F, fm.mat, true, true);
+    // v4.29：真实屋面（按屋面材质分组合并 → 每组团最多 4 个屋面料网格）+ 屋顶立体细部
+    for (const k in G_RF) addMesh(cg, G_RF[k], roofSurfaceMat(k), false, true);
     addMesh(cg, G_T, matTrim, true, true);
     addMesh(cg, G_GL, matGlass, false);
     addMesh(cg, G_NC, neonC, false);
+    addMesh(cg, G_P, matParapet, true, true);
+    addMesh(cg, G_AC, matAC, true, false);
+    addMesh(cg, G_ST, matSteel, true, false);
+    addMesh(cg, G_SL, matSolar, false, false);
+    addMesh(cg, G_GR, matGreen, true, false);
+    addMesh(cg, G_BC, matBeacon, false, false);
     m.group.add(cg);
     clusters.push({ x: cx, z: cz, clear: ct.c, buildings: blds, group: cg });
     sites.push({ kind: 'ringPlaza', x: cx, z: cz, c: ct.c });
@@ -366,6 +534,6 @@ export function buildCityPlan(m) {
   stats.sites = sites.length;
   return {
     clusters, sites,
-    info: () => ({ clusters: stats.clusters, buildings: stats.buildings, plazas: stats.plazas, trees: stats.trees, cols: stats.cols, list: sites.map((s) => ({ kind: s.kind, x: Math.round(s.x), z: Math.round(s.z), c: Math.round(s.c) })) }),
+    info: () => ({ clusters: stats.clusters, buildings: stats.buildings, plazas: stats.plazas, trees: stats.trees, cols: stats.cols, roofs: stats.roofs, list: sites.map((s) => ({ kind: s.kind, x: Math.round(s.x), z: Math.round(s.z), c: Math.round(s.c) })) }),
   };
 }

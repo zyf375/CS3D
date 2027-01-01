@@ -3934,3 +3934,54 @@ v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 Capsu
 ### 5. 版本号（5 处）
 
 `server.js` 顶注释（新增 v4.28 条目）+ `VERSION = '4.28'` → `package.json` `"version": "4.28.0"` + description → `start.js` 头注释 + 兜底 `'4.28'` → `public/index.html` `.tagline` 与 `<footer class="menu-foot">`。截图：`v428-screenshots/menu_gpu_bar_cpu.png`（软件渲染自动 CPU 极速 + 渲染条）、`menu_gpu_bar_sel.png`、`ingame_gpu_low.png`。
+
+---
+
+## 五十七、v4.29 城市建模优化 · 屋顶不再贴窗户贴图（`public/js/roofs.js` / `public/js/cityplan.js`）
+
+> 用户要求：优化城市建模，屋顶的贴图不要改为窗户，屋顶贴图有问题。
+
+### 1. 问题根因
+
+| 位置 | 旧做法 | 后果 |
+|---|---|---|
+| `cityplan.js` → `shapeGeo()` | 整栋楼用一个 `boxGeo(..., uv=true)` 盒体贴 `makeFacadeMats(m)`（立面窗户贴图） | BoxGeometry 的 **+Y 顶面也带窗户贴图**，中环新城 6 组团 20 余栋楼的屋顶全是窗户 |
+| `roofs.js` → `buildQualityRoofs()` | 屋面盖板 `deckGeo(w - 0.22, d - 0.22, …)` 比楼顶小一圈 | 主城 114 栋楼顶四周露出一圈窗户贴图边 |
+| `roofs.js` → `_blockRoofs()` | `deckGeo(w - 0.16, d - 0.16, …)` 同理 | 街区楼顶露窗边 |
+
+排查确认 `map.js` 主楼 / 外围塔、`shapes.js` 异形塔、`expansion.js` 体育场、`skyline.js` 等均无顶面贴窗问题；`districts.js block()` 本图 `blockRoofs = 0`。
+
+### 2. `roofs.js`：屋面材质/几何导出 + 盖子铺满
+
+- 新增导出 **`roofSurfaceMat(kind)`**：14 种真实屋面材质 —— `asphalt` 沥青 / `membrane` 卷膜 / `gravel` 碎石 / `metal` 金属 / `green` 绿化 / `tile` 瓦 / `slate` 石板 / `terracotta` 陶瓦 / `copper` 铜皮 / `deck` 木平台 / `checker` 棋盘格 / `tech` 技术屋面 / `rust` 防锈 / `paver` 铺装。
+- 新增导出 **`roofDeckGeo(w, d, kind)`**：整块铺满楼顶的屋面几何（含正确 UV 缩放）。
+- `buildQualityRoofs` 与 `_blockRoofs` 的盖板改为 **`deckGeo(w, d, kind)` 铺满**整栋楼顶，彻底盖住旧盒体的窗户顶面。
+
+### 3. `cityplan.js`：四种楼型重新建模（赛博朋克屋顶细部）
+
+- **`facadeBox()`**：立面 UV 缩放后按法线剔除 `+Y` 顶面三角并 `clearGroups()`，另用 `roofDeckGeo` 生成真实屋面平面并登记到 `out.roof`。
+- **`ROOF_KINDS`**：每种楼型 4 套屋面材质循环分配（A 卷膜/技术/碎石/沥青 · B 铺装/绿化/木平台/棋盘格 · C 碎石/石板/卷膜/棋盘格 · D 技术/卷膜/沥青/碎石）。
+- 新增屋顶细部：`parapet()` 女儿墙（四面墙＋压顶＋霓虹轮廓线）、`hvacBox()` 设备间/空调机组、`roofTank()` 屋顶水箱、`ventStack()` 通风管、`skylight()` 天窗、`solarRow()` 光伏板、`planter()` 屋顶花池（花池＋绿篱＋灌木球）、`mastAnt()` 避雷针/天线。
+- 四种楼型：
+  - **A 双子板楼**：主/副楼各自屋面＋设备间（抬到屋面之上）＋空调/水箱/通风管/天线。
+  - **B 退台公寓**：三级屋面各自一块；一、二级露台四边 `planter` 绿化花池；顶层空调＋天窗＋通风管（删除原来盖住顶面的 9.6×0.5×9.6 顶板）。
+  - **C 转角 L 形**：A、B 两块屋面分别布置设备，设备间抬到屋面之上。
+  - **D 裙楼＋塔楼**：裙楼铺装露台（女儿墙＋花池＋天窗＋空调），塔楼屋面＋环形檐口圈＋缩小的设备层＋桅杆。
+- 材质按组团合并：屋面按 `kind` 分组 `addMesh`，其余细部各自合并；`stats.roofs` 统计并写入 `info()`。
+- 绿化灌木球用 `BufferGeometryUtils.mergeVertices(IcosahedronGeometry)` 生成带索引几何，避免与盒体合并时 `mergeGeometries` 失败。
+
+### 4. 实测（无头 Chromium · SwiftShader · `low` 档）
+
+| 项目 | 结果 |
+|---|---|
+| 加载 | 0 pageerror、**0 console error** |
+| `cityplan.info()` | `clusters: 6`、`buildings: 21`、`plazas: 6`、`trees: 24`、`cols: 86`、`roofs: 48` |
+| `smallBlds`（未覆盖屋顶的小楼） | `[]` |
+| `roofStats` | `buildings: 114, blockRoofs: 0, meshes: 58`，14 种屋面 kind 全部出现（membrane 13 / slate 13 / terracotta 13 / deck 12 / gravel 12 / copper 11 …） |
+| 组团中「朝上、面积 > 1 且带贴图」的网格 | `[]`（已无任何屋顶窗户贴图） |
+| 观战相机实拍 | `v429-screenshots/final/final_*.png`：屋顶为真实屋面＋女儿墙＋设备间/空调/水箱/花池，近景 `final_roof_close.png` 可见退台公寓三级绿化露台 |
+| 修复前对比 | `v429-screenshots/pre/`、`v426-screenshots/cluster_0_top.png`（屋顶满是窗户） |
+
+### 5. 版本号（5 处）
+
+`server.js` 顶注释 + `VERSION = '4.29'` → `package.json` `"version": "4.29.0"` + description → `start.js` 头注释 + 兜底 `'4.29'` → `public/index.html` `.tagline` 与 `<footer class="menu-foot">`。

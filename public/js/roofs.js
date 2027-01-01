@@ -580,6 +580,10 @@ function deckGeo(w, d, tw, th) {
   return g;
 }
 
+/* v4.29：供 cityplan.js 等外部楼体复用同一套屋面材质与屋面几何（立面窗户贴图不再铺到屋顶） */
+export function roofSurfaceMat(kind) { return roofMat(KINDS[kind] ? kind : 'asphalt'); }
+export function roofDeckGeo(w, d, kind) { const k = KINDS[kind] || KINDS.asphalt; return deckGeo(w, d, k.tw, k.th); }
+
 /* 四坡屋顶（脊沿长边），UV 按世界米数 / tile 尺寸；eave 在 y=0，脊在 y=rise */
 function hipRoofGeo(w, d, rise, tw, th) {
   const pos = [], uvs = [];
@@ -735,7 +739,7 @@ export function buildQualityRoofs(m) {
     // ① 高质量屋面（世界米 UV，按材质合批）
     {
       const k = KINDS[cls.kind];
-      const geo = deckGeo(w - 0.22, d - 0.22, k.tw, k.th);
+      const geo = deckGeo(w, d, k.tw, k.th);   // v4.29：铺满整块楼顶（旧版缩 0.22 会在屋面四周露出一圈立面窗户贴图）
       batch.geo('roof:' + cls.kind, roofMat(cls.kind), geo, cx, top, cz);
     }
     // ② 周边收边：金属压条 + 内天沟
@@ -958,7 +962,7 @@ export function buildQualityRoofs(m) {
     blockCount++;
     const bx = x0 + w / 2, bz = z0 + d / 2;
     const k = KINDS.metal;
-    batch.geo('roof:metal', roofMat('metal'), deckGeo(w - 0.16, d - 0.16, k.tw, k.th), bx, h + 0.03, bz);
+    batch.geo('roof:metal', roofMat('metal'), deckGeo(w, d, k.tw, k.th), bx, h + 0.03, bz);
     // 咬合缝立棱（沿长边）
     const alongX = w >= d;
     const seams = Math.max(2, Math.round((alongX ? w : d) / 2.6));

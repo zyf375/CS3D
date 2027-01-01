@@ -11,6 +11,10 @@
  *  - v4.21：T 组织产业楼 —— 新建 public/js/indbuilding.js（8 种产业据点改为真正可进入的楼房：地坪 / 墙 / 玻璃门 / 窗 / 屋顶造型 / 招牌 / 旗帜 / 光柱 / 室外道具 / 室内陈设 / 核心终端 + 碰撞盒），terror.js 接入
  *  - v4.22：CPU 极速渲染 —— engine.js detectGPU() 自动识别软件渲染并默认切到 cpu 画质档；新建 public/js/cpufast.js（Standard/Phong → Lambert 降级、点光限流 3 盏、扫描跳过不可见子树）；新建 public/js/fastworld.js（静态合批按 40m 格子烘成顶点色大网格 + 大地图三角按格拆块 + 角色远近 LOD 替身（远景单网格、原模型移出场景图）+ 动态刚体道具融成单网格 + 可破坏墙件碎后重烘 + 小物件组/可破坏件/上层楼体距离与视锥剔除）；main.js 主循环在 cpu 档对重逻辑分频（2/3 帧一次，累加 dt）；culling.js cpu 档关闭自适应分辨率**
  *  - v4.23：毒品 / 戒断系统 + 掺毒假药 + CT 补偿 —— status.js 新增 high_coke / high_meth / high_heroin / withdraw / nausea 与 DRUGS 表；items.js 新增可卡因 / 冰毒 / 海洛因 / 纳洛酮 / 掺毒止痛药（按阵营显示：T 识破 ⚠，CT 伪装成普通止痛药），T 产业楼室内加黑帮补给柜；player.js 毒瘾窗口 / 戒断到期（恶心 · 眩晕 · 掉血）· 复吸缓解 · CT 制式火力（伤害 +15% / 射速 +10% / 备弹 +40%）；copbuddy.js CT 城内警力支援（按 J 呼叫巡警跟班，最多 4 名）
+ *  - v4.29：城市建模优化 · 屋顶不再贴窗户贴图 —— 根治「中环新城组团楼顶铺成立面窗户」：
+ *    · public/js/roofs.js：新增导出 roofSurfaceMat(kind) / roofDeckGeo(w,d,kind)（14 种真实屋面：沥青 asphalt / 卷膜 membrane / 碎石 gravel / 金属 metal / 绿化 green / 瓦 tile / 石板 slate / 陶瓦 terracotta / 铜皮 copper / 木平台 deck / 棋盘格 checker / 技术屋面 tech / 防锈 rust / 铺装 paver）；buildQualityRoofs 与 _blockRoofs 的屋面盖板由「比楼顶小一圈（露窗边）」改为 deckGeo(w,d) 铺满整个楼顶，主城 114 栋 + 外围塔顶边角不再露出窗户贴图
+ *    · public/js/cityplan.js：全部 4 种楼型改用 facadeBox() —— 立面按法线剔除 +Y 顶面三角、清空分组，另用 roofDeckGeo 铺真实屋面（每栋按楼型循环分配 ROOF_KINDS 屋面材质）；新增屋顶细部：女儿墙 parapet()（四面墙＋压顶＋霓虹轮廓线）、设备间 hvacBox()、屋顶水箱 roofTank()、通风管 ventStack()、天窗 skylight()、光伏板 solarRow()、屋顶花园 planter()（花池＋绿篱＋灌木球）、避雷针/天线 mastAnt()；A 双子板楼 / B 退台公寓（三级屋面＋露台花园）/ C 转角 L 形（两块屋面）/ D 裙楼＋塔楼（裙楼露台花园＋塔楼屋面＋环形檐口）重新建模；材质按组团合并网格（屋面按材质 kind 分别合并），stats.roofs 统计
+ *    · 实测：cityplan roofs 46~48 块屋面；全城 114 栋屋顶全覆盖；组团中「朝上且带贴图的网格」= []；0 pageerror / 0 console error
  *  - v4.28：GPU 渲染 + 首页渲染控制条 —— 新建 public/js/gpu.js（probeGPU 双上下文探测：failIfMajorPerformanceCaveat 硬加速探针 + WEBGL_debug_renderer_info 显卡名，识别 SwiftShader / llvmpipe 等软件渲染，分级 soft / integrated / discrete，读 WebGPU · 最大纹理 · 各向异性 · 核数 · 内存，给出显卡简称、推荐画质与状态文案）
  *    · engine.js：QUALITY_PRESETS 增加 gpu 标志与 shadowEvery 阴影节流（GPU 中/高 每 2 帧刷新一次阴影，CPU 档关闭阴影、不再每帧重画级联阴影贴图）；修旧 bug（读 localStorage 的 cs3d_quality 而非 quality，用户选过的档不再被软件渲染检测覆盖）；WebGLRenderer 加 desynchronized:true、checkShaderErrors=false、shadowMap.autoUpdate=false；新增 renderInfo()
  *    · main.js：applyRender() 统一切档（engine / 剔除视距与分辨率 / cpufast 材质降级 / fastworld / body.cpu-mode / 渲染条同步 / 对局内通告）；首页顶部渲染条 #gpu-bar（GPU 渲染 / CPU 极速切换、4 档画质按钮、显卡状态灯与名称、推荐档位）；「实测帧率 · 自动选画质」逐档实测 1 秒选最优（≥45fps 里取最高 GPU 档，都不过取最高 FPS，GPU 档 <10fps 自动退 CPU）；主菜单背景改为隔帧渲染；F10 调试 HUD 增加渲染档 / 阴影节流 / 显卡行；index.html + style.css 新增渲染条与下拉框同步
@@ -47,7 +51,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { LanDiscovery } = require('./lan-discovery');
 
-const VERSION = '4.28';
+const VERSION = '4.29';
 const PORT = parseInt(process.env.PORT || '8090', 10);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const TICK_MS = 50;               // 20Hz 逻辑帧
