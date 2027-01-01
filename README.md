@@ -4933,3 +4933,37 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 - 网络协议、`save.js` 快照格式未改；`cs3d_story_v26` 旧存档自动迁移（通关旧终章的直接补到第 7 章），未通关旧存档不受影响。
 - 前 6 章的目标 / 敌人 / 坐标除第六章终局改写外全部保持 v4.42 数据；`keepPos` 不传送与原地复活逻辑不变。
 - 新增逻辑均为纯 JS 状态机与既有字幕 / HUD / 光柱组件复用，无新增渲染资源。
+
+---
+
+## 七十二、v4.44 贴花残留清理（玻璃碎清裂纹 · 贴花归属系统）
+
+> **问题**：玻璃首击打裂时会在玻璃面上生成裂纹贴花（`effects.decal(..., 'crack')`），但玻璃整扇打碎后只是隐藏了玻璃实例（`hideGlassInstance`），贴花池里的裂纹仍留在窗框上；同理，墙体分阶段裂纹、弹孔在墙体 / 掩体 / 道具被炸毁打碎后也会浮在半空，塌楼后上层贴花同样残留。
+
+### 1. 改动内容
+
+| 文件 | 改动 |
+| --- | --- |
+| `public/js/effects.js` | 贴花池新增**归属**：`decal(point, normal, type, scale, owner)` 在 `mesh.userData` 记录 `decalType` / `decalOwner`（槽位被环形复用时自动覆盖，不串台）；新增 `clearDecalsByOwner(owner)`（按宿主清除，如玻璃件 / 破坏件 / 道具）与 `clearDecalsInBox(box, pad, types)`（按空间范围清除，默认不误伤地面 `scorch` 焦痕）；`impact()` 改为返回本次生成的弹孔网格（无贴花时返回 `null`）；`clear()` 重置时一并清空归属 |
+| `public/js/destruct.js` | `_crackGlass()` 与 `damage()` 分阶段裂纹的 `decal()` 调用都传入 `piece` 作为 owner；`destroy(piece)` 开头（玻璃分支与非玻璃分支共用）先 `clearDecalsByOwner(piece)` 再按 `piece.box` 外扩 0.08m 做空间兜底清理 —— 玻璃整扇碎后裂纹立即消失，墙体 / 路障 / 掩体 / 阵地建筑被毁时裂纹与弹孔同步移除（本端与 `remote` 远端复现同一路径）；`collapse(bld)` 在拆除上层楼体后对该范围（`x0-ex..x1+ex, z0-ex..z1+ex, y≥H1-0.45`）调用 `clearDecalsInBox`，清掉上层墙面 / 窗面的残留贴花 |
+| `public/js/player.js` | 子弹穿墙入口、命中世界（墙体破坏件 / 木箱油桶道具）、近战命中三处：把 `effects.impact()` 返回的弹孔贴花登记到对应宿主（`box.destr` 或 `dyn.ref`），宿主随后被销毁时即可按归属精确清除 |
+| `public/js/hazard.js` | 爆炸破片命中场景的 `impact()`：若该破坏件已被这一发破片打碎，直接隐藏本次弹孔不留贴花；否则登记归属 |
+| `public/js/main.js` | `physics.onPropBreak`：木箱 / 高箱 / 油桶被打碎时先 `clearDecalsByOwner(pr)`，再按道具当前位置包围盒做一次空间兜底清理（覆盖跳弹等未登记归属的弹孔） |
+
+### 2. 测试记录（无头 Chromium + SwiftShader，`/tmp/v444/t1.py`，0 pageerror）
+
+| 项目 | 结果 |
+| --- | --- |
+| 语法 | `node --check`：`effects.js` / `destruct.js` / `player.js` / `hazard.js` / `main.js` 全过 |
+| 玻璃裂纹 | `_crackGlass` 后可见贴花 +1 且 `decalOwner === glass`、`decalType === 'crack'`；`destroy(glass)` 后该 owner 无可见贴花，玻璃包围盒附近残留 0 片 |
+| 墙体裂纹 + 弹孔 | 先贴弹孔再打到 60% 血触发分阶段裂纹：摧毁前包围盒附近为 `["hole","crack"]`；`destroy(wall)` 后残留 `[]`，owner 已清 |
+| 道具弹孔 | 木箱/油桶贴弹孔 → `physics.damageProp(prop, 9999)` 打碎后该道具及其弹孔无可见残留 |
+| 塌楼 | 在上层放 `crack` + `hole`、地面放 `hole` 作对照：`collapse()` 后上层两片均隐藏，地面 `hole` 保留（不误伤） |
+| 归属池 | `clearDecalsByOwner(fakeOwner)` 精确返回 1；贴花池长度保持 140（池化无泄漏） |
+| 版本号 | 6 处升 4.44：`server.js`（顶注释 + `VERSION='4.44'`）、`package.json` / `package-lock.json`（4.44.0 + description）、`start.js`（兜底 `'4.44'`）、`public/index.html`（tagline / footer / 关于段落）、`electron/main.js`（头注释 + `CLIENT_VER='4.44'`）、`electron/preload.js`（`version: '4.44'`） |
+
+### 3. 兼容性说明
+
+- 贴花池容量、纹理、材质未变，仅新增 1 个 `userData` 字段与两个清理方法；网络协议与存档格式未改。
+- `effects.impact()` 返回值由 `undefined` 改为弹孔网格 / `null`，原有不接返回值的调用方不受影响。
+- 地面焦痕 `scorch`（C4 / 爆炸 / 燃烧）与地面血泊按设计长期保留，不在清理范围内。

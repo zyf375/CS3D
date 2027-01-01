@@ -79,7 +79,8 @@ export class DestructSystem {
     const gx = (b.minX + b.maxX) / 2, gy = (b.minY + b.maxY) / 2, gz = (b.minZ + b.maxZ) / 2;
     let pt = point, nr = normal;
     if (!pt || !nr) { const f = this._faceOf(b, gx, gy, gz); pt = f.point; nr = f.normal; }
-    if (this.effects && this.effects.decal) { try { this.effects.decal(pt, nr, 'crack', 0.42 + Math.random() * 0.22); } catch (e) {} }
+    // v4.44：裂纹贴花归属该玻璃件 -> 整扇碎时随件清除，不再残留在窗框上
+    if (this.effects && this.effects.decal) { try { this.effects.decal(pt, nr, 'crack', 0.42 + Math.random() * 0.22, piece); } catch (e) {} }
     // 首击：少量玻璃星屑（不整扇爆光）
     if (this.effects && this.effects._sparks) { try { this.effects._sparks(pt, nr, 8, 0xd6f3ff, 3.6, true); } catch (e) {} }
     if (this.effects && this.effects._puff) { try { this.effects._puff(pt, [nr[0] * 0.3, 0.3, nr[2] * 0.3], 0xcfeaff, 2, 0.45, 0.35); } catch (e) {} }
@@ -150,11 +151,11 @@ export class DestructSystem {
       const f = (opts.point && opts.normal) ? { point: opts.point, normal: opts.normal } : this._faceOf(b, cx, cy, cz);
       if (this.effects && this.effects.decal) {
         try {
-          this.effects.decal(f.point, f.normal, 'crack', (0.5 + stage * 0.34) * sizeK);
+          this.effects.decal(f.point, f.normal, 'crack', (0.5 + stage * 0.34) * sizeK, piece);
           // 二阶段再叠一条交叉裂纹
           if (stage >= 2) {
             this.effects._tmpO.rotation.z = Math.random() * 3.14;
-            this.effects.decal(f.point, f.normal, 'crack', (0.46 + Math.random() * 0.3) * sizeK);
+            this.effects.decal(f.point, f.normal, 'crack', (0.46 + Math.random() * 0.3) * sizeK, piece);
           }
         } catch (e) {}
       }
@@ -176,6 +177,11 @@ export class DestructSystem {
     if (!piece || piece.destroyed) return;
     piece.destroyed = true; piece.hp = 0;
     const b = piece.box;
+    // 0) v4.44：清掉附着在该件上的裂纹 / 弹孔贴花 —— 玻璃碎后裂纹不残留窗框，墙体 / 路障 / 掩体 / 阵地建筑炸毁后裂痕与弹孔一并消失
+    if (this.effects) {
+      if (this.effects.clearDecalsByOwner) this.effects.clearDecalsByOwner(piece);
+      if (this.effects.clearDecalsInBox) this.effects.clearDecalsInBox(b, 0.08);
+    }
     // 1) 地图 AABB 碰撞移除
     const ci = this.map.colliders.indexOf(b);
     if (ci >= 0) this.map.colliders.splice(ci, 1);
@@ -265,6 +271,10 @@ export class DestructSystem {
       if (ch.position.y < yMin) continue;
       g.remove(ch);
       if (ch.geometry && ch.geometry.dispose) ch.geometry.dispose();
+    }
+    // v4.44：塌掉的上层楼体范围内，墙上 / 窗上的裂纹与弹孔贴花一并清除（不残留浮空）
+    if (this.effects && this.effects.clearDecalsInBox) {
+      try { this.effects.clearDecalsInBox({ minX: bld.x0 - ex, maxX: bld.x1 + ex, minY: H1 - 0.45, maxY: 1e6, minZ: bld.z0 - ex, maxZ: bld.z1 + ex }, 0.25); } catch (e) {}
     }
     for (let i = this.map.colliders.length - 1; i >= 0; i--) {
       const c = this.map.colliders[i];

@@ -183,8 +183,11 @@ export class Effects {
   _addFx(fn, life, onEnd) { const o = { t: 0, life, fn, onEnd }; this.fxExtra.push(o); return o; }
 
   /* ------------------------------ 贴花 ------------------------------ */
-  decal(point, normal, type = 'hole', scale = 0.13) {
+  // v4.44：贴花归属（owner）—— 贴在可破坏件 / 载具 / 道具上的贴花随宿主销毁一起清除，不留浮空残留
+  decal(point, normal, type = 'hole', scale = 0.13, owner = null) {
     const m = this.decals[this.decalIdx++ % this.decalMax];
+    m.userData.decalType = type;
+    m.userData.decalOwner = owner || null;
     // v4.31：贴花类型扩展 —— hole 弹孔 / scorch 焦痕 / crack 裂纹（金属砖石开裂 · 玻璃首击）
     m.material.map = type === 'scorch' ? this.tex.scorch : type === 'crack' ? this.tex.crack : this.tex.hole;
     // 裂纹为白色叠加（贴花材质为 normal blending），玻璃裂纹带冷蓝；焦痕保持默认深色
@@ -200,19 +203,49 @@ export class Effects {
     const s = scale * (0.8 + Math.random() * 0.45);
     m.scale.set(s, s, s);
     m.visible = true;
+    return m;
+  }
+
+  /* v4.44：按归属清除贴花（玻璃 / 墙体 / 道具被摧毁 → 对应裂纹与弹孔一并消失） */
+  clearDecalsByOwner(owner) {
+    if (!owner) return 0;
+    let n = 0;
+    for (const m of this.decals) {
+      if (m.visible && m.userData && m.userData.decalOwner === owner) {
+        m.visible = false; m.userData.decalOwner = null; n++;
+      }
+    }
+    return n;
+  }
+  /* v4.44：按空间范围清除贴花（塌楼时清掉上层残留的裂纹 / 弹孔；types 为空表示不限类型，但默认不误伤地面焦痕） */
+  clearDecalsInBox(b, pad = 0.1, types = null) {
+    if (!b) return 0;
+    const x0 = b.minX - pad, x1 = b.maxX + pad, y0 = b.minY - pad, y1 = b.maxY + pad, z0 = b.minZ - pad, z1 = b.maxZ + pad;
+    let n = 0;
+    for (const m of this.decals) {
+      if (!m.visible) continue;
+      const t = m.userData && m.userData.decalType;
+      if (types && !types.includes(t)) continue;
+      if (!types && t === 'scorch') continue;
+      const p = m.position;
+      if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1 && p.z >= z0 && p.z <= z1) {
+        m.visible = false; if (m.userData) m.userData.decalOwner = null; n++;
+      }
+    }
+    return n;
   }
 
   /* ------------------------------ 命中反馈 ------------------------------ */
   impact(point, normal, mat, kind = 'bullet') {
     // v3.9：打到肉（布娃娃 / 断肢）→ 血雾血滴
-    if (mat === 'flesh') { this.bloodSpray(point, normal, {}); return; }
+    if (mat === 'flesh') { this.bloodSpray(point, normal, {}); return null; }
     // v3.8：玻璃 —— 不贴弹孔，爆出冷白色玻璃星屑
     if (mat === 'glass') {
       this._sparks(point, normal, 14, 0xcdf2ff, 4.8);
       this._puff(point, normal, 0xcfeeff, 1, 0.32, 0.35);
-      return;
+      return null;
     }
-    this.decal(point, normal, 'hole', 0.12);
+    const dc = this.decal(point, normal, 'hole', 0.12);
     const n = normal;
     if (mat === 'metal' || mat === 'container') {
       this._sparks(point, n, 10, 0xffd080, 5.5);
@@ -223,6 +256,7 @@ export class Effects {
       this._puff(point, n, 0xcbb690, 2, 0.5);
       this._sparks(point, n, 2, 0xffe0a0, 2.0);
     }
+    return dc;
   }
 
   /* ------------------------------ v3.8：玻璃整扇碎裂的闪光 + 冷白星屑 ------------------------------ */
@@ -844,7 +878,7 @@ export class Effects {
   clear() {
     for (const o of this.fxExtra) { if (o.onEnd) { try { o.onEnd(o); } catch (e) {} } }
     this.fxExtra = [];
-    for (const d of this.decals) d.visible = false;
+    for (const d of this.decals) { d.visible = false; if (d.userData) d.userData.decalOwner = null; }
     this.bitList.length = 0; this.bitPoints.geometry.setDrawRange(0, 0);
     for (const b of this.bloodDecals) b.visible = false;
     this._moteInit = false;

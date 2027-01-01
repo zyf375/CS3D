@@ -296,6 +296,13 @@ async function boot() {
   };
   // v3.8：木箱 / 高箱 / 油桶被子弹或爆炸打碎 → 材质破裂声 + 烟尘（碎片由 physics 生成）
   G.physics.onPropBreak = (pr, t, dir) => {
+    // v4.44：木箱 / 油桶被打碎 -> 清除贴在其上的弹孔贴花，不留浮空
+    if (G.effects) {
+      try {
+        if (G.effects.clearDecalsByOwner) G.effects.clearDecalsByOwner(pr);
+        if (G.effects.clearDecalsInBox) G.effects.clearDecalsInBox({ minX: t.x - (pr.hx || 0.5), maxX: t.x + (pr.hx || 0.5), minY: 0, maxY: t.y + (pr.hy || 0.5), minZ: t.z - (pr.hz || 0.5), maxZ: t.z + (pr.hz || 0.5) }, 0.12);
+      } catch (e) {}
+    }
     const wood = pr.mat !== 'metal';
     G.sfx.spatial(wood ? 'break_wood' : 'break_metal', t.x, Math.max(0.3, t.y), t.z, { vol: 0.9, maxDist: 55 });
     if (G.effects && G.effects.smokeCloud) G.effects.smokeCloud([t.x, Math.max(0.4, t.y), t.z], wood ? 1.7 : 1.2, 5);

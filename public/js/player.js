@@ -1280,14 +1280,20 @@ export class Player {
       }
       // 穿墙入口贴花（v3.8：穿透的玻璃同样整扇碎 → 打穿玻璃后窗洞可翻越）
       for (const w of res.walls) {
-        this.effects.impact(w.point, w.normal, w.mat);
+        const wDecal = this.effects.impact(w.point, w.normal, w.mat);
+        if (wDecal && w.box && w.box.destr) wDecal.userData.decalOwner = w.box.destr;   // v4.44：墙体弹孔归属该破坏件
         if (this.destruct && w.box && w.box.destr && !w.box.destr.destroyed) {
           // v4.31：穿透路径上的窗玻璃 / 木板也按 玻璃两段碎 / 分阶段裂痕 处理（传命中点与法线）
           this.destruct.bulletHit(w.box.destr, def, w.point, w.normal);
         }
       }
       if (res.kind === 'world') {
-        this.effects.impact(res.hit.point, res.hit.normal, res.hit.mat);
+        const hitDecal = this.effects.impact(res.hit.point, res.hit.normal, res.hit.mat);
+        // v4.44：弹孔贴花归属被击中的破坏件 / 木箱油桶道具 -> 宿主被打碎时贴花一并清除，不留浮空弹孔
+        if (hitDecal) {
+          if (res.hit && res.hit.box && res.hit.box.destr) hitDecal.userData.decalOwner = res.hit.box.destr;
+          else if (res.dyn && res.dyn.kind === 'prop' && res.dyn.ref) hitDecal.userData.decalOwner = res.dyn.ref;
+        }
         // 子弹动量推动动态刚体（木箱/油桶会被打得抖动/缓慢滑动）+ v3.8 受弹伤害（打够直接劈裂 / 压扁）
         if (res.dyn && res.dyn.kind === 'prop') {
           const s = (def.damage || 10) * (pellets > 1 ? 0.5 : 0.5);
@@ -1630,7 +1636,8 @@ export class Player {
       this.sfx.play('knife_hit', { vol: 0.9 });
       this._reportHit(ph.id, dmg, ph.part, def, ph.point, ph.remote, dmg, ph.part === 'head');
     } else if (mh) {
-      this.effects.impact(mh.point, mh.normal, mh.mat);
+      const mDecal = this.effects.impact(mh.point, mh.normal, mh.mat);
+      if (mDecal && mh.box && mh.box.destr) mDecal.userData.decalOwner = mh.box.destr;   // v4.44：近战弹痕归属破坏件
       // v3.8：军刀可以一刀劈碎窗玻璃 / 砍坏掩体
       if (this.destruct && mh.box && mh.box.destr) this.destruct.bulletHit(mh.box.destr, { damage: heavy ? 34 : 18, pen: heavy ? 1.1 : 0.7, type: 'melee' }, mh.point, mh.normal);
     }

@@ -343,7 +343,15 @@ export class HazardSystem {
         if (mh.box && mh.box.destr && this.destruct && !mh.box.destr.destroyed) {
           try { this.destruct.damage(mh.box.destr, P.fragDmg * 1.4, { src: 'frag', point: hp, normal: nrm, silentNet: spec.remote }); } catch (e) {}
         }
-        if (i < 12) { try { this.effects.impact(hp, nrm, mh.mat); } catch (e) {} }
+        if (i < 12) {
+          try {
+            const fDecal = this.effects.impact(hp, nrm, mh.mat);
+            if (fDecal && mh.box && mh.box.destr) {
+              if (mh.box.destr.destroyed) fDecal.visible = false;   // v4.44：破片已经把墙打碎就不再留弹孔
+              else fDecal.userData.decalOwner = mh.box.destr;
+            }
+          } catch (e) {}
+        }
       }
     }
     this.stats.fragHits += hits;
