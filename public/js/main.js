@@ -25,6 +25,7 @@ import { CpuFast } from './cpufast.js';   // v4.22：CPU 极速渲染优化器�
 import { SaveSystem } from './save.js';   // v4.25：单机 / 故事模式存档（自动 · 快速 F5/F8 · 3 手动槽位）
 import { CullSystem, setActiveCull } from './culling.js';   // v4.20：渲染剔除（InstancedMesh 空间分块 + 视锥/距离剔除 + 自适应分辨率）   // v4.17：列车乘坐（地铁 1/2 号线 + 有轨电车 T1 + 复古蒸汽观光火车 S1）
 import { FastWorld } from './fastworld.js';   // v4.22：极速世界（角色 LOD + 静态合批 + 可破坏件/小物件视距剔除）
+import { probeGPU, recommendQuality, gpuStatusText, GPU_QUALITIES, QUALITY_LABEL } from './gpu.js';   // v4.28：GPU 渲染探测 / 画质推荐 / 首页渲染条
 import { DestructSystem } from './destruct.js';   // v2.0：可破坏场景
 import { BuildSystem } from './build.js';        // v2.0：搭建掩体
 import { StorySystem } from './story.js';         // v2.6：故事模式《黑箱档案》
@@ -60,6 +61,99 @@ const G = {
   spec: false, spectator: null,                                   // v3.3：观战模式（spec 席位 + 观战相机）
 };
 
+/* ══════════════════════ v4.28：GPU 渲染 / 首页画质调整（顶部渲染条 + 实测帧率自动选档） ══════════════════════ */
+let _bench = { on: false, queue: [], idx: 0, settleUntil: 0, measStart: 0, frames: 0, results: [] };
+
+// 统一切换画质：GPU 档（low / medium / high / ultra）或 CPU 极速档（cpu）→ 引擎 / 剔除 / CPU 降级 / 极速世界 / 首页 UI 全部同步
+function applyRender(key, opts = {}) {
+  if (!G.engine || !key) return;
+  const k = (key === 'cpu' || GPU_QUALITIES.includes(key)) ? key : G.quality;
+  if (k !== 'cpu') G._gpuQ = k;
+  LS.set('quality', k);
+  G.engine.setQuality(k);
+  G.quality = G.engine.qualityKey;
+  if (G.cull) { G.cull.setQuality(k); G.cull._resScale = 1; G.cull._applyRes(); }   // v4.20：剔除视距 + 自适应分辨率随画质档位
+  document.body.classList.toggle('cpu-mode', k === 'cpu');
+  if (G.cpu) G.cpu.setEnabled(k === 'cpu');   // v4.22：材质降级 / 点光限流随画质档位开关
+  if (G.fast) G.fast.refresh();               // v4.22：极速世界参数随画质档位切换
+  syncGpuBar();
+  if (!opts.silent && G.active && G.hud) G.hud.notify(k === 'cpu' ? '⚡ 已切到 CPU 极速档（软件渲染 · 5~10+ FPS）' : `🖥 已切到 GPU 渲染 · 画质：${QUALITY_LABEL[k]}`, 'info');
+}
+
+// 刷新首页渲染条（模式按钮 / 画质按钮 / GPU 状态 / 下拉框同步）
+function syncGpuBar() {
+  const bar = $('gpu-bar'); if (!bar) return;
+  const q = G.quality, cpu = q === 'cpu';
+  bar.dataset.mode = cpu ? 'cpu' : 'gpu';
+  bar.querySelectorAll('#render-mode-btns button').forEach((b) => b.classList.toggle('on', (b.dataset.mode === 'cpu') === cpu));
+  bar.querySelectorAll('#gpu-quality-btns button').forEach((b) => { b.classList.toggle('on', !cpu && b.dataset.q === q); b.classList.toggle('dim', cpu); });
+  const sel = $('quality-select'); if (sel && [...sel.options].some((o) => o.value === q)) sel.value = q;
+  const p = G.gpu || {};
+  const st = gpuStatusText(p, q);
+  const dot = $('gpu-dot'), nm = $('gpu-name');
+  if (dot) dot.className = 'gpu-dot ' + st.cls;
+  if (nm) nm.textContent = st.text;
+  const rb = $('gpu-reco'); if (rb) { const rq = recommendQuality(p); rb.textContent = '推荐：' + (rq === 'cpu' ? 'CPU 极速' : 'GPU · ' + QUALITY_LABEL[rq]); }
+}
+
+function setupGpuBar() {
+  if (!G.gpu) G.gpu = (G.engine && G.engine.gpu) || probeGPU();
+  document.querySelectorAll('#render-mode-btns button').forEach((b) => b.addEventListener('click', () => {
+    if (b.dataset.mode === 'cpu') { applyRender('cpu'); return; }
+    let want = G._gpuQ;
+    if (!want) { const r = recommendQuality(G.gpu); want = (r === 'cpu' || !GPU_QUALITIES.includes(r)) ? 'high' : r; }
+    applyRender(want);
+  }));
+  document.querySelectorAll('#gpu-quality-btns button').forEach((b) => b.addEventListener('click', () => applyRender(b.dataset.q)));
+  const bb = $('btn-bench'); if (bb) bb.addEventListener('click', runAutoBench);
+  syncGpuBar();
+}
+
+// 首页「实测帧率 · 自动选画质」：逐个档位试跑 1 秒，按实测 FPS 选「≥45 FPS 里画质最高的档」，都不达标就选 FPS 最高的（GPU 档 <10 FPS 自动退 CPU 极速）
+function runAutoBench() {
+  if (_bench.on || !G.engine) return;
+  const p = G.gpu || {};
+  const cur = G.quality;
+  const base = (p.tier === 'soft') ? ['cpu', 'low'] : ['high', 'medium', 'low', 'ultra'];
+  const order = base.includes(cur) ? base : [cur, ...base];
+  _bench = { on: true, queue: order, idx: 0, settleUntil: 0, measStart: 0, frames: 0, results: [] };
+  const bb = $('btn-bench'); if (bb) { bb.disabled = true; bb.classList.add('busy'); }
+  _benchNext();
+}
+function _benchNext() {
+  const tip = $('bench-tip');
+  if (_bench.idx >= _bench.queue.length) { _benchDone(); return; }
+  const key = _bench.queue[_bench.idx];
+  applyRender(key, { silent: true });
+  _bench.settleUntil = performance.now() + 500; _bench.measStart = 0; _bench.frames = 0;
+  if (tip) tip.textContent = `⏱ 实测中 ${_bench.idx + 1}/${_bench.queue.length}：${key === 'cpu' ? 'CPU 极速' : 'GPU · ' + QUALITY_LABEL[key]}…`;
+}
+function _benchTick(now) {
+  if (!_bench.on || now < _bench.settleUntil) return;
+  if (!_bench.measStart) { _bench.measStart = now; _bench.frames = 0; return; }
+  _bench.frames++;
+  const el = now - _bench.measStart;
+  if (el >= 1000) {
+    _bench.results.push({ key: _bench.queue[_bench.idx], fps: Math.round(_bench.frames * 1000 / el * 10) / 10 });
+    _bench.idx++; _benchNext();
+  }
+}
+function _benchDone() {
+  _bench.on = false;
+  const bb = $('btn-bench'); if (bb) { bb.disabled = false; bb.classList.remove('busy'); }
+  const R = _bench.results, tip = $('bench-tip');
+  if (!R.length) { if (tip) tip.textContent = '测速失败，请重试'; return; }
+  let pick = R[0].key;
+  const good = R.filter((r) => r.fps >= 45);
+  if (good.length) { good.sort((a, b) => (GPU_QUALITIES.indexOf(b.key) - GPU_QUALITIES.indexOf(a.key)) || (b.fps - a.fps)); pick = good[0].key; }
+  else pick = R.slice().sort((a, b) => b.fps - a.fps)[0].key;
+  const pr = R.find((r) => r.key === pick), cr = R.find((r) => r.key === 'cpu');
+  if (pick !== 'cpu' && pr && pr.fps < 10 && cr && cr.fps > pr.fps) pick = 'cpu';
+  applyRender(pick, { silent: true });
+  if (tip) tip.textContent = '📊 ' + R.map((r) => `${r.key === 'cpu' ? 'CPU' : QUALITY_LABEL[r.key]} ${r.fps}fps`).join(' · ') + ' → 已选 ' + (pick === 'cpu' ? 'CPU 极速' : 'GPU · ' + QUALITY_LABEL[pick]);
+  G.lastBench = { results: R.slice(), pick, at: Date.now() };
+}
+
 /* ══════════════════════════ 启动 ══════════════════════════ */
 
 async function boot() {
@@ -72,8 +166,9 @@ async function boot() {
   const quality0 = LS.get('quality', 'high');
   await step(36, '初始化 WebGL2 渲染器 · 物理天空 · IBL 环境光 · 后期管线（GTAO / Bloom / SMAA）…');
   const engine = new Engine(canvas, quality0);
-  const quality = engine.qualityKey;   // v4.22：软件渲染时自动切到 CPU 极速档
-  G.engine = engine; G.quality = quality;
+  const quality = engine.qualityKey;   // v4.22：软件渲染时自动切到 CPU 极速档；v4.28：GPU 可用时走 GPU 渲染档
+  G.engine = engine; G.quality = quality; G.gpu = engine.gpu || probeGPU();
+  G._gpuQ = (quality0 && quality0 !== 'cpu' && GPU_QUALITIES.includes(quality0)) ? quality0 : null;   // v4.28：记住上次用的 GPU 档，GPU / CPU 一键切换
 
   await step(58, '搭建霓虹城 Neon City（3×3 路网 · 4 栋可进入建筑 · 高楼上屋顶 · 招牌 / 路灯 / 掩体 / 载具点）…');
   G.map = new GameMap(engine.scene, textures);
@@ -206,6 +301,7 @@ async function boot() {
   G.sfx.volume = LS.get('vol', 0.7);
   const qSel = $('quality-select');
   if ([...qSel.options].some(o => o.value === quality)) qSel.value = quality;
+  setupGpuBar();   // v4.28：首页顶部「GPU 渲染 / CPU 极速 / 画质 / 实测帧率自动选档」渲染条
   $('sens-input').value = G.player.sensitivity; $('sens-val').textContent = Number(G.player.sensitivity).toFixed(2);
   $('vol-input').value = G.sfx.volume; $('vol-val').textContent = Math.round(G.sfx.volume * 100) + '%';
 
@@ -337,14 +433,7 @@ function bindMenu() {
       b.classList.add('on');
     });
   });
-  $('quality-select').addEventListener('change', (e) => {
-    LS.set('quality', e.target.value);
-    G.engine.setQuality(e.target.value); G.quality = G.engine.qualityKey;
-    if (G.cull) { G.cull.setQuality(e.target.value); G.cull._resScale = 1; G.cull._applyRes(); }   // v4.20：剔除视距 + 自适应分辨率随画质档位
-    document.body.classList.toggle('cpu-mode', e.target.value === 'cpu');
-    if (G.cpu) G.cpu.setEnabled(e.target.value === 'cpu');   // v4.22：材质降级 / 点光限流随画质档位开关
-    if (G.fast) G.fast.refresh();   // v4.22：极速世界参数随画质档位切换
-  });
+  $('quality-select').addEventListener('change', (e) => { applyRender(e.target.value); });   // v4.28：统一走 applyRender（与首页渲染条同步）
   $('sens-input').addEventListener('input', (e) => {
     const v = parseFloat(e.target.value);
     G.player.sensitivity = v; LS.set('sens', v); $('sens-val').textContent = v.toFixed(2);
@@ -1506,8 +1595,11 @@ function frame(now) {
   if (G.cpu) G.cpu.frame();                        // v4.22：CPU 档材质同步 / 点光限流 / 新物体自动降级
   if (G.fast) G.fast.frame(dt);                    // v4.22：角色 LOD / 可破坏件与小物件视距剔除
   if (G.cull) G.cull.frame(G.engine.camera, dt);   // v4.20：视锥 + 距离剔除（只渲染可能可见的）
-  G.engine.render();
+  // v4.28：首页（未进入对局）背景画面隔帧渲染，省一半 GPU / CPU；对局中或画质测速时每帧渲染
+  const benchOn = _bench.on;
+  if (G.active || benchOn || (_fc & 1) === 0) G.engine.render();
   if (G.cull) { G.cull.afterRender(); updateCullHud(now); }
+  if (benchOn) _benchTick(now);                    // v4.28：首页「实测帧率 · 自动选画质」采样
 }
 // v4.20：F10 渲染面板（剔除块数 / 隐藏条目 / draw call / 三角面 / FPS / 自适应分辨率）
 let _cullHudEl = null, _cullHudT = 0, _cullHudOn = false;
@@ -1523,7 +1615,11 @@ function toggleCullHud() {
 function updateCullHud(now) {
   if (!_cullHudOn || !_cullHudEl || !G.cull || now - _cullHudT < 250) return;
   _cullHudT = now;
-  _cullHudEl.textContent = G.cull.text() + '\nGPU 剔除：' + (G.cull.enabled ? '开' : '关');
+  _cullHudEl.textContent = G.cull.text() + '\nGPU 剔除：' + (G.cull.enabled ? '开' : '关')
+    + '\n渲染：' + (G.quality === 'cpu' ? 'CPU 极速（软件渲染）' : 'GPU 渲染 · 画质 ' + (QUALITY_LABEL[G.quality] || G.quality))
+    + ' · 阴影 ' + (G.engine && G.engine.sun && G.engine.sun.castShadow ? '开/每 ' + (G.engine._shadowEvery || 1) + ' 帧' : '关')
+    + ' · 后期 ' + (G.engine.usePost ? '开' : '关') + ' · 比 ' + (G.engine.renderInfo ? G.engine.renderInfo().dpr : '?') + '×'
+    + '\n显卡：' + (((G.gpu && G.gpu.name) || '') ? String(G.gpu.name).slice(0, 68) : '未知') + ' · ' + ((G.gpu && G.gpu.tier) || 'soft');
 }
 // 调试/自动化测试钩子：手动推进一帧（无头浏览器里 rAF 可能不触发）
 G._tick = () => { try { frame(performance.now()); } catch (e) { console.error(e); } };

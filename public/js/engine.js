@@ -7,52 +7,50 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { probeGPU } from './gpu.js';   // v4.28：GPU 渲染探测（硬加速探针 / 显卡分级）
 
 export const QUALITY_PRESETS = {
   // v4.22：CPU 极速档 —— 内部 0.5× 分辨率 · 关阴影/后期/泛光/AA · 远裁剪 230m · 浓雾遮远景 · Lambert 材质（cpufast.js）
-  cpu:    { label: 'CPU 极速（软件渲染 · 5~10+ FPS）', dpr: 0.5, shadows: false, post: false, ao: false, bloom: 0,    smaa: false, shadowSize: 512,  far: 230, fog: 0.0046, tone: false },
-  low:    { label: '低（流畅）',   dpr: 1.0, shadows: false, post: false, ao: false, bloom: 0,    smaa: false, shadowSize: 1024, far: 520, fog: 0.0019, tone: true },
-  medium: { label: '中（均衡）',   dpr: 1.0, shadows: true,  post: true,  ao: false, bloom: 0.16, smaa: true,  shadowSize: 1024, far: 800, fog: 0.0017, tone: true },
-  high:   { label: '高（推荐）',   dpr: 1.5, shadows: true,  post: true,  ao: true,  bloom: 0.20, smaa: true,  shadowSize: 2048, far: 1500, fog: 0.0017, tone: true },
-  ultra:  { label: '极致（发烧）', dpr: 2.0, shadows: true,  post: true,  ao: true,  bloom: 0.26, smaa: true,  shadowSize: 4096, far: 1500, fog: 0.0017, tone: true },
+  // v4.28：GPU 渲染档（low/medium/high/ultra）—— shadowEvery = 阴影贴图刷新间隔（2 = 隔帧更新，阴影 pass 开销减半）
+  cpu:    { label: 'CPU 极速（软件渲染 · 5~10+ FPS）', gpu: false, dpr: 0.5, shadows: false, post: false, ao: false, bloom: 0,    smaa: false, shadowSize: 512,  shadowEvery: 0, far: 230,  fog: 0.0046, tone: false },
+  low:    { label: 'GPU · 低（流畅）',     gpu: true,  dpr: 1.0, shadows: false, post: false, ao: false, bloom: 0,    smaa: false, shadowSize: 1024, shadowEvery: 0, far: 520,  fog: 0.0019, tone: true },
+  medium: { label: 'GPU · 中（均衡）',     gpu: true,  dpr: 1.0, shadows: true,  post: true,  ao: false, bloom: 0.16, smaa: true,  shadowSize: 1024, shadowEvery: 2, far: 800,  fog: 0.0017, tone: true },
+  high:   { label: 'GPU · 高（推荐）',     gpu: true,  dpr: 1.5, shadows: true,  post: true,  ao: true,  bloom: 0.20, smaa: true,  shadowSize: 2048, shadowEvery: 2, far: 1500, fog: 0.0017, tone: true },
+  ultra:  { label: 'GPU · 极致（发烧）',   gpu: true,  dpr: 2.0, shadows: true,  post: true,  ao: true,  bloom: 0.26, smaa: true,  shadowSize: 4096, shadowEvery: 1, far: 1500, fog: 0.0017, tone: true },
 };
 
-/* v4.22：探测显卡 / 是否软件渲染（SwiftShader · llvmpipe · Microsoft Basic Render…） */
+/* v4.22 / v4.28：探测显卡 / 是否软件渲染（SwiftShader · llvmpipe · Microsoft Basic Render…）—— 实际探测在 gpu.js 的 probeGPU() */
 export function detectGPU() {
-  let name = '', soft = false;
-  try {
-    const c = document.createElement('canvas');
-    const g = c.getContext('webgl2') || c.getContext('webgl');
-    if (g) {
-      const e = g.getExtension('WEBGL_debug_renderer_info');
-      name = String(e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : (g.getParameter(g.RENDERER) || ''));
-      soft = /swiftshader|llvmpipe|softpipe|software|softpipeline|basic render|swangle|mesa offscreen/i.test(name);
-      const lose = g.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
-    }
-  } catch (e) { /* 忽略 */ }
-  return { name, soft };
+  const p = probeGPU();
+  return { name: p.name, vendor: p.vendor, soft: p.soft || p.tier === 'soft', hw: p.hw, webgl2: p.webgl2, webgpu: p.webgpu, tier: p.tier };
 }
 
 export class Engine {
   constructor(canvas, qualityKey = 'high') {
     this.canvas = canvas;
     // v4.22：软件渲染（无独显 / 远程桌面 / 虚拟机）默认直接进 CPU 极速档；用户手动选过画质则以用户为准
+    // v4.28：修掉旧版读错 key（localStorage 'quality' → 主程序实际存在 'cs3d_quality'）导致「用户选过 GPU 档仍被强制改回 CPU」的问题
     const probe = detectGPU();
-    this.gpuName = probe.name; this.isSoftwareGL = probe.soft;
-    let saved = null; try { saved = localStorage.getItem('quality'); } catch (e) {}
-    if (probe.soft && !saved) qualityKey = 'cpu';
+    const gpu = probeGPU();
+    this.gpu = gpu; this.gpuName = gpu.name || probe.name; this.isSoftwareGL = gpu.tier === 'soft';
+    let saved = null; try { const raw = localStorage.getItem('cs3d_quality'); saved = raw === null ? null : JSON.parse(raw); } catch (e) {}
+    if ((probe.soft || gpu.tier === 'soft') && !saved) qualityKey = 'cpu';
     this.qualityKey = QUALITY_PRESETS[qualityKey] ? qualityKey : 'high';
+    this._forceShadow = true; this._shadowEvery = 1; this._rf = 0;
     this.width = window.innerWidth;
     this.height = window.innerHeight;
 
     const renderer = new THREE.WebGLRenderer({
-      canvas, antialias: !probe.soft, powerPreference: 'high-performance', stencil: false, alpha: false,
+      canvas, antialias: !this.isSoftwareGL, powerPreference: 'high-performance', stencil: false, alpha: false,
+      desynchronized: true,   // v4.28：GPU 直通画布（减少合成延迟）
     });
+    renderer.debug.checkShaderErrors = false;   // v4.28：关掉着色器错误字符串构建，首帧 / 切换画质时的编译更快
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.95;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = false;      // v4.28：阴影贴图改为「按画质节流刷新」（见 render()），不再每帧重算
     this.renderer = renderer;
 
     this.scene = new THREE.Scene();
@@ -174,7 +172,9 @@ export class Engine {
       this.sun.castShadow = q.shadows;
     }
     this.sun.castShadow = q.shadows;
+    this.renderer.shadowMap.autoUpdate = false;   // v4.28：手动控制阴影更新（切档时强制刷一次）
     this.renderer.shadowMap.needsUpdate = true;
+    this._forceShadow = true; this._shadowEvery = Math.max(1, q.shadowEvery || 1); this._rf = 0;
 
     if (!this.composer) return;
     this.post.gtao.enabled = q.ao;
@@ -190,6 +190,7 @@ export class Engine {
   setShadowFocus(x, z) {
     const f = this._shadowFocus;
     if (Math.abs(x - f.x) < 2.5 && Math.abs(z - f.z) < 2.5) return;
+    if (Math.abs(x - f.x) > 14 || Math.abs(z - f.z) > 14) this._forceShadow = true;   // v4.28：瞬移 / 重生 → 阴影下一帧立刻重算
     f.x = x; f.z = z;
     this.sun.target.position.set(x, 0, z);
     this.sun.position.set(x + this.sunDir.x * 85, this.sunDir.y * 85, z + this.sunDir.z * 85);
@@ -200,6 +201,17 @@ export class Engine {
     if (!QUALITY_PRESETS[key]) return;
     this.qualityKey = key;
     this._applyQuality();
+  }
+
+  // v4.28：当前渲染模式文本（F10 面板 / 测试用）
+  renderInfo() {
+    const q = QUALITY_PRESETS[this.qualityKey] || {};
+    return {
+      key: this.qualityKey, label: q.label || this.qualityKey, gpuMode: q.gpu === true,
+      shadows: q.shadows === true, shadowEvery: this._shadowEvery || 1, post: this.usePost === true,
+      dpr: Math.round(this.renderer.getPixelRatio() * 100) / 100, far: this.camera.far,
+      gpuName: (this.gpu && this.gpu.name) || this.gpuName || '', tier: (this.gpu && this.gpu.tier) || 'soft',
+    };
   }
 
   resize() {
@@ -217,7 +229,15 @@ export class Engine {
   }
 
   render() {
+    const rn = this.renderer, q = QUALITY_PRESETS[this.qualityKey];
+    if (q && q.shadows) {
+      // v4.28：阴影贴图节流 —— 高 / 中档每 2 帧才重算一次阴影（阴影 pass 通常是 GPU 上最贵的一遍），
+      //         切档 / 瞬移后由 _forceShadow 立即刷新；极致档每帧刷新
+      this._rf = (this._rf | 0) + 1;
+      rn.shadowMap.needsUpdate = this._forceShadow || this._shadowEvery <= 1 || (this._rf % this._shadowEvery === 1);
+      this._forceShadow = false;
+    } else rn.shadowMap.needsUpdate = false;
     if (this.usePost && this.composer) this.composer.render();
-    else this.renderer.render(this.scene, this.camera);
+    else rn.render(this.scene, this.camera);
   }
 }

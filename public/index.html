@@ -34,8 +34,27 @@
   <div class="menu-wrap">
     <header class="menu-head">
       <div class="logo">CS<span>3D</span><em>// LAN</em></div>
-      <div class="tagline">v4.27 T 产业瘫痪抢修 5 分钟 —— CT 打瘫产业核心后停产停支援，需组织抢修 5 分钟（300 秒）才恢复运转 · 提示条 / K 面板显示剩余倒计时 m:ss · 恢复时弹出通知</div>
+      <div class="tagline">v4.28 GPU 渲染 + 首页渲染控制条 —— 顶部直接选「🖥 GPU 渲染」或「⚡ CPU 极速」· 4 档画质（低 / 中 / 高 / 极致）· 显卡状态灯 · 「⏱ 实测帧率 · 自动选画质」逐档测速帮你选 · GPU 档阴影节流提速</div>
     </header>
+
+    <!-- v4.28：GPU 渲染控制条 —— 首页顶部直接切换 GPU 渲染 / CPU 极速 / 画质档位 / 实测帧率自动选画质 -->
+    <div class="gpu-bar" id="gpu-bar" data-mode="gpu">
+      <div class="gpu-stat"><span class="gpu-dot" id="gpu-dot"></span><span id="gpu-name">正在检测显卡…</span></div>
+      <div class="gpu-modes" id="render-mode-btns">
+        <button type="button" data-mode="gpu" class="on" title="使用显卡（WebGL2 硬件加速）渲染：阴影 / 后期 / 高分辨率，速度由显卡决定">🖥 GPU 渲染</button>
+        <button type="button" data-mode="cpu" title="无独显 / 显卡极弱时的软件渲染兼容档：0.5× 分辨率 · Lambert 材质 · 关阴影与后期 · 230m 视距">⚡ CPU 极速</button>
+      </div>
+      <div class="gpu-q" id="gpu-quality-btns">
+        <span>画质</span>
+        <button type="button" data-q="low" title="GPU · 低：1× 分辨率 · 关阴影与后期 · 视距 520m — 核显 / 老显卡流畅">低</button>
+        <button type="button" data-q="medium" title="GPU · 中：1× 分辨率 · 阴影 + 泛光 + SMAA（阴影每 2 帧刷新一次）">中</button>
+        <button type="button" data-q="high" title="GPU · 高（推荐）：1.5× 渲染分辨率 · GTAO 环境光遮蔽 + 2K 阴影（每 2 帧刷新）+ 泛光 + SMAA · 视距 1500m">高</button>
+        <button type="button" data-q="ultra" title="GPU · 极致：2× 渲染分辨率 · 4K 阴影（每帧刷新）+ GTAO + 泛光 + SMAA">极致</button>
+      </div>
+      <button type="button" id="btn-bench" class="btn tiny gpu-bench" title="在首页直接逐个档位实测真实帧率（约 5~6 秒），自动选最合适的画质">⏱ 实测帧率 · 自动选画质</button>
+      <span id="gpu-reco" class="gpu-reco"></span>
+      <span id="bench-tip" class="gpu-tip"></span>
+    </div>
 
     <div class="menu-grid">
       <!-- v3.3：局域网联机平台 —— 每台电脑装同一个客户端，自动发现局域网里的房间并一键加入 -->
@@ -124,13 +143,14 @@
         <h3><i>02</i> 画质与手感</h3>
         <label class="field"><span>画质</span>
           <select id="quality-select">
-            <option value="cpu">CPU 极速 — 软件渲染 / 无独显也能 5~10+ FPS（0.5× 分辨率 · Lambert 材质 · 关阴影后期 · 230m 视距）</option>
-            <option value="low">低 — 流畅优先（关闭阴影和后期）</option>
-            <option value="medium">中 — 阴影 + 泛光 + SMAA</option>
-            <option value="high" selected>高 — GTAO 环境光遮蔽 + 2K 阴影（推荐）</option>
-            <option value="ultra">极致 — 4K 阴影 + 全特效</option>
+            <option value="cpu">⚡ CPU 极速 — 软件渲染 / 无独显也能 5~10+ FPS（0.5× 分辨率 · Lambert 材质 · 关阴影后期 · 230m 视距）</option>
+            <option value="low">🖥 GPU · 低 — 流畅优先（1× 分辨率 · 关阴影与后期 · 520m 视距）</option>
+            <option value="medium">🖥 GPU · 中 — 阴影 + 泛光 + SMAA（阴影每 2 帧刷新）</option>
+            <option value="high" selected>🖥 GPU · 高 — GTAO 环境光遮蔽 + 2K 阴影 + 1.5× 分辨率（推荐）</option>
+            <option value="ultra">🖥 GPU · 极致 — 4K 阴影 + 2× 分辨率 + 全特效</option>
           </select>
         </label>
+        <div class="field-note" style="font-size:12px;opacity:.78;margin:-2px 0 8px">与页面顶部渲染条同步：GPU 档 = 使用显卡渲染（低 / 中 / 高 / 极致）；CPU 极速 = 无显卡时的软件渲染档。切换即时生效并记住选择。</div>
         <label class="field"><span>鼠标灵敏度 <b id="sens-val">1.00</b></span><input id="sens-input" type="range" min="0.2" max="3" step="0.05" value="1" /></label>
         <label class="field"><span>音量 <b id="vol-val">70%</b></span><input id="vol-input" type="range" min="0" max="1" step="0.05" value="0.7" /></label>
         <div class="tips">
@@ -153,7 +173,7 @@
         <div class="tips" style="margin-top:10px">按 <kbd>F</kbd> 搜索发光的箱子 / 柜子（军需箱 / 医疗柜 / 工具箱 / 保险箱 / 金库大保险柜 / 办公桌抽屉 / 文件柜）——<b>搜索需要时间</b>，搜索时双手会伸进去翻找，移动或再按 F 会打断；搜完后箱盖 / 柜门 / 抽屉会真实打开，拿物品也有伸手抓取动作（越稀有越慢）；贵重品到商店「回收出售」换现金；办公室职员 / 前台 / 街头行人等 23 个 NPC 可在全城遇见；公寓楼外挂楼梯可上屋顶；所有可进入建筑的窗户玻璃都能打碎（枪 / 刀 / 爆炸），碎掉后朝窗跑就能翻窗穿过；楼内 / 地下 / 楼梯 / 高架脚步声与混响会自动切换。</div>
       </section>
     </div>
-    <footer class="menu-foot"><b>v4.27 T 产业瘫痪恢复 5 分钟 · 倒计时显示</b> —— 自动存档（进入章节 / 完成目标 / 暂停 / 每 60 秒）+ 快速存档 F5 / F8 + 3 个手动槽位 · 主菜单「▶ 继续游戏」一键读取最近存档 · 存档卡片显示 模式 / 章节 / 目标 / 生命 / 护甲 / 金钱 / 背包 / 时长 · 读档完整恢复 玩家位置与状态 / 武器弹药 / 背包道具 / 徽章 / 状态效果 / 二段跳冲刺能力 / 剧情章节与目标进度 / T 产业网络经济 / 通缉星级 · 游戏内读档先自动备份当前进度再刷新世界 · 存档文本导出 / 粘贴导入</footer>
+    <footer class="menu-foot"><b>v4.28 GPU 渲染 + 首页渲染条（GPU / CPU 切换 · 4 档画质 · 实测帧率自动选画质 · 阴影节流）</b> —— 显卡状态探测（硬加速 / 软件渲染 / 独显 / 核显）+ 推荐档位 · 画质切换即时生效并写入本地记忆 ·  —— 自动存档（进入章节 / 完成目标 / 暂停 / 每 60 秒）+ 快速存档 F5 / F8 + 3 个手动槽位 · 主菜单「▶ 继续游戏」一键读取最近存档 · 存档卡片显示 模式 / 章节 / 目标 / 生命 / 护甲 / 金钱 / 背包 / 时长 · 读档完整恢复 玩家位置与状态 / 武器弹药 / 背包道具 / 徽章 / 状态效果 / 二段跳冲刺能力 / 剧情章节与目标进度 / T 产业网络经济 / 通缉星级 · 游戏内读档先自动备份当前进度再刷新世界 · 存档文本导出 / 粘贴导入</footer>
   </div>
 </div>
 

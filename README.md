@@ -3871,3 +3871,66 @@ v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 Capsu
 ### 3. 版本号（5 处）
 
 `server.js` 顶注释 + `VERSION = '4.27'` → `package.json` `"version": "4.27.0"` + description → `start.js` 头注释 + 兜底 `'4.27'` → `public/index.html` tagline + footer → 本章 README。
+
+---
+
+## 五十六、v4.28 GPU 渲染 + 首页渲染控制条（`public/js/gpu.js` / `engine.js` / `main.js` / `index.html` / `style.css`）
+
+> 用户要求：继续优化渲染速度，加入 GPU 渲染，可以在首页调整画质。
+
+### 1. 新增 `public/js/gpu.js`（显卡探测与档位推荐）
+
+| 导出 | 作用 |
+|---|---|
+| `GPU_QUALITIES = ['low','medium','high','ultra']` | GPU 渲染的 4 个画质档（「cpu」不属于 GPU 档） |
+| `QUALITY_LABEL` | 每档中文名：CPU 极速 / GPU · 低（流畅）/ 中（均衡）/ 高（推荐）/ 极致 |
+| `shortGPUName(name)` | 把 ANGLE 长串显卡名压缩成可读简称（如 `NVIDIA GeForce RTX 3060` / `Intel Iris Xe` / `AMD Radeon RX 6600` / `Apple M2` / `SwiftShader（软件渲染）`） |
+| `probeGPU()` | 两次建 WebGL2 上下文：① `failIfMajorPerformanceCaveat:true` 探针判断是否**真硬件加速**；② 常规上下文取 `WEBGL_debug_renderer_info` 显卡名，匹配 SwiftShader / llvmpipe / software / basic render 判**软件渲染**；另读 `navigator.gpu`（WebGPU）、`MAX_TEXTURE_SIZE`、最大各向异性、`hardwareConcurrency`、`deviceMemory`；输出 `{ webgl2, name, shortName, tier: 'soft'|'discrete'|'integrated', hw, soft, webgpu, maxTex, aniso, cores, memory }` |
+| `recommendQuality(p)` | soft 或非硬加速 → `'cpu'`；独显：弱机（核数/内存低或非 WebGL2）→ `'medium'`，否则 `'high'`；核显：弱机 → `'low'`，否则 `'medium'` |
+| `gpuStatusText(p, quality)` | 首页渲染条状态灯与文案：`gpu`（绿 · 显卡硬件加速）/ `cpu`（黄 · CPU 极速）/ `soft`（红 · 检测到软件渲染）/ `warn`（红 · 软件渲染上强开 GPU 档会给慢的提醒） |
+
+### 2. `engine.js`：真正把 GPU 路径做实 + 提速
+
+| 项目 | 旧版（v4.27） | v4.28 |
+|---|---|---|
+| `QUALITY_PRESETS` | 只有分辨率 / 阴影 / 后期参数 | 增加 **`gpu: true/false`** 标志与 **`shadowEvery`**：cpu 0（无阴影）/ low 0 / medium 2 / high 2 / ultra 1 —— 标签改为「⚡ CPU 极速」「🖥 GPU · 低（流畅）」「GPU · 中（均衡）」「GPU · 高（推荐）」「GPU · 极致」 |
+| 显卡探测 | `detectGPU()` 自有逻辑 | 包 `probeGPU()` 结果；构造函数 `this.gpu = gpu`、`this.isSoftwareGL = gpu.tier === 'soft'` |
+| **修复旧 bug** | 构造函数读 `localStorage.getItem('quality')`，而主程序写入的键是 `cs3d_quality`，用户的选择从未生效 | 改读 `JSON.parse(localStorage.getItem('cs3d_quality'))`；只有「没存过档且检测到软件渲染」时才默认 `cpu` |
+| WebGLRenderer 选项 | 默认 | 加 `desynchronized: true`（降低 GPU 合成延迟）、`renderer.debug.checkShaderErrors = false`（关掉每次编译着色器的错误开销）、`renderer.shadowMap.autoUpdate = false`（阴影贴图改为按需重画） |
+| **阴影节流**（GPU 中/高提速关键） | 每帧都重画全部级联阴影贴图 | `render()`：`rn.shadowMap.needsUpdate = _forceShadow || _shadowEvery <= 1 || (_rf % _shadowEvery === 1)` —— 切换画质 / 相机位移 >14m（`setShadowFocus`）才强制刷新，其余每 2 帧刷新一次；低 / CPU 档彻底不画阴影 |
+| `renderInfo()` | 无 | 返回 `{ key, label, gpuMode, shadows, shadowEvery, post, dpr, far, gpuName, tier }`，F10 HUD 与调试使用 |
+
+### 3. `main.js` + `index.html` + `style.css`：首页渲染控制条
+
+主菜单标题下方新增 `#gpu-bar` 渲染条（赛博朋克玻璃拟态样式，CPU 模式下自动去掉毛玻璃与阴影更省性能）：
+
+- **显卡状态灯 + 文案**（`#gpu-dot` / `#gpu-name`）：绿=显卡硬件加速 · 黄=CPU 极速 · 红=检测到软件渲染。例：「当前：CPU 软件渲染（SwiftShader）· 无硬件 GPU 加速 → 已用 CPU 极速档（有独显的电脑请到浏览器设置里开启「使用图形加速」再重启）」
+- **模式切换**：`🖥 GPU 渲染` / `⚡ CPU 极速` 两个按钮 —— 点 GPU 恢复上次的 GPU 档（没有就按推荐档）；点 CPU 切到软件渲染极速档（0.5× 分辨率 · Lambert 材质 · 关阴影与后期 · 230m 视距）
+- **4 档画质按钮**：`低 / 中 / 高 / 极致`（GPU 档），当前档紫底高亮，CPU 模式下变暗
+- **⏱ 实测帧率 · 自动选画质**：`runAutoBench()` 在首页逐个档位实测：每档 0.5s 稳定 + 1s 采样真实帧率（软件渲染测 `cpu`、`low`；显卡测 `high`、`medium`、`low`、`ultra`，当前档排最前），结束后：≥45fps 的 GPU 档里取最高档；都不达标取帧率最高档；GPU 档 <10fps 且有 cpu 结果则退 CPU。结果写成 `📊 CPU 4.9fps · 低（流畅） 0.4fps → 已选 CPU 极速`
+- **推荐档提示** `#gpu-reco`：「推荐：GPU · 高 / 中 / 低 / CPU 极速」
+- **统一切档 `applyRender(key, opts)`**：写 `localStorage.cs3d_quality` → `engine.setQuality(key)` → `G.quality` → 剔除系统 `cull.setQuality` + 分辨率倍率重置 → `body.cpu-mode` → `G.cpu.setEnabled(key==='cpu')` → `fastworld.refresh()` → `syncGpuBar()` → 对局内弹提示。首页按钮、面板 02 的 `#quality-select` 下拉框、F10 HUD 三处完全同步
+- 面板 02 的 5 个 option 文案加上 ⚡/🖥 前缀与说明，并加一行提示「与页面顶部渲染条同步」
+- **主菜单背景隔帧渲染**：`if (G.active || benchOn || (_fc & 1) === 0) G.engine.render()` —— 主界面背景只按隔帧刷新，把 CPU/GPU 让给菜单交互；测速期间（`benchOn`）每帧渲染保证读数准确
+- `updateCullHud`（F10 调试面板）增加「渲染档 / 阴影节流 / 后期 / dpr / 显卡」行
+
+### 4. 实测（无头 Chromium · SwiftShader 软件渲染 · 1280×760）
+
+| 测试项 | 结果 |
+|---|---|
+| 首次进首页（无存档 · 软件渲染） | `probeGPU()` → `tier:'soft', soft:true`，自动落到 `cpu` 档，`body.cpu-mode=true`，`cpu.setEnabled(true)`，剔除视距 0.30 / dpr 0.5；状态灯红色，文案正确提示无硬件 GPU 加速并引导开启浏览器「使用图形加速」；推荐「CPU 极速」 |
+| 点「🖥 GPU 渲染」（软件渲染下） | 切到 `high`，`gpuMode:true, shadows:true, shadowEvery:2, post:true, dpr:1, far:1500`；`localStorage.cs3d_quality = "high"`；`cpu-mode` 移除，`cpu.setEnabled(false)`；剔除视距 1.0；下拉框同步 `high`；状态灯转 `warn` |
+| 点「中」 | `medium`：`shadows:true, shadowEvery:2, post:true, dpr:1, far:800`，写入 `"medium"` |
+| **阴影节流实测**（medium 档连续 6 次 `engine.render()` 抓 `shadowMap.needsUpdate`） | `[true, false, true, false, true, false]` —— 首帧强制、之后每 2 帧刷新一次 ✅ |
+| 点「低」 | `low`：`shadows:false, shadowEvery:1(无阴影), post:false, dpr:1, far:520`，剔除视距 0.55，写入 `"low"` |
+| 点「⚡ CPU 极速」 | `cpu`，`body.cpu-mode=true`，`cpuOn:true`，剔除视距 0.30 / dpr 0.5，写入 `"cpu"` |
+| 「⏱ 实测帧率 · 自动选画质」（软件渲染下队列 `cpu → low`，约 10.6 秒） | `CPU 4.9fps · 低（流畅） 0.4fps → 已选 CPU 极速`，最终 `q='cpu'`、渲染条切回 CPU ✅ |
+| 进单机训练场（GPU · 低） | `G.active=true`，`renderInfo` = `low / gpuMode:true / shadows:false / dpr 1 / far 520`，0 pageerror、0 console error |
+| 对局内用下拉框切 `cpu` | 立即生效：`cpuOn:true`、剔除视距 0.30 / dpr 0.5、GPU 低档 0.1fps（SwiftShader 跑 1× 分辨率）→ CPU 1.9fps（0.5× 分辨率 + Lambert + 无阴影后期）✅ |
+| 对局内切回 `low` 截图 | 画面正常（`v428-screenshots/ingame_gpu_low.png`） |
+
+> 说明：无头测试机没有显卡，SwiftShader 下 GPU 档帧率数字只用于验证切换逻辑；真机有独显时 GPU 档（高 / 极致）由显卡渲染；核显 / 老显卡点「实测帧率 · 自动选画质」会自动选到合适的 GPU 档或退 CPU 极速。
+
+### 5. 版本号（5 处）
+
+`server.js` 顶注释（新增 v4.28 条目）+ `VERSION = '4.28'` → `package.json` `"version": "4.28.0"` + description → `start.js` 头注释 + 兜底 `'4.28'` → `public/index.html` `.tagline` 与 `<footer class="menu-foot">`。截图：`v428-screenshots/menu_gpu_bar_cpu.png`（软件渲染自动 CPU 极速 + 渲染条）、`menu_gpu_bar_sel.png`、`ingame_gpu_low.png`。
