@@ -32,7 +32,7 @@ import { probeGPU, recommendQuality, gpuStatusText, GPU_QUALITIES, QUALITY_LABEL
 import { DestructSystem } from './destruct.js';   // v2.0：可破坏场景
 import { ProjectileEngine } from './projectiles.js';   // v4.30：弹射物引擎 2.0（子弹弹道 / 火箭弹 / 榴弹）
 import { BuildSystem } from './build.js';        // v2.0：搭建掩体
-import { StorySystem } from './story.js';         // v2.6：故事模式《黑箱档案》
+import { StorySystem, CHAPTERS as STORY_CHAPTERS } from './story.js';         // v2.6：故事模式《黑箱档案》 · v4.43 章列表由 CHAPTERS 派生
 import { QuestSystem, TIDE_CHAPTERS } from './quest.js';   // v4.18：《潮汐之钥》剧情战役（跨海大桥 / 雾隐岛 / 能力门控 / 细胞回廊 / 隐藏剧情）
 import { TombSystem } from './tomb.js';           // v2.6：寻墓模式
 import { TrenchSystem } from './trench.js';       // v2.6：阵地战
@@ -971,7 +971,7 @@ function refreshStorySelect(selIdx) {
   const btn = $('btn-story');
   if (btn) btn.textContent = G.story.unlocked() >= STORY_TITLES.length ? '📖 故事模式 · 重温剧情战役（已通关）' : '📖 故事模式 · 开启剧情战役';
 }
-const STORY_TITLES = ['第一章 · 失踪的线人', '第二章 · 1314 的房卡', '第三章 · 黑箱研究所', '第四章 · 地铁惊魂', '第五章 · 远古遗迹', '终章 · 黑箱核心'];
+const STORY_TITLES = STORY_CHAPTERS.map((c) => c.title);   // v4.43：9 章由 story.js 的 CHAPTERS 派生，新增章节无需再手改这里
 
 async function enterStory(chapterIdx) {
   if (G.active) return;

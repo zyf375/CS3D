@@ -1,10 +1,11 @@
 /* ═══════════════════════════════════════════════════════════════════════════
  *  CS3D v2.6 · story.js —— 故事模式《黑箱档案》（StorySystem）
- *  · 单机剧情战役 · 6 章完整故事：失踪的线人 → 1314 的房卡 → 黑箱研究所 → 地铁惊魂 → 远古遗迹 → 终章 · 黑箱核心
- *  · 对话字幕（F / 空格 / 点击 推进，超时自动推进）、任务目标追踪（前往 / 击杀 / 交互）、3D 光柱路径点、雷达标记
- *  · 章节敌人：黑曜雇佣兵 / 黑箱保安 / 守墓者 / 零号·黑箱（会开火、有命中判定与受击反馈）
+ *  · 单机剧情战役 · 9 章完整故事：失踪的线人 → 1314 的房卡 → 黑箱研究所 → 地铁惊魂 → 远古遗迹 → 黑箱核心 → 冷却危机 → 联合指挥大楼 → 终章 · 净化协议
+ *  · 对话字幕（F / 空格 / 点击 推进，超时自动推进）、任务目标追踪（前往 / 击杀 / 交互 / 坚守 / 破译）、3D 光柱路径点、雷达标记
+ *  · 章节敌人：黑曜雇佣兵 / 黑箱保安 / 清道夫 / 守墓者 / 零号·黑箱 / 黑曜守卫 / 黑曜执行董事 陈曜（会开火、有命中判定与受击反馈）；支持 spawnOn 标签与 wave 分批增援
  *  · 进度存 localStorage（cs3d_story_v26），主菜单可挑选已解锁章节
  *  · v4.42：全模式「不传送」—— 章节衔接保留玩家当前位置 / 装备 / 金钱，自行跑图前往下一目标；阵亡原地（最后安全落点）重新部署
+ *  · v4.43：剧情逻辑线延长为 9 章（原终章 → 第六章，续写「冷却危机 / 联合指挥大楼 / 净化协议」三章）；新增 hold 区域坚守计时（含分批波次增援）与 hack 多点破译 两种任务目标逻辑
  * ═══════════════════════════════════════════════════════════════════════════ */
 import * as THREE from 'three';
 
@@ -193,9 +194,9 @@ export const CHAPTERS = [
     ],
   },
 
-  /* ───────────── 终章 ───────────── */
+  /* ───────────── 第六章（原终章 · v4.43 起为第一幕收束，后面接续 7~9 章） ───────────── */
   {
-    title: '终章 · 黑箱核心', sub: 'BLACKBOX CORE · B3 反应堆大厅 · 05:00',
+    title: '第六章 · 黑箱核心', sub: 'BLACKBOX CORE · B3 反应堆大厅 · 05:00',
     spawn: { x: -22, y: -16, z: -17, yaw: 0 },
     intro: [
       { who: '北辰 · 指挥官', text: '我不给你开后门了，夜枭。零号在 B3 反应堆大厅等你——从遗迹原路跑回去。' },
@@ -216,12 +217,158 @@ export const CHAPTERS = [
           S.say([
             { who: '沈默 · 零号', text: '夜枭……你比老猫难缠。可惜，黑箱已经接入了整座岛的神经接口。' },
             { who: '老猫 · 广播', text: '夜枭！别听他吹！核心的冷却管在反应堆西侧——打爆它，黑箱就完了！' },
+            { who: '沈默 · 零号', text: '……打爆它？呵。核心不过是台终端，真正的主密钥，早就不在这间地下室里了。' },
           ]);
         },
       },
       { type: 'kill', text: '击败「零号 · 黑箱」及其护卫（5 人）', ids: ['e1', 'g1', 'g2', 'g3', 'g4', 'boss'] },
+      { type: 'interact', text: '摧毁黑箱核心（西侧冷却管）', x: -24.4, y: -16, z: -8.8, r: 5, t: 3.2, prompt: '按 F 摧毁黑箱核心' },
+    ],
+    outro: [
+      { who: '北辰 · 指挥官', text: '核心熄灭了。可零号临死前把一段指令传了出去——「净化协议」：全岛神经接口将在 40 分钟后执行清除。' },
+      { who: '夜枭', text: '……刚才那段广播，是老猫的声音。他还活着？' },
+      { who: '老猫 · 广播', text: '夜枭！我在东郊军区的联合指挥大楼——他们要把我转走！主密钥被黑曜带去东岸环球金融中心了！' },
+      { who: '北辰 · 指挥官', text: '坏消息：核心一毁，反应堆冷却回路开始过热。先去东竖井底下的 B3 泵房重启紧急冷却泵，不然整层地下都会熔穿。' },
+      { who: '北辰 · 指挥官', text: '别传送——从研究所经下水道跑到泵房，重启冷却泵之后再想办法去军区救老猫。' },
+    ],
+  },
+
+  /* ───────────── 第七章 ───────────── */
+  {
+    title: '第七章 · 冷却危机', sub: 'BLACKBOX LAB · B3 泵房 · 05:20',
+    spawn: { x: -22, y: -16, z: -17, yaw: 0 },
+    intro: [
+      { who: '北辰 · 指挥官', text: '反应堆读数已经飘红。B3 泵房在研究所东侧下水道尽头、东竖井底下——跑过去，重启紧急冷却泵。' },
+      { who: '夜枭', text: '冷却泵一开，黑曜的增援肯定也会顺着下水道摸过来。我尽量快。' },
+    ],
+    enemies: [
+      E({ id: 'e1', name: '清道夫', x: 54, y: -16, z: 12.2, hp: 160, wave: 1, waveAt: 0 }),
+      E({ id: 'e2', name: '清道夫', x: 62, y: -16, z: 15, hp: 160, wave: 1, waveAt: 0 }),
+      E({ id: 'e3', name: '清道夫', x: 59, y: -16, z: 20, hp: 160, wave: 1, waveAt: 0 }),
+      E({ id: 'w1', name: '清道夫', x: 53.5, y: -16, z: 18.5, hp: 160, wave: 1, waveAt: 14 }),
+      E({ id: 'w2', name: '清道夫', x: 62, y: -16, z: 18.5, hp: 160, wave: 1, waveAt: 14 }),
+      E({ id: 'w3', name: '黑曜工兵', x: 56.5, y: -16, z: 11.2, hp: 190, wave: 1, waveAt: 28 }),
+      E({ id: 'w4', name: '黑曜工兵', x: 62.2, y: -16, z: 12.5, hp: 190, wave: 1, waveAt: 28 }),
+      E({ id: 'b1', name: '黑曜重装', x: 61, y: -16, z: 20.5, hp: 280, dmg: 11, wave: 1, waveAt: 28 }),
+    ],
+    objectives: [
+      { type: 'goto', text: '从研究所经下水道跑到东竖井底下的 B3「泵房」', x: 58, y: -16, z: 16, r: 5 },
+      { type: 'hold', text: '重启紧急冷却泵，并在泵房内坚守 45 秒（敌人会分批增援）', x: 58, y: -16, z: 16, r: 6.2, t: 45, warn: '已离开泵房坚守区域，冷却泵重启中断！' },
+    ],
+    outro: [
+      { who: '北辰 · 指挥官', text: '冷却回路恢复了，反应堆温度正在回落。干得好，夜枭。' },
+      { who: '老猫 · 广播', text: '夜枭！他们要把我押去停机坪！联合指挥大楼——东郊军区，快来！' },
+      { who: '北辰 · 指挥官', text: '联合指挥大楼在东郊军区，正门朝西。从泵房出来走下水道回地面，或从东竖井上东地下街，找辆车或坐地铁跑图过去。' },
+      { who: '北辰 · 指挥官', text: '大厅里有黑曜守卫和 3 处终端。清掉守卫，破译终端拿到拘留室门禁，把老猫带出来。' },
+    ],
+  },
+
+  /* ───────────── 第八章 ───────────── */
+  {
+    title: '第八章 · 联合指挥大楼', sub: 'JOINT HQ · 东郊军区 · 05:55',
+    spawn: { x: 202.5, y: 0, z: -35, yaw: -Math.PI / 2 },
+    intro: [
+      { who: '北辰 · 指挥官', text: '东郊军区，联合指挥大楼。正门朝西——黑曜借军区的名义，把老猫关在了大厅后侧的拘留室。' },
+      { who: '夜枭', text: '又是黑曜。这次连军区都借上了。' },
+      { who: '北辰 · 指挥官', text: '大厅里有 5 名黑曜守卫。清掉他们，破译大厅里 3 处黑曜终端，拿到拘留室门禁，再救老猫。' },
+    ],
+    enemies: [
+      E({ id: 'g1', name: '黑曜守卫', x: 216, y: 0, z: -36, hp: 180, wave: 1 }),
+      E({ id: 'g2', name: '黑曜守卫', x: 226, y: 0, z: -42, hp: 180, wave: 1 }),
+      E({ id: 'g3', name: '黑曜守卫', x: 240, y: 0, z: -34, hp: 180, wave: 1 }),
+      E({ id: 'g4', name: '黑曜守卫', x: 248, y: 0, z: -42, hp: 180, wave: 1 }),
+      E({ id: 'b1', name: '黑曜重装', x: 232, y: 0, z: -20, hp: 300, dmg: 11, wave: 1 }),
+    ],
+    objectives: [
+      { type: 'goto', text: '前往东郊军区「联合指挥大楼」正门（西门）', x: 205, y: 0, z: -35, r: 5 },
+      { type: 'kill', text: '肃清大楼大厅里的黑曜守卫（5 人）', ids: ['g1', 'g2', 'g3', 'g4', 'b1'] },
       {
-        type: 'interact', text: '摧毁黑箱核心（西侧冷却管）', x: -24.4, y: -16, z: -8.8, r: 5, t: 3.2, prompt: '按 F 摧毁黑箱核心',
+        type: 'hack', text: '破译大厅里的 3 处黑曜终端，取得拘留室门禁',
+        points: [
+          { x: 259.2, y: 0, z: -44, r: 3.0, t: 1.3, label: '东墙档案终端', prompt: '按 F 破译档案终端' },
+          { x: 259.4, y: 0, z: -52.5, r: 3.0, t: 1.3, label: '东墙保险柜终端', prompt: '按 F 破译保险柜终端' },
+          { x: 218, y: 0, z: -49.4, r: 3.0, t: 1.3, label: '值班台终端', prompt: '按 F 破译值班台终端' },
+        ],
+        onDone: (S) => {
+          S.say([
+            { who: '北辰 · 指挥官', text: '三处终端对上了——拘留室门禁已解除，就在大厅后侧、值班台旁边。' },
+          ]);
+        },
+      },
+      {
+        type: 'interact', text: '打开拘留室门禁，救出老猫', x: 236, y: 0, z: -50, r: 4.5, t: 2.4, prompt: '按 F 打开拘留室门禁',
+        onDone: (S) => {
+          S.say([
+            { who: '老猫', text: '咳咳……夜枭！你可算来了。他们要把我押上直升机，幸亏你先到。' },
+            { who: '老猫', text: '主密钥在黑曜资本东岸总部——环球金融中心 1F 的中继机房。零号的「净化协议」，就是从那儿下发的。' },
+          ]);
+        },
+      },
+    ],
+    outro: [
+      { who: '老猫', text: '我这腿坐麻了，先撤了。夜枭，东岸金融区在全岛最东边——环球金融中心是那儿最高的楼，72 层。' },
+      { who: '北辰 · 指挥官', text: '从军区出去找辆车，或者坐地铁再步行过去——别传送，跑图。环球金融中心的东门正对东岸大道。' },
+      { who: '北辰 · 指挥官', text: '大厅里有黑曜安保小队；老板陈曜是黑曜资本的执行董事，主密钥只认他的生物签名。先破译中继服务器，再动主密钥终端。' },
+      { who: '夜枭', text: '老猫，你先撤。我去把黑曜的账，一次结清。' },
+    ],
+  },
+
+  /* ───────────── 终章 ───────────── */
+  {
+    title: '终章 · 净化协议', sub: 'GLOBAL FINANCE CENTER · 东岸金融区 · 06:35',
+    spawn: { x: 358, y: 0, z: -284, yaw: Math.PI / 2 },
+    intro: [
+      { who: '北辰 · 指挥官', text: '环球金融中心，东岸最高的那栋。中继机房在一楼大厅深处，净化协议的主密钥终端就在南墙金库旁。' },
+      { who: '老猫 · 通讯', text: '大厅里有黑曜的安保小队，陈曜亲自坐镇。主密钥只认他的生物签名——小心，他比零号能打。' },
+      { who: '夜枭', text: '那就先破译中继服务器，再请他把主密钥交出来。' },
+    ],
+    enemies: [
+      E({ id: 'h1', name: '黑曜安保', x: 326, y: 0, z: -292, hp: 190, wave: 1 }),
+      E({ id: 'h2', name: '黑曜安保', x: 340, y: 0, z: -294, hp: 190, wave: 1 }),
+      E({ id: 'h3', name: '黑曜安保', x: 346, y: 0, z: -280, hp: 190, wave: 1 }),
+      E({ id: 'h4', name: '黑曜安保', x: 322, y: 0, z: -282, hp: 190, wave: 1 }),
+      E({ id: 'chen', name: '陈曜 · 黑曜执行董事', x: 336, y: 0, z: -266, hp: 1300, dmg: 15, range: 36, fireEvery: 1.6, acc: 0.55, boss: true, spawnOn: 'obj4' }),
+      E({ id: 'cg1', name: '黑曜亲卫', x: 330, y: 0, z: -270, hp: 220, spawnOn: 'obj4' }),
+      E({ id: 'cg2', name: '黑曜亲卫', x: 342, y: 0, z: -270, hp: 220, spawnOn: 'obj4' }),
+    ],
+    objectives: [
+      { type: 'goto', text: '前往东岸「环球金融中心」东门（东岸大道）', x: 357, y: 0, z: -284, r: 5.5 },
+      {
+        type: 'goto', text: '进入 1F「中继大厅」', x: 334, y: 0, z: -296, r: 6.5,
+        onDone: (S) => {
+          S.say([
+            { who: '陈曜 · 广播', text: '夜枭……你毁了零号，毁了研究所，现在还想动我的主密钥？' },
+            { who: '陈曜 · 广播', text: '安保小队，招待客人。记住——净化协议启动后，这座岛上的每个人都会是黑曜的资产。' },
+          ]);
+        },
+      },
+      { type: 'kill', text: '击退中继大厅的黑曜安保小队（4 人）', ids: ['h1', 'h2', 'h3', 'h4'] },
+      {
+        type: 'hack', text: '破解大厅里的 3 座中继服务器，解除金库门禁',
+        points: [
+          { x: 316.6, y: 0, z: -304.4, r: 3.0, t: 1.5, label: '西北中继服务器', prompt: '按 F 破解西北中继服务器' },
+          { x: 320, y: 0, z: -275.6, r: 3.0, t: 1.5, label: '前台中继服务器', prompt: '按 F 破解前台中继服务器' },
+          { x: 352.2, y: 0, z: -262, r: 3.0, t: 1.5, label: '东南中继服务器', prompt: '按 F 破解东南中继服务器' },
+        ],
+        onDone: (S) => {
+          S.say([
+            { who: '北辰 · 指挥官', text: '三座中继服务器离线，金库门禁解除！主密钥终端就在南墙金库旁——快，陈曜要亲自出手了！' },
+          ]);
+        },
+      },
+      {
+        type: 'interact', text: '接入南墙的「主密钥终端」', x: 336, y: 0, z: -258.6, r: 4.5, t: 3.0, prompt: '按 F 接入主密钥终端', tag: 'obj4',
+        onDone: (S) => {
+          S.spawnOn('obj4');
+          S.say([
+            { who: '陈曜 · 黑曜执行董事', text: '想用我的签名终止净化协议？做梦——黑曜的名单上，下一个名字就是你！' },
+            { who: '北辰 · 指挥官', text: '陈曜和他的亲卫出来了！干掉他，再回终端终止净化协议！' },
+          ]);
+        },
+      },
+      { type: 'kill', text: '击败「陈曜 · 黑曜执行董事」及其亲卫', ids: ['chen', 'cg1', 'cg2'] },
+      {
+        type: 'interact', text: '在主密钥终端终止「净化协议」', x: 336, y: 0, z: -258.6, r: 4.5, t: 3.4, prompt: '按 F 终止净化协议',
         onDone: (S) => { S.ending(); },
       },
     ],
@@ -239,6 +386,8 @@ export class StorySystem {
     this.objIdx = 0;
     this.dialogue = null;    // { lines, i, t }
     this.work = null;        // { t, dur, obj }
+    this.hold = null;        // v4.43：坚守目标 { t, obj }
+    this.hack = null;        // v4.43：多点破译 { obj, done:[bool] }
     this.enemies = [];       // [{ def, rec, alive }]
     this.beacon = null;
     this.sleepT = 0;         // 章节结束 → 下一章过渡
@@ -265,10 +414,15 @@ export class StorySystem {
 
   /* ───────────── 存档 ───────────── */
   load() {
-    try { return JSON.parse(localStorage.getItem(STORY_SAVE) || 'null') || { unlocked: 0 }; } catch (e) { return { unlocked: 0 }; }
+    try {
+      const st = JSON.parse(localStorage.getItem(STORY_SAVE) || 'null') || { unlocked: 0 };
+      // v4.43：旧存档（无 v 字段）通关原「终章 · 黑箱核心」时只解锁 6 章；新版原终章即第六章并续写 7~9 章 → 给旧存档补到第 7 章
+      if (!st.v && (st.unlocked | 0) === 6) st.unlocked = 7;
+      return st;
+    } catch (e) { return { unlocked: 0 }; }
   }
-  save(st) { try { localStorage.setItem(STORY_SAVE, JSON.stringify(st)); } catch (e) {} }
-  unlocked() { const st = this.load(); return clamp((st.unlocked | 0), 0, CHAPTERS.length); }   // 已解锁章节数（1..6，0 = 未开始）
+  save(st) { try { localStorage.setItem(STORY_SAVE, JSON.stringify(Object.assign({ v: 2 }, st))); } catch (e) {} }
+  unlocked() { const st = this.load(); return clamp((st.unlocked | 0), 0, CHAPTERS.length); }   // 已解锁章节数（0 = 未开始）
 
   /* ───────────── 启停 ───────────── */
   start(chIdx, opts) {
@@ -278,7 +432,7 @@ export class StorySystem {
     const keepPos = !!(opts && opts.keepPos) && !!G.player && !!G.player.alive;
     this.ch = clamp(chIdx | 0, 0, CHAPTERS.length - 1);
     this.active = true; this.endingShown = false; this.sleepT = 0; this.soloDeadT = 0;
-    this._clearEnemies(); this.work = null; this.dialogue = null; this._pending.length = 0;
+    this._clearEnemies(); this.work = null; this.hold = null; this.hack = null; this.dialogue = null; this._pending.length = 0;
     this.def = CHAPTERS[this.ch]; this.objIdx = 0;
     if (this.elHud) this.elHud.classList.add('on');
     if (this.elDlg) this.elDlg.classList.remove('on');
@@ -302,6 +456,7 @@ export class StorySystem {
       ? '故事模式：不传送 —— 保留当前位置，跟随金色光柱跑图前往新目标 · 可乘地铁 / 开车 · 阵亡后在原地重新部署'
       : '故事模式：跟随左侧任务目标与金色光柱前进 · 按 F 交互 / 推进对话 · 阵亡后在原地重新部署（不传送）', 8);
     this._spawnChapterEnemies();
+    this._enterObj(this.objIdx);   // v4.43：进入首个目标（初始化 hold / hack / wave 敌人生成）
     const un = this.unlocked();
     if (this.ch + 1 > un) this.save({ unlocked: this.ch + 1 });
     this.say(this.def.intro);
@@ -310,7 +465,7 @@ export class StorySystem {
 
   stop() {
     this.active = false;
-    this._clearEnemies(); this.work = null; this.dialogue = null; this._pending.length = 0;
+    this._clearEnemies(); this.work = null; this.hold = null; this.hack = null; this.dialogue = null; this._pending.length = 0;
     if (this.beacon) this.beacon.visible = false;
     if (this.elHud) this.elHud.classList.remove('on');
     if (this.elDlg) this.elDlg.classList.remove('on');
@@ -319,7 +474,22 @@ export class StorySystem {
 
   /* ───────────── 敌人 ───────────── */
   _spawnChapterEnemies() {
-    for (const e of this.def.enemies || []) if (!e.spawnOn) this._spawnEnemy(e);
+    for (const e of this.def.enemies || []) if (!e.spawnOn && e.wave == null) this._spawnEnemy(e);
+  }
+  // v4.43：按目标序号生成 wave 增援（waveAt > 0 的由 hold 计时器在坚守过程中触发）
+  _spawnWave(idx) {
+    for (const e of this.def.enemies || []) {
+      if (e.spawnOn || e.wave !== idx) continue;
+      if (e.waveAt != null && e.waveAt > 0) continue;
+      if (!this.enemies.find(x => x.def.id === e.id)) this._spawnEnemy(e, true);
+    }
+  }
+  // v4.43：进入某个目标时初始化该目标的状态（波次敌人 / hold 计时 / hack 进度）
+  _enterObj(idx) {
+    const o = this.def && idx < this.def.objectives.length ? this.def.objectives[idx] : null;
+    this._spawnWave(idx);
+    this.hold = (o && o.type === 'hold') ? { t: 0, obj: o } : null;
+    this.hack = (o && o.type === 'hack') ? { obj: o, done: (o.points || []).map(() => false) } : null;
   }
   spawnOn(tag) {
     for (const e of this.def.enemies || []) if (e.spawnOn === tag && !this.enemies.find(x => x.def.id === e.id)) this._spawnEnemy(e, true);
@@ -363,7 +533,7 @@ export class StorySystem {
     return true;
   }
 
-  onPlayerDead() { this.soloDeadT = 0; if (this.work) { this.work = null; this.G.player.stopLootAnim && this.G.player.stopLootAnim(); } }
+  onPlayerDead() { this.soloDeadT = 0; if (this.work) { this.work = null; this.G.player.stopLootAnim && this.G.player.stopLootAnim(); } if (this.hold) this.hold.t = 0; }
 
   /* ───────────── 对话 ───────────── */
   say(lines) {
@@ -401,6 +571,7 @@ export class StorySystem {
     if (this.G.player.stopLootAnim) this.G.player.stopLootAnim();
     this.G.sfx && this.G.sfx.play('beep', { vol: 0.55 });
     if (o.onDone) { try { o.onDone(this); } catch (e) { console.error(e); } }
+    this._enterObj(this.objIdx);   // v4.43：进入下一目标（生成 wave 敌人 / 初始化 hold / hack）
     const nx = this.curObj();
     if (!nx) { this._chapterDone(); return; }
     this.G.hud && this.G.hud.notify(`任务更新：${nx.text}`, 'info');
@@ -425,14 +596,15 @@ export class StorySystem {
     this.endingShown = true;
     const G = this.G;
     this.save({ unlocked: CHAPTERS.length });
-    G.hud.banner('🏆 《黑箱档案》 · 通关', '感谢游玩 CS3D 故事模式 · 你救出了老猫，摧毁了黑箱核心', 't', 6.0);
+    G.hud.banner('🏆 《黑箱档案》 · 通关', '感谢游玩 CS3D 故事模式 · 你救出了老猫，击溃了黑曜资本，终止了「净化协议」', 't', 6.0);
     G.sfx && G.sfx.play('win', { vol: 0.9 });
     this.say([
-      { who: '沈默 · 零号', text: '「……你以为砸了核心就赢了吗？黑箱……早就不只在这一座岛上了……」' },
-      { who: '夜枭', text: '声音停了。反应堆的光，正在熄灭。' },
-      { who: '老猫', text: '咳咳……夜枭？我就知道你会来。样本库里关了我三天，腿都坐麻了。' },
-      { who: '夜枭', text: '你欠我一顿饭。北辰，目标已救出，黑箱核心已摧毁。' },
-      { who: '北辰 · 指挥官', text: '干得漂亮，夜枭。黑曜资本的名单，下一个就轮到他们了。——《黑箱档案》· 完' },
+      { who: '陈曜 · 黑曜执行董事', text: '「……黑箱不是某一个人的……你终止的……只是一份协议……」' },
+      { who: '夜枭', text: '陈曜倒下了。主密钥的进度条，停在了 4%。' },
+      { who: '北辰 · 指挥官', text: '净化协议已终止，全岛的神经接口正在解除锁定。干得漂亮，夜枭。' },
+      { who: '老猫', text: '咳咳……夜枭？我就知道你会来。军区那间拘留室，椅子硬得要命。' },
+      { who: '夜枭', text: '你欠我一顿饭。北辰，目标已救出，净化协议已终止。' },
+      { who: '北辰 · 指挥官', text: '黑曜资本的名单，我们会一个一个查下去。——《黑箱档案》· 完' },
     ]);
     // 通关后：稍后淡出任务面板（玩家可自由探索 / 回主菜单）
     this.sleepT = 4.0; this._finishAfterDialogue = true;
@@ -445,11 +617,46 @@ export class StorySystem {
     if (this.work) return '';
     const o = this.curObj();
     if (o && o.type === 'interact' && this._near(o)) return o.prompt || '按 F 交互';
+    if (o && o.type === 'hack') {
+      const i = this._hackAt(o);
+      if (i >= 0) return o.points[i].prompt || '按 F 破译终端';
+    }
     return '';
   }
   _near(o) {
     const p = this.G.player;
     return Math.hypot(p.pos.x - o.x, p.pos.z - o.z) <= (o.r || 6) && Math.abs(p.pos.y - (o.y || 0)) <= 4.2;
+  }
+  _nearPt(pt) {
+    const p = this.G.player;
+    return Math.hypot(p.pos.x - pt.x, p.pos.z - pt.z) <= (pt.r || 3) && Math.abs(p.pos.y - (pt.y || 0)) <= 4.2;
+  }
+  // v4.43：hack 目标 —— 返回最近的（未破译）节点索引（导航 / HUD 距离用，不要求贴身），无则 -1
+  _hackNearest(o, onlyOpen) {
+    if (!o || !o.points || !o.points.length) return -1;
+    if (!this.hack || this.hack.obj !== o) this.hack = { obj: o, done: o.points.map(() => false) };
+    const p = this.G.player; let best = -1, bd = 1e9;
+    for (let i = 0; i < o.points.length; i++) {
+      if (onlyOpen && this.hack.done[i]) continue;
+      const pt = o.points[i];
+      const d = Math.hypot(p.pos.x - pt.x, p.pos.z - pt.z);
+      if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+  }
+  // v4.43：hack 目标 —— 玩家贴身范围内（可交互）最近的未破译节点，无则 -1
+  _hackAt(o) {
+    if (!o || !o.points || !o.points.length) return -1;
+    if (!this.hack || this.hack.obj !== o) this.hack = { obj: o, done: o.points.map(() => false) };
+    const p = this.G.player; let best = -1, bd = 1e9;
+    for (let i = 0; i < o.points.length; i++) {
+      if (this.hack.done[i]) continue;
+      const pt = o.points[i];
+      if (!this._nearPt(pt)) continue;
+      const d = Math.hypot(p.pos.x - pt.x, p.pos.z - pt.z);
+      if (d < bd) { bd = d; best = i; }
+    }
+    return best;
   }
   interact() {
     if (!this.active) return false;
@@ -461,6 +668,16 @@ export class StorySystem {
       if (this.G.player.startLootAnim) this.G.player.startLootAnim('search', (o.t || 1.8) + 0.1);
       this.G.sfx && this.G.sfx.play('click', { vol: 0.6 });
       return true;
+    }
+    if (o && o.type === 'hack') {
+      const i = this._hackAt(o);
+      if (i >= 0) {
+        const pt = o.points[i];
+        this.work = { t: 0, dur: pt.t || 1.5, obj: pt, hackIdx: i };
+        if (this.G.player.startLootAnim) this.G.player.startLootAnim('search', (pt.t || 1.5) + 0.1);
+        this.G.sfx && this.G.sfx.play('click', { vol: 0.6 });
+        return true;
+      }
     }
     return false;
   }
@@ -536,15 +753,40 @@ export class StorySystem {
     }
     // 记录「最后安全落点」：存活且贴地时更新（用于原地复活 / 防坠落兜底）
     if (p.onGround && p.pos.y > -30 && !p.inVehicle) this._lastSafe = { x: p.pos.x, y: p.pos.y, z: p.pos.z, yaw: p.yaw };
-    // 交互进度
+    // 交互 / 破译进度（v4.43：hack 节点用 _nearPt 判定）
     if (this.work) {
       const w = this.work; w.t += dt;
-      const o = w.obj;
-      if (!this._near(o)) { this.work = null; p.stopLootAnim && p.stopLootAnim(); G.hud.notify('已中断', 'warn'); }
-      else if (w.t >= w.dur) { this.work = null; p.stopLootAnim && p.stopLootAnim(); this._completeObj(); return; }
+      const wo = w.obj;
+      const ok = w.hackIdx != null ? this._nearPt(wo) : this._near(wo);
+      if (!ok) { this.work = null; p.stopLootAnim && p.stopLootAnim(); G.hud.notify('已中断', 'warn'); }
+      else if (w.t >= w.dur) {
+        this.work = null; p.stopLootAnim && p.stopLootAnim();
+        if (w.hackIdx != null && this.hack) {
+          this.hack.done[w.hackIdx] = true;
+          G.sfx && G.sfx.play('beep', { vol: 0.6 });
+          const total = this.hack.done.length, got = this.hack.done.filter(Boolean).length;
+          if (wo.label) G.hud.notify(`已破译「${wo.label}」（${got}/${total}）`, 'kill');
+          if (got >= total) { this._completeObj(); return; }
+          this._renderHud(true);
+        } else { this._completeObj(); return; }
+      }
     }
     // 当前目标检查
     const o = this.curObj();
+    // v4.43：坚守目标（hold）—— 在区域内累计计时，期间按 waveAt 生成分批增援；离开区域则计时清零
+    if (o && o.type === 'hold' && !this.work) {
+      if (!this.hold || this.hold.obj !== o) this.hold = { t: 0, obj: o };
+      for (const e of this.def.enemies || []) {
+        if (e.spawnOn || e.wave !== this.objIdx) continue;
+        if (e.waveAt != null && e.waveAt > 0 && this.hold.t >= e.waveAt && !this.enemies.find(x => x.def.id === e.id)) this._spawnEnemy(e, true);
+      }
+      if (this._near(o)) {
+        this.hold.t += dt;
+        if (this.hold.t >= (o.t || 30)) { this.hold = null; this._completeObj(); return; }
+      } else if (this.hold.t > 0.15) {
+        this.hold.t = 0; G.hud.notify(o.warn || '已离开坚守区域，进度中断！', 'warn');
+      }
+    }
     if (o && !this.work) {
       if (o.type === 'goto' && this._near(o)) { this._completeObj(); return; }
       if (o.type === 'kill' && this._aliveOf(o.ids).length === 0) { this._completeObj(); return; }
@@ -577,8 +819,9 @@ export class StorySystem {
     let wp = null;
     const o2 = this.curObj();
     if (o2) {
-      if (o2.type === 'goto' || o2.type === 'interact') wp = { x: o2.x, y: o2.y || 0, z: o2.z };
+      if (o2.type === 'goto' || o2.type === 'interact' || o2.type === 'hold') wp = { x: o2.x, y: o2.y || 0, z: o2.z };
       else if (o2.type === 'kill') { const a = this._aliveOf(o2.ids)[0]; if (a) wp = { x: a.rec.x, y: a.rec.y, z: a.rec.z }; }
+      else if (o2.type === 'hack') { const i = this._hackNearest(o2, true); if (i >= 0) { const pt = o2.points[i]; wp = { x: pt.x, y: pt.y || 0, z: pt.z }; } }
     }
     if (this.beacon) {
       if (wp) {
@@ -595,8 +838,9 @@ export class StorySystem {
   // 雷达用：当前路径点（没有则 null）
   waypoint() {
     const o = this.curObj(); if (!o) return null;
-    if (o.type === 'goto' || o.type === 'interact') return { x: o.x, z: o.z, y: o.y || 0 };
+    if (o.type === 'goto' || o.type === 'interact' || o.type === 'hold') return { x: o.x, z: o.z, y: o.y || 0 };
     if (o.type === 'kill') { const a = this._aliveOf(o.ids)[0]; if (a) return { x: a.rec.x, z: a.rec.z, y: a.rec.y }; }
+    if (o.type === 'hack') { const i = this._hackNearest(o, true); if (i >= 0) { const pt = o.points[i]; return { x: pt.x, z: pt.z, y: pt.y || 0 }; } }
     return null;
   }
 
@@ -606,19 +850,35 @@ export class StorySystem {
     const p = this.G.player, o = this.curObj();
     let dist = '';
     if (o) {
-      let tx = o.x, ty = o.y || 0, tz = o.z;
+      let tx = o.x, ty = o.y || 0, tz = o.z, extra = '';
       if (o.type === 'kill') { const a = this._aliveOf(o.ids)[0]; if (a) { tx = a.rec.x; ty = a.rec.y; tz = a.rec.z; } }
+      else if (o.type === 'hack') {
+        const pts = o.points || []; const i = this._hackNearest(o, true);
+        if (i >= 0) { tx = pts[i].x; ty = pts[i].y || 0; tz = pts[i].z; }
+        const got = this.hack ? this.hack.done.filter(Boolean).length : 0;
+        extra = ` · 已破译 ${got}/${pts.length}`;
+      }
       const d = Math.hypot(p.pos.x - tx, p.pos.z - tz), dy = p.pos.y - ty;
-      dist = d < 2.5 && Math.abs(dy) < 3 ? '● 已到达' : `◈ ${d.toFixed(0)}m${dy < -4 ? ' · 在下方' : dy > 4 ? ' · 在上方' : ''}`;
+      if (o.type === 'hold' && this.hold && this.hold.obj === o) {
+        const total = o.t || 30, remain = Math.max(0, Math.ceil(total - this.hold.t));
+        dist = d <= (o.r || 6) && Math.abs(dy) <= 4.2 ? `● 坚守中 · 剩余 ${remain}s` : `◈ ${d.toFixed(0)}m · 进入区域后坚守 ${total}s${dy < -4 ? ' · 在下方' : dy > 4 ? ' · 在上方' : ''}`;
+      } else {
+        dist = (d < 2.5 && Math.abs(dy) < 3 ? '● 已到达' : `◈ ${d.toFixed(0)}m${dy < -4 ? ' · 在下方' : dy > 4 ? ' · 在上方' : ''}`) + extra;
+      }
     }
-    const sig = this.ch + '|' + this.objIdx + '|' + this.enemies.filter(e => e.alive).length + '|' + dist + '|' + (this.work ? (this.work.t / this.work.dur).toFixed(1) : '');
+    const hk = this.hack ? this.hack.done.filter(Boolean).length : 0;
+    const hd = this.hold ? Math.floor(this.hold.t) : -1;
+    const sig = this.ch + '|' + this.objIdx + '|' + this.enemies.filter(e => e.alive).length + '|' + dist + '|' + (this.work ? (this.work.t / this.work.dur).toFixed(1) : '') + '|' + hk + '|' + hd;
     if (!force && sig === this._hudSig) return;
     this._hudSig = sig;
     const rows = this.def.objectives.map((ob, i) => {
       const st = i < this.objIdx ? 'done' : i === this.objIdx ? 'cur' : 'todo';
       return `<li class="${st}"><i>${st === 'done' ? '✓' : st === 'cur' ? '▸' : '○'}</i><span>${ob.text}</span></li>`;
     }).join('');
-    const wb = this.work ? `<div class="sp-prog"><i style="width:${Math.min(100, (this.work.t / this.work.dur) * 100).toFixed(0)}%"></i></div>` : '';
+    let pct = -1;
+    if (this.work) pct = Math.min(100, (this.work.t / this.work.dur) * 100);
+    else if (this.hold && o && o.type === 'hold' && this.hold.obj === o) pct = Math.min(100, (this.hold.t / (o.t || 30)) * 100);
+    const wb = pct >= 0 ? `<div class="sp-prog"><i style="width:${pct.toFixed(0)}%"></i></div>` : '';
     this.elHud.innerHTML = `<div class="sp-head"><span class="sp-tag">📖 故事模式</span><b>${this.def.title}</b><span class="sp-sub">${this.def.sub || ''}</span></div>
       <ul class="sp-objs">${rows}</ul>
       <div class="sp-foot2"><span class="sp-dist">${dist}</span><span class="sp-ch">${this.ch + 1}/${CHAPTERS.length} 章</span></div>${wb}`;

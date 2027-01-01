@@ -4879,3 +4879,57 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 - 网络协议、存档格式（`cs3d_story_v26` / `save.js` 快照字段）未变；主菜单选章 / 读档仍按章节起点或快照位置部署（读档本身即恢复快照位置）。
 - 地铁 `rails.findBoard / tryUse / exit` 接口与提示文案未改，只是此前候梯厅到楼梯口被墙体/栏板堵死、东地下街到泵房无竖直通道，现已补齐。
 - 新增几何全部并入 `underground.js` 既有合批桶（`solid/boxGeo/strip/pillar`）与 3 盏点光，CPU 档下渲染开销可忽略。
+
+## 七十一、v4.43 故事逻辑线延长（《黑箱档案》9 章 · hold 坚守 / hack 破译新目标 · wave 分批增援）
+
+### 1. 概述
+
+用户要求「延长故事模式逻辑线」。v4.43 把《黑箱档案》从 6 章扩为 **9 章**：原「终章 · 黑箱核心」改为**第六章**（收束第一幕并留下续写钩子），其后续写三章，剧情从 B3 反应堆大厅 → B3 泵房 → 东郊军区联合指挥大楼 → 东岸环球金融中心，全流程仍**不传送**（章节衔接 `keepPos` 保留位置 / 装备 / 金钱，自己跑图）。
+
+| 章 | 标题 | 场景 | 核心目标逻辑 |
+| --- | --- | --- | --- |
+| 第六章（改） | 黑箱核心 | B3 反应堆大厅 | 进大厅（零号台词新增「核心只是终端，主密钥不在地下室」）→ 击败零号 + 5 护卫 → 摧毁核心；**不再直接 ending**，outro 播出零号传出「净化协议」（40 分钟后清除全岛神经接口）、老猫军区广播求救、核心一毁反应堆冷却失效 |
+| 第七章（新） | 冷却危机 | B3 泵房（52..64, 10..22） | goto 泵房（研究所东侧下水道 → 泵房西墙门洞）→ **hold 坚守**：进入区域累计 45 秒重启紧急冷却泵，期间 3 批增援共 8 人（t=0 清道夫 ×3 / t=14 清道夫 ×2 / t=28 黑曜工兵 ×2 + 黑曜重装 ×1）；离开区域计时清零并提示；HUD 显示「坚守中 · 剩余 Ns」+ 进度条 |
+| 第八章（新） | 联合指挥大楼 | 东郊军区（205..262, -58..-12） | goto 西门 (205,0,-35) → 清 5 名黑曜守卫（wave 1）→ **hack 多点破译**：3 处终端（东墙档案 / 东墙保险柜 / 值班台，各 1.3s）→ interact 打开拘留室门禁救出老猫（2.4s）→ outro 指路东岸 |
+| 终章（新） | 净化协议 | 东岸环球金融中心 1F（314..354, -312..-256） | goto 东门 (357,0,-284) → goto 中继大厅（wave 1 黑曜安保 ×4 出现）→ 击退 4 人 → hack 3 座中继服务器解除金库门禁 → interact 接入主密钥终端（`tag:'obj4'`）→ `spawnOn('obj4')` 引出 Boss「陈曜 · 黑曜执行董事」（1300 HP / 三连发）+ 亲卫 ×2 → 击败 → interact 在主密钥终端终止净化协议 → `ending()` 新结局（老猫已救出、陈曜倒下、净化协议终止） |
+
+**新任务目标机制（`public/js/story.js`）**：
+
+- **hold（区域坚守）**：`{ type:'hold', x,y,z,r,t, warn }`；`_enterObj(idx)` 进入目标时初始化 `this.hold = { t, obj }`，每帧在 `_near(o)` 内累加 `t`，达到 `o.t` 即完成；离开区域（`t>0.15`）清零并 `notify(o.warn)`；阵亡 `onPlayerDead` 亦清零；HUD 显示「● 坚守中 · 剩余 Ns」/「◈ Nm · 进入区域后坚守 Ns」与 `.sp-prog` 进度条；光柱 / 雷达 waypoint 指向该区域。
+- **hack（多点破译）**：`{ type:'hack', text, points:[{x,y,z,r,t,prompt,label}], onDone }`；`this.hack = { obj, done:[false…] }`；`interact()` 在最近未破译节点（`_nearPt`）开始 `this.work = { t, dur, obj:point, hackIdx:i }`，复用搜刮动画与进度条；走开则 `已中断`；完成后 `done[i]=true` 并提示「已破译「label」（x/n）」，全部完成才 `_completeObj()`；光柱 / 雷达指向最近未破译节点，HUD 追加「· 已破译 x/n」。
+- **enemy wave / waveAt（分批增援）**：敌人定义新增 `wave`（进入第 N 个目标时生成）与 `waveAt`（hold 坚守到第 N 秒时生成）；`_spawnChapterEnemies()` 跳过 `wave != null`；`_spawnWave(idx)` 在 `start()` 与 `_completeObj()` 经 `_enterObj()` 调用（`waveAt>0` 的留给 hold 循环按 `hold.t` 触发）。原有 `spawnOn` 标签机制保留（第五章守墓者、终章陈曜均沿用）。
+- **入口同步（`public/js/main.js`）**：`STORY_TITLES` 改为 `STORY_CHAPTERS.map(c => c.title)`（`import { StorySystem, CHAPTERS as STORY_CHAPTERS } from './story.js'`），主菜单选章下拉 / 回合栏 / 暂停文案 / 读档 clamp 自动跟随 9 章，不再手写；`_renderHud` 章节号显示 `x/9 章`。
+- **旧存档迁移（`story.js` 的 `load()` / `save()`）**：存档仍用 `cs3d_story_v26` 键，`save()` 写入 `v: 2`；旧存档（无 `v` 字段）若 `unlocked === 6`（即通关过旧「终章 · 黑箱核心」）自动视为 7，直接解锁第七章起；`unlocked()/clamp` 上限改为 `CHAPTERS.length = 9`。
+
+### 2. 关键坐标 / 接口
+
+| 项目 | 数据 |
+| --- | --- |
+| 第七章 · 泵房 | 房间 `x 52..64, z 10..22, y=-16`；目标点 (58,-16,16)，`r 5` / 坚守区 `r 6.2, t 45`；入口：西墙 z∈[13,17]（下水道 sw_east）、北墙 z=22 门洞 x∈[54.2,55.9]（东竖井底部候梯厅）、东墙 z∈[14.2,17.4]（B4 楼梯）；房内 2 台机组 x 55.3..57.7 / 59.3..61.7, z 14.4..16.0（中间留有 1.6m 通道） |
+| 第七章 · 增援 | `e1(54,12.2) e2(62,15) e3(59,20)` waveAt 0 · `w1(53.5,18.5) w2(62,18.5)` waveAt 14 · `w3(56.5,11.2) w4(62.2,12.5) b1(61,20.5)` waveAt 28（均为 y=-16） |
+| 第八章 · 联合指挥大楼 | 建筑 `x 205..262, z -58..-12`，西门 (205,0,-35)（doorSide west / doorPos -35），`spawn (202.5,0,-35)`；守卫 `g1(216,-36) g2(226,-42) g3(240,-34) g4(248,-42) b1(232,-20)`；hack 点 `(259.2,-44) / (259.4,-52.5) / (218,-49.4)` r 3；救老猫 `(236,-50)` r 4.5 |
+| 终章 · 环球金融中心 | 建筑 `x 314..354, z -312..-256, h=72`，东门 (354,0,-284) 外起点 `(357,0,-284)`、`spawn (358,0,-284)`；室内中继大厅 (334,-296) r 6.5；安保 `h1(326,-292) h2(340,-294) h3(346,-280) h4(322,-282)`；hack 点 `(316.6,-304.4) / (320,-275.6) / (352.2,-262)` r 3；主密钥终端 `(336,-258.6)` r 4.5（南墙金库旁）；Boss `chen(336,-266)` + `cg1(330,-270) / cg2(342,-270)` 经 `spawnOn('obj4')` 生成 |
+| 新接口 | `story._enterObj(idx)`、`story._spawnWave(idx)`、`story._hackNearest(obj, onlyOpen)`（最近未破译节点，导航/HUD 用）、`story._hackAt(obj)`（贴身可交互节点，提示/F 用）、`story._nearPt(pt)`、`story.hold = {t,obj}`、`story.hack = {obj,done[]}`、目标类型 `hold` / `hack`、敌人字段 `wave` / `waveAt`、存档 `{v:2, unlocked}` |
+| 终章 ending | 新结局 6 句（陈曜 → 夜枭 → 北辰 → 老猫 → 夜枭 → 北辰「黑曜资本的名单，我们会一个一个查下去。——《黑箱档案》· 完」）；Banner「🏆 《黑箱档案》 · 通关 / 你救出了老猫，击溃了黑曜资本，终止了「净化协议」」；`save({ unlocked: 9 })` |
+
+### 3. 测试记录（无头 Chromium + SwiftShader，`/tmp/v443/t1~t3.py`，0 pageerror）
+
+| 项目 | 结果 |
+| --- | --- |
+| 语法 / 模块 | `node --check`：`story.js` / `main.js` / `server.js` / `start.js` / `electron/main.js` / `electron/preload.js` 全过；`import story.js` 输出 9 章标题；`package.json` / `package-lock.json` JSON 合法 |
+| 结构校验（T1） | 9 章；所有 goto / interact / hold 坐标与等级有限，kill 目标 id 均在 enemies 中，hack 目标 ≥2 节点、`x/z/r/t` 有限，`wave` 均在目标索引范围内，非终章均有 outro，终章最后目标 `onDone` 触发 `ending()` ×1 |
+| 旧存档迁移（T1） | `{unlocked:6}`（旧）→ `unlocked()=7`；`{unlocked:5}`→5；`{unlocked:6,v:2}`→6；`{unlocked:9,v:2}`→9；`{unlocked:3}`→3；`save({unlocked:2})` 写入 `{"v":2,"unlocked":2}` |
+| 第七章 hold（T2） | `start(6,{keepPos:true})`：位置保持 (55,-16,11.5)、敌人 0；走到 (58,-16,16) 完成 goto → objIdx=1、敌人 3、hold 启动；45s 模拟：t=10s 敌 3 → t=15s 敌 5 → t=29s 敌 8（max 8）→ t=45.0s 完成、outro 4 句、`_wantNext=true`、存档 unlocked=7；离开区域（z=34）→ hold.t 5.0→0；守完 → 自动衔接第八章（ch=7，位置保持泵房、金钱 4321 不变） |
+| 第八章 流程（T3） | 到西门 → objIdx=1、5 名守卫（g1~g4,b1）生成；击杀 → objIdx=2 hack `[false,false,false]`；远离点位 `promptText()=''`、`interact()=false`；点位 0 提示「按 F 破译档案终端」、interact=true、走开中断（work 清空、done0 仍 false）；破译 3 点（各 1.3s）→ objIdx=3 interact（对话 1 句）→ 救老猫（提示「按 F 打开拘留室门禁」，2.4s）→ objIdx=4、outro 4 句、unlocked=8 → 衔接终章（ch=8，位置保持 (236,0,-50)） |
+| 终章 流程（T4） | 东门 → objIdx=1、4 名黑曜安保生成；进大厅 → objIdx=2（广播对话 2 句）；击杀 → hack 3 节点（提示「按 F 破解西北中继服务器」等）→ objIdx=4 interact（提示「按 F 接入主密钥终端」）→ 3.0s 后 `spawnOn('obj4')` 生成 `chen / cg1 / cg2`、对话 2 句、objIdx=5；击杀 → objIdx=6 interact（提示「按 F 终止净化协议」）→ 3.4s 后 `ending()`：endingShown=true、6 句结局、`_finishAfterDialogue=true`、存档 `{"v":2,"unlocked":9}` |
+| 主菜单（T1 MENU） | `#story-select` 9 个选项：一～六章 +「第七章 · 冷却危机」「第八章 · 联合指挥大楼」「终章 · 净化协议」，未解锁项带「（未解锁）」 |
+| 步行实测（t2） | 泵房：研究所东下水道 (0,-16,0) → sw_main → sw_east → 泵房西墙 → 机组间通道 (58.03,-15.98,16.78)，15.0s，无卡点；东竖井底部 (54.9,-16,23.2) → 泵房 (57.58,-16,16.52)，1.7s；联合指挥大楼：西门 (202.5,-35) → 大厅 → 3 终端 → 拘留室 (218.38,-46.18)，22.8s、10 路点全过；环球金融中心：东门 (358,-284) → 大厅 → 4 安保位 → 3 服务器 → 主密钥终端 (336.43,-262.5)，26.2s、17 路点全过（绕开 345.4,-262.4 的武器箱） |
+| 交互提示实测（t2 W4） | 联合指挥大楼 3 终端 + 拘留室、环球金融中心 3 服务器 + 主密钥终端，走到点位后 `promptText()` 均返回对应「按 F …」文案 |
+| 实拍（t3，冻结主循环手动渲染） | 6 张 `v443-screenshots/`：01 第七章泵房坚守 HUD（剩余秒数 + 进度条 + 已刷波次）· 02 第八章破译保险柜终端（已破译 1/3 + 光柱 + F 提示）· 03 第八章打开拘留室门禁（F 提示 + 目标列表）· 04 终章中继大厅 + 4 名黑曜安保 · 05 终章 Boss「陈曜 · 黑曜执行董事」+ 亲卫 · 06 终止净化协议通关（Banner + 结局对话 + 9/9 章） |
+| 版本号 | 6 处升 4.43：`server.js`（顶注释 + `VERSION='4.43'`）、`package.json` / `package-lock.json`（4.43.0 + description）、`start.js`（头注释 + 兜底 `'4.43'`）、`public/index.html`（tagline / footer / 关于）、`electron/main.js`（头注释 + `CLIENT_VER='4.43'`）、`electron/preload.js`（`version: '4.43'`）；README 新增本章（七十一） |
+
+### 4. 兼容性说明
+
+- 网络协议、`save.js` 快照格式未改；`cs3d_story_v26` 旧存档自动迁移（通关旧终章的直接补到第 7 章），未通关旧存档不受影响。
+- 前 6 章的目标 / 敌人 / 坐标除第六章终局改写外全部保持 v4.42 数据；`keepPos` 不传送与原地复活逻辑不变。
+- 新增逻辑均为纯 JS 状态机与既有字幕 / HUD / 光柱组件复用，无新增渲染资源。

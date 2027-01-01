@@ -10,7 +10,7 @@ export const MODE_INFO = {
   classic: { id: 'classic', name: '经典团战', icon: '⚔', color: '#3ee6ff', desc: 'T vs CT · 每人 5 条命 · 阵亡 30 秒重生 · 全队命数耗尽判负（默认模式）' },
   tomb:    { id: 'tomb',    name: '寻墓模式', icon: '⚰', color: '#ffc23d', desc: '深入地下 B4 远古遗迹争夺 7 件圣物 · 携圣物回祭坛交付 · 先交 5 件（或打光对方命数）获胜' },
   trench:  { id: 'trench',  name: '阵地战',   icon: '🛡', color: '#ff7a45', desc: '在己方阵地修筑 10 种工事（碉堡/哨塔/铁丝网/龙牙/雷达站/补给站…）+ 掩体 + 野战商店 + 复活点 · 全部可被摧毁 · 拆掉对方「指挥所」获胜' },
-  story:   { id: 'story',   name: '故事模式', icon: '📖', color: '#b58cff', desc: '单机剧情战役《黑箱档案》共 6 章 · 跟随任务目标与对话推进完整故事' },
+  story:   { id: 'story',   name: '故事模式', icon: '📖', color: '#b58cff', desc: '单机剧情战役《黑箱档案》共 9 章 · 跟随任务目标与对话推进完整故事（前往 / 击杀 / 交互 / 坚守 / 破译）' },
 };
 export const MP_MODES = ['classic', 'tomb', 'trench'];
 

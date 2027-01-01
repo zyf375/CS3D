@@ -12,6 +12,7 @@
  *  - v4.22：CPU 极速渲染 —— engine.js detectGPU() 自动识别软件渲染并默认切到 cpu 画质档；新建 public/js/cpufast.js（Standard/Phong → Lambert 降级、点光限流 3 盏、扫描跳过不可见子树）；新建 public/js/fastworld.js（静态合批按 40m 格子烘成顶点色大网格 + 大地图三角按格拆块 + 角色远近 LOD 替身（远景单网格、原模型移出场景图）+ 动态刚体道具融成单网格 + 可破坏墙件碎后重烘 + 小物件组/可破坏件/上层楼体距离与视锥剔除）；main.js 主循环在 cpu 档对重逻辑分频（2/3 帧一次，累加 dt）；culling.js cpu 档关闭自适应分辨率**
  *  - v4.23：毒品 / 戒断系统 + 掺毒假药 + CT 补偿 —— status.js 新增 high_coke / high_meth / high_heroin / withdraw / nausea 与 DRUGS 表；items.js 新增可卡因 / 冰毒 / 海洛因 / 纳洛酮 / 掺毒止痛药（按阵营显示：T 识破 ⚠，CT 伪装成普通止痛药），T 产业楼室内加黑帮补给柜；player.js 毒瘾窗口 / 戒断到期（恶心 · 眩晕 · 掉血）· 复吸缓解 · CT 制式火力（伤害 +15% / 射速 +10% / 备弹 +40%）；copbuddy.js CT 城内警力支援（按 J 呼叫巡警跟班，最多 4 名）
  *  - v4.35：换弹动作与人物动作大升级 —— 第一人称新增 reloadanim.js（双臂持枪 + 按枪型分阶段换弹：步枪/狙击/冲锋枪/手枪抽匣→取新匣→推入→拍匣底→拉栓/套筒；霰弹逐发装填 + 泵动；RPG 装火箭弹；M79 折管装 40mm 榴弹；双持手枪下压交替；弹匣为真独立模型并从枪身弹出掉落；切枪旋转、冲刺倾枪、横移侧倾、蹲姿内收、落地缓冲）· 第三人称人物动作 2.0（remote.js _animateChar：基于位移速度的步态步频/摆腿/髋部起伏/躯干反向扭转/冲刺腾空摆臂，冲刺前倾、蹲姿、腾空/落地缓冲、换弹（flags bit5 左手摸匣→装匣→拉栓 + 枪身倾斜下压）、瞄准（bit6 双臂收拢）、开枪后坐 onShot()、转向侧倾、待机呼吸、头部随俯仰；server.js flags 掩码 0x3f→0x7f）
+ *  - v4.43：故事逻辑线延长为 9 章 + 两种新任务目标 —— 原终章改为第六章「黑箱核心」并续写「第七章 · 冷却危机（B3 泵房重启冷却泵，进入区域坚守 45 秒 + 三批增援 8 人）」「第八章 · 联合指挥大楼（东郊军区清守卫 + 破译 3 处终端 + 救老猫）」「终章 · 净化协议（东岸环球金融中心 1F：击退安保 + 破解 3 座中继服务器 + 陈曜 Boss 战 + 终止协议）」；story.js 新增 hold / hack 目标类型与 wave 分批增援；旧存档（通关旧终章 unlocked=6）自动补解锁第 7 章
  *  - v4.42：地铁连通 + 故事模式去传送 —— 1/4 号口候梯厅地下开门洞直通 B1→B2 楼梯（北/南楼梯栏板修正、B1 洞口双侧护栏、门楣指示牌「↓ B2 中央站」与引导灯带）；新增「东竖井」B1 东地下街 ⇄ B3 泵房 12m 双跑楼梯（短廊 + 梯段 A/B + 中间平台 + 上下指示牌，小吃档口移位让路）；故事模式全模式「不传送」：章节衔接 keepPos 保留位置/装备/金钱，阵亡原地（最后安全落点）重新部署，终章『回研究所』改为跑图路线
  *  - v4.41：载具物理 2.0 + 油门/氮气 —— 新增 public/js/vehphys.js（11 类载具功率受限牵引：power(kW) / 电子油门渐进 / 自动 5~6 挡变速箱 + 换挡扭矩中断 / 风阻 v² 使 WOT 极速收敛 vmax / 按住 Shift 氮气 N₂O 消耗回充 + 极速自然上浮 / 直升机 Shift 涡增加力）与 public/js/vehfx.js（加速抬头·刹车点头·过弯侧倾·换挡顿挫叠加在物理四元数上 / 氮气蓝焰·换挡回火 / 起步打滑·手刹甩尾轮胎白烟 / FOV 推背 + 镜头抖动）；新增肌肉车「蛮牛」车型（长引擎盖 + 双黑条纹 + 鸭尾 + 四出排气）；11 类载具极速重定标（跑车 155 / 肌肉车 142 / 警车 146 / SUV 124 / 皮卡 117 / 出租 126 / 面包 104 / 公交 81 / 卡车 86 / 直升机 108 / 快艇 112 km/h）+ 速度表新增油门开度条 / N₂O 氮气瓶条 / 氮气·换挡标签
  *  - v4.40：城市布局 4.0 + 载具速率 —— 新增 public/js/citylayout.js：利用城郊 clear≥13m 的空白地块再开发 12 处（4 社区公园 / 5 生态停车场 / 3 口袋广场），增量网格 120 个、碰撞 130、新增静态停放车 30 辆（静车 37→67）、树 30、长椅 22、路灯 32，雷达新增 park / parking / pocket 区块；新增 public/js/speedo.js：驾驶时底部下方速度表（km/h 大数字 + SVG 半圆弧速度条 + 红线区 + 挡位 N/R/D1~D6/B1~B6/✈ + 转速条 + 油门/刹车/手刹/滑行标签 + 极速刻度 + 倍率标签，20Hz 仅变化时写 DOM），SpeedoSystem.apply() 按原厂规格重算最高速度 / 加速（×mul、×mul^0.7）并自动修复新建载具；vehicles.js `_fly` 硬编码 24/-13 改为按 v.maxSpeed 缩放；设置页“操作与声音”新增载具速率滑块 0.60×~1.60×（localStorage cs3d_vehspeed，默认 1.00×）
@@ -83,7 +84,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { LanDiscovery, lanIPs, lanInfos, lanBroadcasts } = require('./lan-discovery');
 
-const VERSION = '4.42';
+const VERSION = '4.43';
 const PORT = parseInt(process.env.PORT || '8090', 10);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const TICK_MS = 50;               // 20Hz 逻辑帧
