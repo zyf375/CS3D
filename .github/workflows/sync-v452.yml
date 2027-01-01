@@ -1,0 +1,30 @@
+name: sync-v452
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-v452.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch LAN zip
+        run: |
+          set -e
+          curl -sSL --retry 3 -o /tmp/lan.zip "https://aka.doubaocdn.com/s/h1GPpDlU9E"
+          ls -la /tmp/lan.zip
+          mkdir -p /tmp/x && cd /tmp/x && unzip -q /tmp/lan.zip
+          grep -m1 '"version"' package.json
+      - name: Sync
+        run: |
+          set -e
+          cd "$GITHUB_WORKSPACE"
+          rsync -a --exclude='.git' --exclude='.github' /tmp/x/ ./
+          git config user.name "cs3d-sync"
+          git config user.email "sync@cs3d.local"
+          git add -A
+          git commit -m "v4.52 活城 3.0：NPC 之间会交谈（npcchat.js / 3D 气泡 / 四类对话）" || echo "no changes"
+          git push
