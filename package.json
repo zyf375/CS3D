@@ -1,7 +1,7 @@
 {
   "name": "cs3d-lan",
-  "version": "4.52.0",
-    "description": "CS3D · 局域网 3D 反恐精英 v4.52 活城 3.0 · NPC 之间会交谈（碰头搭话/串门/唠嗑/接电话/打招呼）",
+  "version": "4.53.0",
+    "description": "CS3D · 局域网 3D 反恐精英 v4.53 滨海总医院 · 10 个功能房间 + 门诊大厅 + 走廊，每间房都有家具与容器",
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",

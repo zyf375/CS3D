@@ -17,7 +17,8 @@ import { buildBridge, extraSDF } from './bridge.js';   // v4.18：星港跨海�
 import { buildCityPlan } from './cityplan.js';   // v4.26：城市布局 3.0 —— 中环新城组团（自动净空选址 + 口袋广场 + 4 种新式楼宇）
 import { buildCityLayout } from './citylayout.js';   // v4.40：城市布局 4.0 —— 空地再开发（剩余空地 → 社区公园 / 生态停车场 / 口袋广场）   // v4.26：城市布局 3.0 —— 中环新城组团（自动净空选址 + 口袋广场 + 4 种新式楼宇）
 import { dressFacade3D } from './facade3d.js';
-import { buildTowerFloors } from './towers.js';   // v4.39：高楼 2.0（逐层真墙/可碎玻璃/楼梯/电梯/扶梯/功能房间）   // v4.2：立面 3D 精修（窗台/腰线/壁柱/阳台/空调外机）   // v4.1：店铺专用家具/陈设构建库
+import { buildTowerFloors } from './towers.js';
+import { buildHospital } from './hospital.js';   // v4.53：滨海总医院（10 个功能房间 + 门诊大厅 + 走廊，每间房都有家具与容器）   // v4.39：高楼 2.0（逐层真墙/可碎玻璃/楼梯/电梯/扶梯/功能房间）   // v4.2：立面 3D 精修（窗台/腰线/壁柱/阳台/空调外机）   // v4.1：店铺专用家具/陈设构建库
 
 const MAT_RESIST = { brick: 1.0, wood: 0.55, metal: 1.6, concrete: 1.2, container: 1.45, sand: 0.9, glass: 0.35 };
 const CITY = 82;                           // 内城（霓虹城）半径：±82 → 164m × 164m（v2.1 起是 720m 世界的中心城区）
@@ -147,6 +148,7 @@ export class GameMap {
     this.cityplan = buildCityPlan(this);
     this.citylayout = buildCityLayout(this);   // v4.40：城市布局 4.0 —— 空置地块再开发（公园 / 带静态车的停车场 / 口袋广场）
     this.towers39 = buildTowerFloors(this);   // v4.39：现代塔楼逐层真实室内化（需在 _finalizeWindows 之前合批玻璃）
+    this.hospital = buildHospital(this);   // v4.53：西南海岬 滨海总医院（需在 towers39 之后：要用 towerLights / 且在 _finalizeWindows 之前）
     this._clearHoleObstacles();      // v4.47：清掉压在 6 个地下入口楼梯井上的路灯/杂物/碰撞盒（否则会挡住下地阶梯）   // v4.26：城市布局 3.0 —— 中环新城 6 组团（广场 + 新式楼宇，自动避开既有建筑 / 道路 / 海岸）
     this._finalizeWindows();         // v3.8：全部建筑的窗框 / 玻璃实例合批（InstancedMesh），并把玻璃可破坏件绑定到实例
   }

@@ -168,6 +168,7 @@ export const REGION_BONUS = {
   space: [['cpu', 6, 1, 2], ['gpu', 4, 1, 1], ['ssd', 6, 1, 2], ['laptop', 4, 1, 1], ['battery', 6, 1, 2], ['keycard', 4, 1, 1], ['sdoc', 4, 1, 1], ['gold_pen', 3, 1, 1], ['ammo_556', 2, 1, 2]],
   mil:   [['ammo_556', 9, 1, 2], ['ammo_762', 9, 1, 2], ['ammo_9mm', 6, 1, 2], ['ammo_12g', 6, 1, 2], ['armor_plate', 8, 1, 1], ['medkit', 5, 1, 1], ['bandage', 6, 1, 2], ['keycard', 4, 1, 1], ['energy_drink', 5, 1, 2], ['steel_plate', 2, 1, 1]],
   port:  [['wood_plank', 9, 1, 3], ['steel_plate', 7, 1, 2], ['concrete_block', 8, 1, 3], ['sandbag', 7, 1, 3], ['battery', 6, 1, 2], ['cpu', 3, 1, 1], ['keycard', 3, 1, 1], ['ammo_12g', 4, 1, 2], ['sandwich', 4, 1, 2], ['coffee', 6, 1, 2], ['burner_phone', 3, 1, 1]],
+  hosp:  [['bandage', 10, 1, 2], ['medkit', 8, 1, 1], ['painkiller', 8, 1, 2], ['adrenaline', 5, 1, 1], ['sdoc', 5, 1, 1], ['naloxone', 5, 1, 1], ['antidote', 4, 1, 1], ['armor_plate', 4, 1, 1], ['keycard', 4, 1, 1], ['coffee', 5, 1, 2], ['doc_folder', 5, 1, 1]],
   town:  [['bandage', 8, 1, 2], ['medkit', 6, 1, 1], ['painkiller', 7, 1, 2], ['adrenaline', 4, 1, 1], ['sdoc', 5, 1, 1], ['doc_folder', 7, 1, 2], ['ssd', 5, 1, 1], ['coffee', 6, 1, 2], ['wine', 4, 1, 1], ['laptop', 3, 1, 1], ['gold_pen', 3, 1, 1], ['keycard', 5, 1, 1], ['armor_plate', 3, 1, 1]],
   farm:  [['sandwich', 9, 1, 2], ['coffee', 7, 1, 2], ['wood_plank', 8, 1, 3], ['sandbag', 6, 1, 3], ['energy_drink', 5, 1, 1], ['bandage', 5, 1, 2], ['battery', 4, 1, 1]],
   power: [['battery', 10, 1, 2], ['cpu', 7, 1, 2], ['gpu', 4, 1, 1], ['ssd', 6, 1, 2], ['camera', 4, 1, 1], ['steel_plate', 5, 1, 2], ['keycard', 3, 1, 1]],
@@ -194,7 +195,9 @@ export const REGION_LABEL = { inner: '内城', space: '航天基地', mil: '军�
   mall: '地下商业街', subway: '地铁站台', sewer: '下水道', lab: '黑箱研究所', relic: '远古遗迹',
   // v2.7 外环新城区
   airport: '临空经济区', cbd: '东岸金融新城', bay: '南湾滨海度假区', sport: '奥体新城',
-  wind: '风力发电场', marina: '渔人码头', wetland: '生态湿地', quarry: '旧采石场' };
+  wind: '风力发电场', marina: '渔人码头', wetland: '生态湿地', quarry: '旧采石场',
+  // v4.53
+  hosp: '滨海总医院' };
 // 不同身份 NPC 的随身物品（叠加区域加成）
 const ROLE_TABLES = {
   '航天工程师': [['cpu', 7, 1, 1], ['ssd', 6, 1, 1], ['battery', 6, 1, 1], ['sdoc', 4, 1, 1], ['coffee', 6, 1, 1], ['keycard', 4, 1, 1], ['gold_pen', 3, 1, 1]],

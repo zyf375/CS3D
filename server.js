@@ -12,6 +12,7 @@
  *  - v4.22：CPU 极速渲染 —— engine.js detectGPU() 自动识别软件渲染并默认切到 cpu 画质档；新建 public/js/cpufast.js（Standard/Phong → Lambert 降级、点光限流 3 盏、扫描跳过不可见子树）；新建 public/js/fastworld.js（静态合批按 40m 格子烘成顶点色大网格 + 大地图三角按格拆块 + 角色远近 LOD 替身（远景单网格、原模型移出场景图）+ 动态刚体道具融成单网格 + 可破坏墙件碎后重烘 + 小物件组/可破坏件/上层楼体距离与视锥剔除）；main.js 主循环在 cpu 档对重逻辑分频（2/3 帧一次，累加 dt）；culling.js cpu 档关闭自适应分辨率**
  *  - v4.23：毒品 / 戒断系统 + 掺毒假药 + CT 补偿 —— status.js 新增 high_coke / high_meth / high_heroin / withdraw / nausea 与 DRUGS 表；items.js 新增可卡因 / 冰毒 / 海洛因 / 纳洛酮 / 掺毒止痛药（按阵营显示：T 识破 ⚠，CT 伪装成普通止痛药），T 产业楼室内加黑帮补给柜；player.js 毒瘾窗口 / 戒断到期（恶心 · 眩晕 · 掉血）· 复吸缓解 · CT 制式火力（伤害 +15% / 射速 +10% / 备弹 +40%）；copbuddy.js CT 城内警力支援（按 J 呼叫巡警跟班，最多 4 名）
  *  - v4.35：换弹动作与人物动作大升级 —— 第一人称新增 reloadanim.js（双臂持枪 + 按枪型分阶段换弹：步枪/狙击/冲锋枪/手枪抽匣→取新匣→推入→拍匣底→拉栓/套筒；霰弹逐发装填 + 泵动；RPG 装火箭弹；M79 折管装 40mm 榴弹；双持手枪下压交替；弹匣为真独立模型并从枪身弹出掉落；切枪旋转、冲刺倾枪、横移侧倾、蹲姿内收、落地缓冲）· 第三人称人物动作 2.0（remote.js _animateChar：基于位移速度的步态步频/摆腿/髋部起伏/躯干反向扭转/冲刺腾空摆臂，冲刺前倾、蹲姿、腾空/落地缓冲、换弹（flags bit5 左手摸匣→装匣→拉栓 + 枪身倾斜下压）、瞄准（bit6 双臂收拢）、开枪后坐 onShot()、转向侧倾、待机呼吸、头部随俯仰；server.js flags 掩码 0x3f→0x7f）
+ *  - v4.53：滨海总医院 —— 新建 public/js/hospital.js（西南海岬 88×40m 两层外观三甲医院：门诊大厅 + 10 个封闭房间 + 东西走廊，每间房都有专属家具 / 可交互物 / 医疗容器 / NPC；室外急救车道 + 雨棚 + 红十字霓虹 + 救护车），city 医院区域掉落表 hosp + 全城 136 间塔楼房间 / 115 栋建筑内装体检
  *  - v4.52：活城 3.0 —— 新建 public/js/npcchat.js（NPC 社交系统：四类对话 pass 行人碰头 / visit 串门拜访摊主·乞丐·艺人 / banter 邻摊唠嗑 / phone 边走边接电话 + greet/hawk 跟玩家打招呼与摊主吆喝；头顶 3D 气泡 Sprite 池 12 个、话题库 300+ 句、昵称生成、说话比划/转头/转身姿态、串门寻路让位、旁听 HUD 字幕、stats 统计；npc.js 内圈行人翻倍到 110、对话中停步不被推挤）
  *  - v4.51：地下城 3.0 —— 新建 public/js/uglife.js（B1 商业街 / B2 地铁枢纽 / B3 研究所·下水道·泵房 / B4 远古遗迹 共 50 个可交互物件、28 种玩法：抓娃娃机 / 街机 / 扭蛋机 / 自拍亭 / 按摩椅 / 直饮水台 / 充电桩 / 许愿池 / 热食贩卖机 / 拳力机 / AED 急救站 / 紧急求助电话 / 研究所终端日志 / 样本柜血清 / 冷却阀 / 反应堆 SCRAM 控制台 / 备用发电机 / 洗消通道 / 闸门阀轮 / 排水暗格 / 泵房控制台 / 火盆 / 符文石碑 / 祭坛 / 晶簇 / 石碑铭文 / 宝箱 / 陶罐；B4 祭坛解谜：点亮 4 火盆 + 4 符文石碑后祭坛苏醒、地面八边形符文环点亮，拜祭获得 +40 生命 + 肾上腺素 30s + 再生 12s；氛围升级：B1 顶部管线 / 导视地灯带 / 墙裙霓虹 / 立柱灯环，B2 天花肋梁 / 立柱霓虹环 / 双向吊牌，B3 反应堆警戒地线 / 桥架 / 下水道与泵房顶部主管道，B4 四座矮灯台 / 四向符文地线；主循环接线：F 交互 / 提示 / 每 2 帧就近判定 + 动态发光件只更新玩家 30m 内
  *  - v4.50：行走与碰撞 3.0 —— 全城 278 个晚创建的静态碰撞盒（金属摊位/长椅/售货机/路障/箱桶）补进 Rapier（physics.addStaticBox/syncStaticColliders + map.addBox 自动注册），玩家与 NPC 共用同一份碰撞数据；贴墙滑行保速（斜顶墙 / 贴墙走把速度对齐滑行切向，不再每帧掉速）；镜头推出量时间平滑（向外立刻推出、回弹阻尼收回）；NPC 路径点预净化 _cleanPath + 行走 NPC 互避软分离 _sepNpc + 朝向/速度平滑（起步加速、拐弯走弧线）；CHAR_OFFSET 0.02→0.05 贴墙不抖；114 栋建筑门洞 114/114 可进可出、台阶自动上到 0.15m 地板
@@ -93,7 +94,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { LanDiscovery, lanIPs, lanInfos, lanBroadcasts } = require('./lan-discovery');
 
-const VERSION = '4.52';
+const VERSION = '4.53';
 const PORT = parseInt(process.env.PORT || '8090', 10);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const TICK_MS = 50;               // 20Hz 逻辑帧
