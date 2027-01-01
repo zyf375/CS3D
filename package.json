@@ -1,7 +1,7 @@
 {
   "name": "cs3d-lan",
-  "version": "4.51.0",
-    "description": "CS3D · 局域网 3D 反恐精英 v4.51 地下城 3.0 · 50 个可交互物件 + 祭坛解谜 + 全域氛围升级",
+  "version": "4.52.0",
+    "description": "CS3D · 局域网 3D 反恐精英 v4.52 活城 3.0 · NPC 之间会交谈（碰头搭话/串门/唠嗑/接电话/打招呼）",
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",

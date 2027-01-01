@@ -44,6 +44,7 @@ import { StreetFolk } from './streetfolk.js';     // v4.32：街头职业（摊�
 import { StreetProps } from './streetprops.js';   // v4.32：城市街头杂物扩容（InstancedMesh 批量摆放 ~640 件：纸箱 / 筐 / 托盘 / 垃圾袋 / 购物车 / 水马 / A 字招牌 / 轮胎 …）
 import { bindElevators, elevatorPrompt, elevatorTryUse, updateElevators } from './elevators.js';   // v4.47：电梯系统运行时
 import { createStationLife } from './stationlife.js';   // v4.47：地铁站内全交互（售票机/售货机/长椅/问询处/闸机/寄存柜…）
+import { createNpcSocial } from './npcchat.js';   // v4.52：活城 3.0 —— NPC 之间交谈（3D 气泡 / 串门搭话 / 接电话 / 招呼玩家 / 城市动态话题）
 import { createUndergroundLife } from './uglife.js';   // v4.51：地下城 3.0 —— B1–B4 全域 50 个可交互物件 + 氛围装饰（祭坛解谜）
 import { RoofPro } from './roofpro.js';
 import { TowerPro } from './towerpro.js';   // v4.39：高楼电梯 / 自动扶梯交互   // v4.8：屋顶交互（观光电梯上/下楼 + 屋顶防空炮操控）          // v4.6：城市生活 —— 更多街道家具 / 可交互物件（消防栓 · 长椅 · 躺椅 · 售货机 …）/ 水效果 / 姿态
@@ -92,6 +93,7 @@ function applyRender(key, opts = {}) {
   const _lodFar = { cpu: 18, low: 102, medium: 132, high: 162, ultra: 182 }[k] || 160;
   if (G.remote) G.remote.lodNear2 = _lodFar * _lodFar;
   if (G.npcs) { G.npcs.far2 = (k === 'cpu' ? 30 : 60) ** 2; G.npcs.farEvery = k === 'cpu' ? 5 : 3; }
+  if (G.social) G.social.setQuality(k);   // v4.52：NPC 交谈距离 / 并行场次随画质档
   // v4.36：CPU 档关闭全屏雨丝 / 浮尘粒子（每帧 2 个全屏透明叠加层在软件渲染里很贵）
   if (G.cyber && G.cyber.setLite) G.cyber.setLite(k === 'cpu');
   if (G.effects && G.effects.setLite) G.effects.setLite(k === 'cpu');
@@ -425,6 +427,14 @@ async function boot() {
   G.npcinteract.remote = G.remote; G.npcinteract.citylife = G.citylife;
   G.npcs.interact = G.npcinteract;   // npc.js promptOf 委托：按职业显示专属提示
   G.npcinteract.onClose = () => { if (G.active && !overlayOpen()) { hidePause(); tryLock(); } };
+  // —— v4.52：NPC 社交系统（NPC 自己会聊天：行人碰头搭话 / 串门找摊主乞丐 / 接电话 / 招呼玩家）——
+  G.social = createNpcSocial({ npcs: G.npcs, map: G.map, player: G.player, hud: G.hud, sfx: G.sfx, engine,
+    getCtx: () => {
+      const tr = G.map && G.map.subway && G.map.subway.trains && G.map.subway.trains[0];
+      const ind = G.terror && G.terror.industries && G.terror.industries.find((i) => i.down);
+      return { hour: new Date().getHours(), wanted: (G.police && G.police.wanted) || 0, down: ind ? ind.name : null, trainMoving: !!(tr && tr.moving) };
+    } });
+  G.npcs.social = G.social;   // npc.js init() 时清空旧对话
   // —— v4.14：T 组织产业网络 + 支援（K 面板；随单机 / 联机进入时 init）——
   G.terror = new TerrorIndustry({ scene: engine.scene, map: G.map, physics: G.physics, player: G.player, remote: G.remote, police: G.police, hud: G.hud, sfx: G.sfx, effects: G.effects, items: G.items, vehicles: G.vehicles,
     isBusy: () => !!(G.trade && G.trade.isOpen) || !!(G.npcinteract && G.npcinteract.isOpen) || !!(G.hud && (G.hud.buyOpen || G.hud.chatOpen)) || !!(G.items && G.items.anyOpen()) || !!(G.story && G.story.active && G.story.dialogue) || !!(G.quest && G.quest.active && G.quest.dialogue) });
@@ -1818,6 +1828,7 @@ function frame(now) {
     if (cad2) G.items.update(dt2, t);         // 搜刮容器标记旋转 + 最近容器检测 + 单人容器刷新
     if (G.trade && cad3) G.trade.update(dt3);   // v4.13：NPC 货摊补货 + 交易面板按钮状态刷新
     if (G.npcinteract && cad3) G.npcinteract.update(dt3, t);   // v4.48：职业交互面板冷却刷新 + 环境职业行为（路口提醒 / 警察警告 / 摊贩吆喝）
+    if (G.social && cad2) G.social.update(dt2, t);   // v4.52：NPC 社交（对话推进 / 气泡淡入淡出 / 碰头搭话 / 串门 / 接电话 / 招呼）
     if (G.services && cad3) G.services.update(dt3);   // v2.8：功能区最近柜台检测
     if (G.stationlife && cad2) G.stationlife.update(dt2, t);   // v4.47：地铁站内交互就近判定
     if (G.uglife && cad2) G.uglife.update(dt2, t);   // v4.51：地下城 3.0 物件就近判定 / 动态发光件 / 粒子

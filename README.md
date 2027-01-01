@@ -5361,3 +5361,61 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 | 页面错误 | PAGEERRORS 0，控制台无 `[uglife]` 告警 |
 | 实拍 | `v451-screenshots/`：`01_b1_arcade.png`（B1 广场北排抓娃娃机/街机/扭蛋机/自拍亭）· `02_b1_fountain.png`（南排许愿池/热食机/AED/充电桩 + 地灯带）· `03_b2_station.png`（B2 站厅肋梁/立柱霓虹环/直饮水台/AED）· `04_b3_lab.png`（反应堆 + 警戒地线 + 控制台/冷却阀）· `05_b3_sewer.png`（下水道绿渠 + 顶部管道 + 闸门阀轮）· `06_b4_altar.png`（四火盆四符文点亮后的祭坛与八边形符文环） |
 | 版本号 | 升 4.51：`server.js` / `package.json` / `package-lock.json` / `start.js` / `public/index.html` / `electron/main.js` / `electron/preload.js` |
+
+## 八十、v4.52 活城 3.0（NPC 之间会交谈 · 3D 气泡 · 话题库）
+
+> 用户需求：「继续优化 NPC 的行为，让这个城市就像真的城市一样，NPC 之间可以有交谈。」
+> 新建 `public/js/npcchat.js`（750 行，`createNpcSocial({ npcs, map, player, hud, sfx, engine, getCtx, maxBubbles=12 })` → `{ update, setQuality, reset, debugChatNear, stats, active, bubbles, solos, radius, maxConv }`）。`main.js` 接线 4 处：import（第 47 行）、画质档 `applyRender` 里 `G.social.setQuality(k)`、`G.npcinteract` 之后创建（`getCtx` 读取真实小时 / 通缉星级 / 瘫痪中的产业名 / 地铁是否行驶）、主循环 `cad2` 每 2 帧 `G.social.update(dt2, t)`。`npc.js` 改动：`init()` 首行 `this.social.reset()`、每次 init 给所有 NPC 清空 `talk / approach / solo / chatCd`；玩家推挤 / 互挤 / 招呼乘客 / 自驱附近检测全部跳过 `talk / approach` 中的 NPC；`_walkNpc` 开头若 `talk` 原地停步、若 `approach` 交给 `_approachMove`；`_pose` 里 `talk` 走 `_talkPose`（并先复位 `torso.rotation.y`），末尾叠加 `_soloOverlay`；内城每街区行人 1 → 2 名（内城行人 98 → 110，全城 NPC 955）。
+
+### 一、四类自然对话 + 两类玩家互动（全部头顶 3D 气泡）
+
+| 类型 | 触发条件 | 行为与台词 |
+|---|---|---|
+| `pass` 行人碰头搭话 | 两名路人相距 < 2.8m、同层（y 差 < 1.6）、60% 概率、各自冷却 22–48s | 双方停步、转身面对面，轮流说 3–5 句；话题按关系（老友 / 邻居 / 吃饭 / 问路 / 上班 / 工地 / 同学 / 游客 / 运动 / 数码 / 周末 / 爱好 / 拌嘴）＋城市动态（通缉 / 产业瘫痪 / 地铁 / 下雨 / 晴天）＋时段（早 / 午 / 傍晚 / 夜）抽取 |
+| `visit` 串门拜访 | 玩家 46m 内、`job` 不为空且非 walk/sit 的街头职业 NPC，17m 内最近的空手路人；75% 概率、摊主冷却 16–26s | 路人**转身走过来**（`approach`，带侧滑绕行、1.18 倍步速），走到摊前 1.45–2.8m 的 12 方向空位（`frontSpot` 碰撞 + 楼层校验）后开聊 4 句：按职业 40+ 套台词——煎饼 / 烧烤 / 茶摊 / 水果 / 花店 / 书报 / 纪念品 / 乞丐（3 种：施舍硬币 / 被赶 / 摆摆手）/ 街头艺人 / 擦鞋 / 报童 / 算命 / 画家 / 摄影师 / 值班员 / 邮差 / 厨师 / 保安 / 军人 / 医护 / 药师 / 学者 / 修车 / 职员 / 市民 / 遛狗人；超 11 秒走不到自动放弃 |
+| `banter` 邻摊唠嗑 | 两个 `job` 摊位形态的 NPC 相距 < 4.2m、同层、35% 概率、冷却 26–50s | 不移动，隔摊对喊 3 句（`BANTER` 8 套：生意 / 城管 / 房租 / 天气 / 客人 / 进货 / 孩子 / 下棋），各自转向 + 上半身扭向对方 |
+| `phone` 边走边接电话 | 空手路人距玩家 4m ～ 0.9R、全局 5s 一次、NPC 冷却 28–44s | 边走边聊 4–5 句（`PHONE` 7 段：妈我快到了 / 快递放门口 / 今晚加班 / 老同学聚会…），气泡**跟着人走**，右手贴耳 |
+| `greet` 擦肩打招呼 | 玩家步行（非车内）、路人 / 站立 NPC 3.1m 内、40% 概率（游客「欢迎来玩！」、学生「放学啦？」、军人「同志好！」）、玩家侧节流 5.5s | 抬手挥一下 + 一句问候（按时段 4 套：早 / 午 / 晚 / 夜） |
+| `hawk` 摊主吆喝 | 摊主 / 乞丐 / 艺人 / 值班 / 站立职业 3.1m 内、45% 概率 | 按职业吆喝（「煎饼果子——加蛋加肠！」等） |
+
+### 二、3D 气泡（`Bubble` 类，池 12 个）
+
+- 512×176 离屏画布 + `CanvasTexture` + `Sprite`（scale 2.3 × 0.79m，`renderOrder 9`，`depthWrite false`、不写深度不参与剔除遮挡判断），池满则丢弃新气泡不报错。
+- 圆角卡片底 + 强调色描边 + 底部小尾巴 + 姓名（24px 强调色）＋台词（30px 粗体，超长自动缩到 19px、最多 3 行）。
+- 动画：0.16s 弹出（scale overshoot）+ 0.14s 淡入 + 尾部 0.28s 淡出；位置每帧跟随说话人头顶（`headTop + 0.42m`）与呼吸微动。
+- 强调色按职业原型（ARCH_COLOR）或路人色板取色；姓名 = 随机姓氏 + 老X / 小X / X姐 / X哥 / X先生（学生为小X），气泡显示「昵称·职业」。
+
+### 三、人物姿态（`npc.js`）
+
+| 状态 | 效果 |
+|---|---|
+| 说话者 | 抬手比划：站姿 `armR.x ≈ 0.98±0.32`、摊主 `1.42±0.3`、坐凳 `1.08−w·0.36`、乞丐 `0.78+g·0.7`；张嘴小节拍点头 |
+| 倾听者 | 手臂垂放（≈0.09）、缓慢点头 |
+| 转身 | 路人 / 地面坐姿：身体整体转向对方（`atan2(-dx,-dz)`，5.5/s 平滑）；固定岗位：只转头（±1.0 rad）＋上半身扭 0.3 |
+| 接电话 | 右手贴耳 `armR.x≈1.62, armR.z≈-0.46`，前臂弯 2.12，头部偏 0.16 |
+| 挥手 / 吆喝 | `armR.x≈2.32±0.28`、`armR.z≈-0.42`，说话期间摆动 |
+| 串门走路 | `_approachMove`：朝目标点平滑转向、步速 ×1.18；被挡 0.45s 后向可走一侧侧滑 0.6s |
+| 死亡 / 上车 | `stepConv` 检测任一方死亡 / 上车 / 超距 6m → 立刻结束并回收气泡（`endedOnDeath`） |
+
+### 四、旁听字幕与统计
+
+- 玩家走到对话中点 7.5m 内且同层、全局 4.2s 节流 → HUD 通知「💬 甲 → 乙：「台词」」（`stats.heard` 计数）。
+- `stats`：`{ started, pass, visit, banter, phone, greet, hawk, approaches, arrived, lines, heard, coins, bubbles, cancelled }`（`coins`：乞丐收到施舍）。
+- 画质档：CPU 档 → 扫描半径 26m、同屏最多 2 场（气泡池仍 12）；其他档 → 46m、4 场。
+
+### 五、无头测试（`/tmp/v452_t.py`，真实 Chromium + swiftshader）
+
+| 项目 | 结果 |
+|---|---|
+| 气泡池 / 画质档 | pool 12；cpu `{r:26,m:2}`、high `{r:46,m:4}` |
+| NPC 规模 | total 955、walk 110、街头职业 71（内城行人 98 → 110） |
+| pass 碰头 | started ✓ 4 句（昵称 王姐 / 老谢）；气泡可见；说话者手臂 0.664 vs 倾听者 0.086；`faceErr 0`；结束后 `pauseAfter 0.68`（各自继续走）；旁听 heard 2 |
+| visit 串门 | 煎饼摊：`gotAp ✓ → gotConv ✓` 5 句（首句「老板，来一套煎饼果子，加蛋加肠。」）；摊主 `torsoY -0.33 / headY -0.883`，路人抬手 0.678，落位距摊 1.87m |
+| phone 接电话 | 4 句，`armR 1.62`、`headZ 0.12` |
+| greet 打招呼 | 「早啊！」，`armR 2.155` |
+| 对话中击杀 | 气泡 1 个 → 击杀后 `endedOnDeath ✓`、`activeLeft 0` |
+| 收尾统计 | started 3 / pass 2 / visit 1 / phone 1 / greet 1 / lines 15 / heard 6 / cancelled 1；`activeFinal 0`、空闲气泡 11 |
+| 页面错误 | PAGEERRORS 0 |
+| 调试中修掉的问题 | ① `_pose` 末尾改错多一个 `}` 导致类提前闭合、页面白屏 → 删除并通过 `node --input-type=module --check`；② 说话姿态判定用相对时间 `conv.lineEnd` 与主循环绝对 `t` 比较恒假 → 新增 `lineEndAbs / s.lineEndAbs`；③ 内城行人太稀（26m 内 0–2 名）→ 每街区 1 → 2 名；④ 对话中的 NPC 被玩家推挤 / 互相挤开 → 推挤与互挤全部跳过 `talk / approach`；⑤ 接电话要求距离 ≥ 4m，测试把行人放 1.6m 时选不中（测试脚本修正） |
+| 实拍 | `v452-screenshots/`：`01_stall_jianbing.png`（煎饼摊串门点单）· `02_walkers_pass.png`（两名路人碰头搭话）· `03_stall_banter.png`（邻摊隔摊唠嗑）· `04_phone_call.png`（行人边走边接电话）· `05_greet_wave.png`（路人抬手打招呼）· `06_beggar_alms.png`（路人施舍乞丐） |
+| 版本号 | 升 4.52：`server.js` / `package.json` / `package-lock.json` / `start.js` / `public/index.html` / `electron/main.js` / `electron/preload.js` |

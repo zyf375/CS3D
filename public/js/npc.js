@@ -66,6 +66,7 @@ export class NpcSystem {
 
   /* 清掉旧 NPC，按地图点位（map.npcSpots）+ 街头路线重新生成 */
   init() {
+    if (this.social) this.social.reset();   // v4.52：重开/切图时结束所有旧对话并回收气泡
     for (const n of this.npcs) this.remote.remove(n.id);
     this.npcs = []; this.seq = 0;
     const spots = this.map.npcSpots || [];
@@ -88,14 +89,17 @@ export class NpcSystem {
       const x0 = ROAD_C[c] + ROAD_HW + BLOCK_INSET, x1 = ROAD_C[c + 1] - ROAD_HW - BLOCK_INSET;
       const z0 = ROAD_C[row] + ROAD_HW + BLOCK_INSET, z1 = ROAD_C[row + 1] - ROAD_HW - BLOCK_INSET;
       const pts = this._cleanPath([[x0, z0], [x1, z0], [x1, z1], [x0, z1]], 0);
-      const start = Math.floor(Math.random() * pts.length);
-      const path = pts.slice(start).concat(pts.slice(0, start));
-      const id = 'npc' + (++this.seq);
-      const wx = path[0][0], wz = path[0][1];
-      const r = this._add(id, WALKER_NAMES[this.seq % WALKER_NAMES.length], wx, 0, wz, Math.PI, (this.seq + 5) % 8);
-      const n = { id, r, kind: 'walk', path, pi: 1, x: wx, z: wz, home: [wx, wz, 0], speed: 1.22 + Math.random() * 0.42, pause: Math.random() < 0.4 ? 1 + Math.random() * 2 : 0, stuck: 0, phase: Math.random() * 6.28, respawnT: 0, region: 'inner', role: '路人' };
-      r.npcData = n;
-      this.npcs.push(n);
+      // v4.52：每个街区 2 名内圈行人（原先 1 名）→ 内城行人密度 ×2，街头碰头搭话 / 串门更常见
+      for (let wk = 0; wk < 2; wk++) {
+        const start = Math.floor(((wk * 0.5) + Math.random() * 0.5) * pts.length) % pts.length;
+        const path = pts.slice(start).concat(pts.slice(0, start));
+        const id = 'npc' + (++this.seq);
+        const wx = path[0][0], wz = path[0][1];
+        const r = this._add(id, WALKER_NAMES[this.seq % WALKER_NAMES.length], wx, 0, wz, Math.PI, (this.seq + 5) % 8);
+        const n = { id, r, kind: 'walk', path, pi: 1, x: wx, z: wz, home: [wx, wz, 0], speed: 1.22 + Math.random() * 0.42, pause: Math.random() < 0.4 ? 1 + Math.random() * 2 : 0, stuck: 0, phase: Math.random() * 6.28, respawnT: 0, region: 'inner', role: '路人' };
+        r.npcData = n;
+        this.npcs.push(n);
+      }
     }
     // v2.2：外城街头行人（districts.js 给出的 walkPaths：厂区 / 港区 / 军区 / 西城 / 高速人行道 …）
     // v2.5：walkPaths 可带 y（地下：B1 商业街 -4 / B2 地铁 -10 / B3 下水道·研究所 -16 / B4 遗迹 -22）与 roleName
@@ -132,7 +136,7 @@ export class NpcSystem {
         if (this.folk.onNpc) this.folk.onNpc(n);
       }
     }
-    for (const n of this.npcs) { n.ride = null; n.board = null; n.rideCd = 0; n._nearVeh = null; }   // v4.13：乘员 / 上车状态
+    for (const n of this.npcs) { n.ride = null; n.board = null; n.rideCd = 0; n._nearVeh = null; n.talk = null; n.approach = null; n.solo = null; n.chatCd = 0; }   // v4.13：乘员 / 上车状态；v4.52：交谈 / 走近 / 独白状态
     this.nearNpc = null; this.nearDist = 99; this._hailT = 0;
     this.navStats = { detours: 0, skips: 0, relocs: 0, yields: 0, sep: 0, pathFixed: 0 };   // v4.49 · v4.50 含互避/坏路点统计
   }
@@ -260,9 +264,9 @@ export class NpcSystem {
     const tr = v.rb.translation();
     let best = null, bd = 8.5 * 8.5;
     for (const n of this.npcs) {
-      if (n.kind !== 'walk' || n.job || n.ride || n.board || !n.r.alive) continue;
-      if (t < (n.rideCd || 0)) continue;
+      if (n.kind !== 'walk' || n.ride || n.board || n.talk || n.approach || !n.r.alive) continue;
       if (Math.abs((n.r.y || 0) - tr.y) > 2.4) continue;
+      if (t < (n.rideCd || 0)) continue;
       const d2 = (n.x - tr.x) ** 2 + (n.z - tr.z) ** 2;
       if (d2 < bd) { bd = d2; best = n; }
     }
@@ -454,7 +458,7 @@ export class NpcSystem {
     const psp = p.vel ? Math.hypot(p.vel.x, p.vel.z) : 0;
     for (let i = 0; i < this.npcs.length; i++) {
       const n = this.npcs[i];
-      if (n.kind !== 'walk' || n.ride || n.board) continue;
+      if (n.kind !== 'walk' || n.ride || n.board || n.talk || n.approach) continue;
       const r = n.r; if (!r.alive) continue;
       if (Math.abs((r.y || 0) - py) > 1.8) continue;
       let dx = n.x - px, dz = n.z - pz; const d = Math.hypot(dx, dz);
@@ -489,7 +493,7 @@ export class NpcSystem {
     const R2 = 45 * 45, list = [];
     for (let i = 0; i < this.npcs.length; i++) {
       const n = this.npcs[i], r = n.r;
-      if (n.kind !== 'walk' || n.ride || n.board || !r.alive || n.pause > 0) continue;
+      if (n.kind !== 'walk' || n.ride || n.board || !r.alive || n.pause > 0 || n.talk || n.approach) continue;   // v4.52：交谈 / 走近中的不参与互挤
       const dx = n.x - px, dz = n.z - pz; if (dx * dx + dz * dz > R2) continue;
       if (Math.abs((r.y || 0) - py) > 1.8) continue;
       list.push(n);
@@ -522,6 +526,8 @@ export class NpcSystem {
 
   _walkNpc(n, dt, t) {
     const r = n.r, map = this.map;
+    if (n.talk) { n.vcur = 0; r.flags = 0; return; }          // v4.52：正在交谈 → 原地停下（姿态交给 _talkPose）
+    if (n.approach) { this._approachMove(n, dt, t); return; }   // v4.52：正走向摊主 / 目标点搭话
     if (n.yieldT > 0) n.yieldT = Math.max(0, n.yieldT - dt);
     if (n.pause > 0) { n.pause -= dt; n.vcur = 0; r.flags = 0; r.yaw += Math.sin(t * 0.7 + n.phase) * 0.006; r.group.rotation.y = r.yaw; return; }
     const [tx, tz] = n.path[n.pi];
@@ -623,9 +629,58 @@ export class NpcSystem {
     r.flags = frac > 0.25 ? 8 : 0;
   }
 
+  /* v4.52：走近目标点（去找摊主 / 乞丐 / 艺人搭话）—— 朝目标点平滑转向行走，被挡住时侧向绕一下 */
+  _approachMove(n, dt, t) {
+    const r = n.r, map = this.map, ap = n.approach;
+    ap.t = (ap.t || 0) + dt;
+    if (n.yieldT > 0) n.yieldT = Math.max(0, n.yieldT - dt);
+    let dx = ap.x - n.x, dz = ap.z - n.z; const d = Math.hypot(dx, dz);
+    if (d < 0.22) { n.vcur = 0; r.flags = 0; r.group.position.set(r.x, r.y, r.z); return; }
+    dx /= d; dz /= d;
+    if (n.apSide && n.apSide.t > 0) {   // 侧向绕行
+      n.apSide.t -= dt;
+      dx = dx * 0.45 + n.apSide.dx * 0.9; dz = dz * 0.45 + n.apSide.dz * 0.9;
+      const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+    }
+    const kDir = Math.min(1, dt * 6.5);
+    if (n.smx === undefined) { n.smx = dx; n.smz = dz; }
+    n.smx += (dx - n.smx) * kDir; n.smz += (dz - n.smz) * kDir;
+    const sl = Math.hypot(n.smx, n.smz) || 1; dx = n.smx / sl; dz = n.smz / sl;
+    const spd = (n.speed || 1.25) * 1.18;
+    n.vcur = Math.min(spd, (n.vcur || 0) + (spd * 2.4 + 2.2) * dt);
+    const step = Math.min(n.vcur * dt, d);
+    const pos = { x: n.x + dx * step, y: r.y, z: n.z + dz * step };
+    if (map.collideXZ) map.collideXZ(pos, 0.36, 1.75, 0.42);
+    const moved = Math.hypot(pos.x - n.x, pos.z - n.z);
+    n.x = pos.x; n.z = pos.z; r.x = pos.x; r.z = pos.z;
+    const wantYaw = Math.atan2(-dx, -dz);
+    let dyaw = wantYaw - r.yaw; while (dyaw > Math.PI) dyaw -= Math.PI * 2; while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    r.yaw += dyaw * Math.min(1, dt * 7);
+    if (map.floorHeight) { const fy = map.floorHeight(n.x, n.z, 0.3, r.y + 0.45); if (fy > -1000) { r.y = fy; n.y = fy; } }
+    r.group.position.set(r.x, r.y, r.z); r.group.rotation.y = r.yaw;
+    const frac = step > 1e-6 ? moved / step : 0;
+    if (frac < 0.4) {
+      n.apBlock = (n.apBlock || 0) + dt;
+      if (n.apBlock > 0.45 && !(n.apSide && n.apSide.t > 0)) {
+        n.apBlock = 0;
+        const lx = -dz, lz = dx;
+        const probe = (ux, uz) => { const q = { x: n.x + ux * 1.2, y: r.y, z: n.z + uz * 1.2 }; map.collideXZ(q, 0.36, 1.75, 0.42); return Math.hypot(q.x - n.x, q.z - n.z); };
+        const sg = probe(lx, lz) >= probe(-lx, -lz) ? 1 : -1;
+        n.apSide = { dx: lx * sg, dz: lz * sg, t: 0.6 };
+      }
+    } else n.apBlock = Math.max(0, (n.apBlock || 0) - dt);
+    r.flags = frac > 0.25 ? 8 : 0;
+  }
+
   // 姿态修正（在 remote.update 之后调用，覆盖其写入的腿 / 手臂角度）
   _pose(n, dt, t) {
     const r = n.r;
+    r.torso.rotation.y = 0;   // v4.52：交谈时会转头转身，其余姿态复位
+    if (n.talk && n.talk.partner && n.talk.partner.r && n.talk.partner.r.alive) {   // v4.52：NPC 与 NPC 面对面交谈（说话手势 / 倾听点头）
+      this._talkPose(n, dt, t);
+      if (r.painT > 0 && this.remote && this.remote.applyPainPose) this.remote.applyPainPose(r);
+      return;
+    }
     if (n.ride) {                       // v4.13：乘车坐姿（位置 / 朝向已由 _rideFrame 写好）
       this._ridePose(n, dt, t);
       if (r.painT > 0 && this.remote && this.remote.applyPainPose) this.remote.applyPainPose(r);
@@ -753,7 +808,93 @@ export class NpcSystem {
       r.headG.rotation.y = Math.sin(t * 0.7 + n.phase) * 0.22;
       r.headG.rotation.x = r.headG.userData.tilt || 0;
     }
+    if (n.solo) this._soloOverlay(n, dt, t);   // v4.52：接电话抬手贴耳 / 遇人挥手问好 / 摊主吆喝
     if (r.painT > 0 && this.remote && this.remote.applyPainPose) this.remote.applyPainPose(r);   // v3.9：受击疼痛姿态
+  }
+
+  /* v4.52：NPC ↔ NPC 面对面交谈姿态 —— 说话者抬手比划 + 点头，倾听者看着对方点头；摊主靠柜台、乞丐盘腿、手艺人坐凳 */
+  _talkPose(n, dt, t) {
+    const r = n.r, tk = n.talk, o = tk.partner, k = n.kind;
+    if (k === 'ground') r.group.position.set(r.x, r.y - 0.7, r.z);
+    else if (k === 'stool') { const sy = (n.seatY || 0.42) - 0.03; r.group.position.set(r.x, r.y - sy + 0.126, r.z); }
+    else r.group.position.set(r.x, r.y, r.z);
+    const dx = o.x - n.x, dz = o.z - n.z;
+    const want = Math.atan2(-dx, -dz);
+    if (k === 'walk' || k === 'ground') {          // 行人 / 丐者：身体转向对方
+      let dy = want - r.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+      r.yaw += dy * Math.min(1, dt * 5.5);
+    }
+    r.group.rotation.y = r.yaw;
+    let delta = want - r.yaw; while (delta > Math.PI) delta -= Math.PI * 2; while (delta < -Math.PI) delta += Math.PI * 2;
+    delta = Math.max(-1.1, Math.min(1.1, delta));  // 固定岗位的：转头 + 转上半身看对方
+    // 腿
+    if (k === 'ground') { r.legL.rotation.x = 1.38; r.legR.rotation.x = 1.38; r.legL.rotation.z = -0.72; r.legR.rotation.z = 0.72; }
+    else if (k === 'stool') { r.legL.rotation.x = 1.36; r.legR.rotation.x = 1.36; r.legL.rotation.z = -0.07; r.legR.rotation.z = 0.07; }
+    else if (k === 'perform') { r.legL.rotation.x = 0; r.legR.rotation.x = 0; r.legL.rotation.z = 0.06; r.legR.rotation.z = -0.06; }
+    else { r.legL.rotation.x = 0; r.legR.rotation.x = 0; r.legL.rotation.z = 0.03; r.legR.rotation.z = -0.03; }
+    r.arms.rotation.x = 0;
+    const speaking = !!(tk.conv && tk.conv.speaking === tk.side && t < (tk.conv.lineEndAbs || 0));   // lineEndAbs：绝对时间（与主循环 t 同基准）
+    const ph = n.phase || 0;
+    const fL = r.armL.userData.fore, fR = r.armR.userData.fore;
+    const bL = r.armL.userData.baseRX ?? 0.06, bR = r.armR.userData.baseRX ?? 0.06;
+    const iL = r.armL.userData.baseFRX ?? 0.055, iR = r.armR.userData.baseFRX ?? 0.055;
+    if (k === 'ground') {
+      const g = speaking ? 0.5 + Math.sin(t * 3.8 + ph) * 0.35 : 0.18;
+      r.armL.rotation.x = 0.62 + g * 0.2; r.armL.rotation.z = 0.3;
+      r.armR.rotation.x = 0.78 + g * 0.7; r.armR.rotation.z = -0.25;
+      if (fL) fL.rotation.x = 0.95; if (fR) fR.rotation.x = 0.85 - g * 0.35;
+      r.torso.rotation.x = 0.14; r.torso.rotation.z = Math.sin(t * 0.7 + ph) * 0.03;
+    } else if (k === 'stool') {
+      const w = Math.sin(t * (speaking ? 4.6 : 1.8) + ph);
+      r.armL.rotation.x = 0.95 + w * (speaking ? 0.3 : 0.08); r.armL.rotation.z = 0.26;
+      r.armR.rotation.x = speaking ? 1.08 - w * 0.36 : 0.92 - w * 0.1; r.armR.rotation.z = -0.26;
+      if (fL) fL.rotation.x = 0.7 + w * 0.15; if (fR) fR.rotation.x = speaking ? 0.86 + w * 0.2 : 0.72;
+      r.torso.rotation.x = 0.1; r.torso.rotation.z = Math.sin(t * 2.4 + ph) * 0.015;
+    } else if (k === 'stall') {
+      const tap = Math.sin(t * 1.7 + ph) * 0.03;
+      r.armL.rotation.x = 0.86 + tap; r.armL.rotation.z = 0.24; if (fL) fL.rotation.x = 0.55;
+      if (speaking) { r.armR.rotation.x = 1.42 + Math.sin(t * 4.8 + ph) * 0.3; r.armR.rotation.z = -0.3; if (fR) fR.rotation.x = 0.9 + Math.sin(t * 4.8 + ph + 1) * 0.22; }
+      else { r.armR.rotation.x = 0.82 - tap; r.armR.rotation.z = -0.22; if (fR) fR.rotation.x = 0.62; }
+      r.torso.rotation.x = 0.06; r.torso.rotation.z = Math.sin(t * 0.9 + ph) * 0.015;
+    } else {
+      // 站立 / 行人 / 艺人 / 协管 / 摄影：面对面，说话者右手抬起比划
+      const sw = Math.sin(t * 3.4 + ph), g2 = Math.sin(t * 4.6 + ph);
+      if (speaking) {
+        r.armR.rotation.x = 0.98 + g2 * 0.32; r.armR.rotation.z = -0.16 - Math.max(0, g2) * 0.26;
+        if (fR) fR.rotation.x = 0.95 + Math.sin(t * 4.6 + ph + 0.8) * 0.3;
+        r.armL.rotation.x = bL + 0.1 + sw * 0.06; r.armL.rotation.z = 0.12;
+        if (fL) fL.rotation.x = 0.25;
+      } else {
+        r.armL.rotation.x = bL + sw * 0.03; r.armR.rotation.x = bR - sw * 0.03; r.armL.rotation.z = 0.05; r.armR.rotation.z = -0.05;
+        if (fL) fL.rotation.x = iL + 0.15; if (fR) fR.rotation.x = iR + 0.15;
+      }
+      r.torso.rotation.x = speaking ? 0.04 + Math.sin(t * 2.2 + ph) * 0.02 : 0;
+      r.torso.rotation.z = Math.sin(t * 1.4 + ph) * 0.025;
+    }
+    r.torso.rotation.y = delta * 0.3;
+    r.headG.rotation.y = Math.max(-1.0, Math.min(1.0, delta * 0.75)) + Math.sin(t * 0.8 + ph) * 0.08;
+    r.headG.rotation.x = (r.headG.userData.tilt || 0) + (speaking ? 0.03 + Math.sin(t * 5.2 + ph) * 0.06 : 0.05 + Math.max(0, Math.sin(t * 2.6 + ph)) * 0.07);
+  }
+
+  /* v4.52：单人叠加动作 —— phone（右手贴耳打电话，头微偏）/ greet、hawk（抬手挥一挥问好吆喝） */
+  _soloOverlay(n, dt, t) {
+    const r = n.r, s = n.solo; if (!s) return;
+    const speaking = s.lineEndAbs && t < s.lineEndAbs;
+    const ph = n.phase || 0;
+    const fR = r.armR.userData.fore;
+    if (s.kind === 'phone') {
+      r.armR.rotation.x = 1.62 + Math.sin(t * 1.9 + ph) * 0.04 + (speaking ? Math.sin(t * 5.5 + ph) * 0.05 : 0);
+      r.armR.rotation.z = -0.46;
+      if (fR) fR.rotation.x = 2.12;
+      r.headG.rotation.x = (r.headG.userData.tilt || 0) + 0.08 + Math.sin(t * 1.3 + ph) * 0.04;
+      r.headG.rotation.y = 0.16 + Math.sin(t * 0.7 + ph) * 0.12;
+      r.headG.rotation.z = 0.12;
+    } else if (speaking) {
+      const w = Math.sin(t * 8.5 + ph) * 0.28;
+      r.armR.rotation.x = 2.32 + w; r.armR.rotation.z = -0.42;
+      if (fR) fR.rotation.x = 0.38 + Math.abs(w) * 0.4;
+      r.headG.rotation.x = (r.headG.userData.tilt || 0) + Math.sin(t * 3.1 + ph) * 0.04;
+    }
   }
 
   /* v4.32：交互提示文案（main.js updatePrompt 调用） */
