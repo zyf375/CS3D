@@ -1,0 +1,22 @@
+name: sync-v448
+on: push
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: fetch and sync
+        run: |
+          curl -fsSL -o /tmp/v448.zip "https://aka.doubaocdn.com/s/4azCqhMRl6"
+          mkdir -p /tmp/v448 && unzip -qo /tmp/v448.zip -d /tmp/v448
+          grep -q "const VERSION = '4.48'" /tmp/v448/server.js
+          grep -q '"version": "4.48.0"' /tmp/v448/package.json
+          test -f /tmp/v448/public/js/npcinteract.js
+          rsync -a --delete --exclude .git --exclude .github --exclude node_modules --exclude dist-client --exclude docs --exclude 'v4*-screenshots' --exclude '*.log' --exclude '*.zip' /tmp/v448/ ./
+          git config user.name zyf375
+          git config user.email 934818913@qq.com
+          git add -A
+          git commit -m "v4.48 城市逻辑 2.0 · NPC 职业交互（29 类原型 · 70+ 专属互动 · 城市动态情报）" || true
+          git push origin HEAD:main
