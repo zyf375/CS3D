@@ -434,7 +434,8 @@ export class Hud {
         const d = WEAPONS[id];
         if (!d) continue;
         let sub;
-        if (d.type === 'grenade') sub = d.cn + (d.radius ? ` · 半径 ${d.radius}m` : '');
+        if (d.type === 'launcher') sub = `${d.name} · 伤害 ${d.damage} · 爆炸半径 ${d.radius}m · ${d.mag}/${d.reserve}`;
+        else if (d.type === 'grenade') sub = d.cn + (d.radius ? ` · 半径 ${d.radius}m` : '');
         else if (d.type === 'c4') sub = '爆破装备 · 仅 T 可携带 · 35 秒引爆';
         else if (d.type === 'pistol') sub = `伤害 ${d.damage} · ${d.mag}/${d.reserve}`;
         else sub = `伤害 ${d.damage}${d.pellets ? '×' + d.pellets : ''} · ${d.mag}/${d.reserve}`;

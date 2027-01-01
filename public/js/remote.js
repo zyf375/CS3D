@@ -1467,7 +1467,7 @@ export class RemoteManager {
       // 枪型随武器长度变化
       const wdef = WEAPONS[WEAPON_IDS[r.weapon | 0]];
       let len = 0.42;
-      if (wdef) { if (wdef.type === 'sniper') len = 0.95; else if (wdef.type === 'rifle' || wdef.type === 'mg') len = 0.72; else if (wdef.type === 'smg' || wdef.type === 'shotgun') len = 0.55; else if (wdef.type === 'pistol') len = 0.22; else if (wdef.type === 'knife') len = 0.05; else len = 0.1; }
+      if (wdef) { if (wdef.type === 'launcher') len = 1.05; else if (wdef.type === 'sniper') len = 0.95; else if (wdef.type === 'rifle' || wdef.type === 'mg') len = 0.72; else if (wdef.type === 'smg' || wdef.type === 'shotgun') len = 0.55; else if (wdef.type === 'pistol') len = 0.22; else if (wdef.type === 'knife') len = 0.05; else len = 0.1; }
       r.gunBarrel.scale.z = Math.max(0.05, len / 0.42);
       r.gunBarrel.position.z = -(0.15 + len * 0.5);
       r.gun.visible = !r.npc && !(wdef && wdef.type === 'knife') && !r.severed.armL && !r.severed.armR;   // v3.9：断臂 → 枪掉落

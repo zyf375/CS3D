@@ -328,6 +328,22 @@ export const WEAPONS = {
     slot: 'c4', type: 'c4', gtype: 'c4', name: 'C4', cn: 'C4 炸弹', price: 800, killReward: 300,
     damage: 0, radius: 19, fuse: 35, draw: 0.6, maxCarry: 1, model: { style: 'c4' },
   },
+
+  /* --------------------- v4.30 重武器 · 弹射物（真实弹道模拟） --------------------- */
+  rpg7: {
+    slot: 'primary', type: 'launcher', ptype: 'rocket', name: 'RPG-7', cn: 'RPG-7 火箭筒', team: 'T', price: 4200, killReward: 300,
+    damage: 320, armorPen: 1.0, pen: 0, headMult: 1, rangeMod: 1, rpm: 42, auto: false, mag: 1, reserve: 5, reload: 3.4, draw: 1.15,
+    spread: 0.22, moveSpread: 2.6, airSpread: 7, shotSpread: 2.4, spreadRecover: 3.5, recoilV: 8.5, recoilH: 1.6, recovery: 3.5,
+    speed: 0.86, radius: 9.5, fuse: 3.0, cycle: 0.55, sound: 'rpg',
+    model: { style: 'launcher', kind: 'rpg7' },
+  },
+  m79: {
+    slot: 'primary', type: 'launcher', ptype: 'gl', name: 'M79', cn: 'M79 榴弹发射器', team: 'CT', price: 3400, killReward: 300,
+    damage: 140, armorPen: 0.92, pen: 0, headMult: 1, rangeMod: 1, rpm: 50, auto: false, mag: 1, reserve: 8, reload: 2.6, draw: 1.0,
+    spread: 0.42, moveSpread: 2.8, airSpread: 7, shotSpread: 2.0, spreadRecover: 4, recoilV: 5.2, recoilH: 1.0, recovery: 4.5,
+    speed: 0.92, radius: 5.6, fuse: 2.0, cycle: 0.4, sound: 'gl',
+    model: { style: 'launcher', kind: 'm79' },
+  },
 };
 
 for (const k of Object.keys(WEAPONS)) WEAPONS[k].id = k;
@@ -338,6 +354,7 @@ export const BUY_CATEGORIES = [
   { id: 'pistol', name: '手枪', items: ['glock', 'usp', 'p250', 'deagle', 'tec9', 'cz75', 'fiveseven', 'r8', 'dualberettas', 'p92'] },
   { id: 'smg', name: '冲锋枪 · 霰弹枪', items: ['mp9', 'mac10', 'mp5', 'p90', 'ump45', 'mp7', 'bizon', 'vector', 'mp5sd', 'nova', 'mag7', 'xm1014', 'aa12', 'sawedoff', 'spas12'] },
   { id: 'rifle', name: '步枪 · 狙击 · 机枪', items: ['galil', 'famas', 'ak47', 'm4a4', 'sg553', 'aug', 'm4a1s', 'hk416', 'ak74m', 'ssg08', 'awp', 'g3sg1', 'scar20', 'm82', 'm249', 'negev', 'pkm'] },
+  { id: 'launcher', name: '重武器 · 弹射物（火箭筒 / 榴弹发射器 · 真实弹道）', items: ['rpg7', 'm79'] },
   { id: 'nade', name: '投掷物（手雷 · 闪光 · 烟雾 · 燃烧 · 毒气 · 冰霜）', items: ['he', 'frag', 'flash', 'stun', 'smoke', 'molotov', 'incendiary', 'decoy', 'gas', 'cryo'] },
   { id: 'c4', name: '爆破装备（经典团战 · 埋设后 35 秒爆炸）', items: ['c4'] },
 ];

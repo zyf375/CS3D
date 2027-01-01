@@ -233,15 +233,29 @@ export class Physics {
 
   createGrenade(mesh, pos, vel, kind = 'he') {
     const R = this.R, world = this.world;
+    // v4.30：投掷物物理参数表 —— 不同弹体质量 / 弹性 / 摩擦 / 阻尼各不相同（金属弹体弹跳远、烟雾罐闷、燃烧瓶易碎）
+    const GP = {
+      he:        { mass: 0.40, rest: 0.38, fric: 0.55, ld: 0.10, ad: 0.55 },
+      frag:      { mass: 0.42, rest: 0.42, fric: 0.52, ld: 0.10, ad: 0.55 },
+      flash:     { mass: 0.34, rest: 0.30, fric: 0.68, ld: 0.14, ad: 0.60 },
+      stun:      { mass: 0.36, rest: 0.32, fric: 0.64, ld: 0.13, ad: 0.60 },
+      smoke:     { mass: 0.46, rest: 0.14, fric: 0.78, ld: 0.18, ad: 0.70 },
+      gas:       { mass: 0.46, rest: 0.14, fric: 0.78, ld: 0.18, ad: 0.70 },
+      cryo:      { mass: 0.44, rest: 0.18, fric: 0.74, ld: 0.16, ad: 0.66 },
+      decoy:     { mass: 0.30, rest: 0.26, fric: 0.70, ld: 0.15, ad: 0.62 },
+      molotov:   { mass: 0.58, rest: 0.04, fric: 0.88, ld: 0.20, ad: 0.80 },   // 玻璃瓶：几乎不弹，落地即碎
+      incendiary:{ mass: 0.62, rest: 0.08, fric: 0.86, ld: 0.20, ad: 0.78 },
+    };
+    const g = GP[kind] || GP.he;
     const rb = world.createRigidBody(R.RigidBodyDesc.dynamic()
       .setTranslation(pos.x, pos.y, pos.z)
       .setLinvel(vel.x, vel.y, vel.z)
-      .setLinearDamping(0.12).setAngularDamping(0.55)
+      .setLinearDamping(g.ld).setAngularDamping(g.ad)
       .setCcdEnabled(true)                       // 高速防穿墙（连续碰撞检测）
       .setCanSleep(true));
-    const cd = R.ColliderDesc.ball(0.06).setMass(kind === 'molotov' ? 0.55 : 0.38)
-      .setRestitution(kind === 'he' ? 0.36 : kind === 'flash' ? 0.3 : 0.12)
-      .setFriction(kind === 'he' ? 0.55 : 0.75)
+    const cd = R.ColliderDesc.ball(0.06).setMass(g.mass)
+      .setRestitution(g.rest)
+      .setFriction(g.fric)
       .setActiveEvents(R.ActiveEvents.COLLISION_EVENTS);
     const col = world.createCollider(cd, rb);
     rb.setAngvel({ x: (Math.random() - 0.5) * 14, y: (Math.random() - 0.5) * 8, z: (Math.random() - 0.5) * 14 }, true);

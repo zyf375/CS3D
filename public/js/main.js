@@ -27,6 +27,7 @@ import { CullSystem, setActiveCull } from './culling.js';   // v4.20：渲染剔
 import { FastWorld } from './fastworld.js';   // v4.22：极速世界（角色 LOD + 静态合批 + 可破坏件/小物件视距剔除）
 import { probeGPU, recommendQuality, gpuStatusText, GPU_QUALITIES, QUALITY_LABEL } from './gpu.js';   // v4.28：GPU 渲染探测 / 画质推荐 / 首页渲染条
 import { DestructSystem } from './destruct.js';   // v2.0：可破坏场景
+import { ProjectileEngine } from './projectiles.js';   // v4.30：弹射物引擎 2.0（子弹弹道 / 火箭弹 / 榴弹）
 import { BuildSystem } from './build.js';        // v2.0：搭建掩体
 import { StorySystem } from './story.js';         // v2.6：故事模式《黑箱档案》
 import { QuestSystem, TIDE_CHAPTERS } from './quest.js';   // v4.18：《潮汐之钥》剧情战役（跨海大桥 / 雾隐岛 / 能力门控 / 细胞回廊 / 隐藏剧情）
@@ -278,6 +279,10 @@ async function boot() {
   // —— v4.16：载具耐久 / 破碎 / 车窗分块 / 车内乘员可击杀（随 main 启动即套在全部载具与水上载具上）——
   G.vehdmg = new VehicleDamageSystem({ scene: engine.scene, map: G.map, physics: G.physics, player: G.player, remote: G.remote, vehicles: G.vehicles, npcs: G.npcs, police: G.police, hud: G.hud, sfx: G.sfx, effects: G.effects });
   G.player.vehdmg = G.vehdmg; G.vehicles.vehdmg = G.vehdmg;
+  // —— v4.30：弹射物引擎 —— 火箭弹（RPG-7）/ 40mm 榴弹（M79）实时物理弹道 + 命中爆炸结算（爆炸伤害交给玩家结算，保持单机 / 联机一致）——
+  G.projectiles = new ProjectileEngine({ engine, map: G.map, physics: G.physics, remote: G.remote, effects: G.effects, sfx: G.sfx, player: G.player,
+    onExplode: (kind, x, y, z, def, p, info) => { if (G.player && G.player.explodeProjectile) G.player.explodeProjectile(kind, x, y, z, def, p, info); } });
+  G.player.projectiles = G.projectiles;
 
   // —— v4.17：列车乘坐系统（全部列车可乘坐：地铁 1 / 2 号线 · 有轨电车 T1「霓虹环线」· 复古蒸汽观光火车 S1「星港号」）——
   G.rails = new RailsSystem({ scene: engine.scene, map: G.map, player: G.player, hud: G.hud, sfx: G.sfx, physics: G.physics, effects: G.effects });
@@ -1172,6 +1177,23 @@ function wireNet(net) {
       G.physics && G.physics.applyExplosion(x, y, z, 9.6, 7.0);      // 其他玩家扔的手雷也会掀翻箱子/油桶/布娃娃
       if (G.destruct) G.destruct.damageArea(x, y, z, 9.5, 270);          // v2.0：其他玩家的爆炸同样拆墙 / 炸掩体
       G.player.applyBlast(x, y, z, 10.5, 6.6);
+    } else if (kind === 'rocket') {
+      // v4.30：其他玩家发射的 RPG 火箭弹爆炸
+      G.effects.explosion([x, y, z], 9.5);
+      G.sfx.spatial('explosion', x, y, z, { vol: 1.25, maxDist: 170 });
+      if (dist < 34) G.effects.shake = Math.max(G.effects.shake, 0.95 * (1 - dist / 34));
+      G.physics && G.physics.applyExplosion(x, y, z, 13.0, 9.8);
+      if (G.destruct) G.destruct.damageArea(x, y, z, 12.0, 1200);
+      G.player.applyBlast(x, y, z, 13.5, 11.0);
+      try { G.physics.spawnDebris(x, y + 0.2, z, 16, 0x5a5f66, 7.0, 'metal'); } catch (e) {}
+    } else if (kind === 'gl') {
+      // v4.30：其他玩家发射的 M79 榴弹爆炸
+      G.effects.explosion([x, y, z], 5.6);
+      G.sfx.spatial('explosion', x, y, z, { vol: 1.05, maxDist: 105 });
+      if (dist < 20) G.effects.shake = Math.max(G.effects.shake, 0.5 * (1 - dist / 20));
+      G.physics && G.physics.applyExplosion(x, y, z, 7.2, 7.0);
+      if (G.destruct) G.destruct.damageArea(x, y, z, 5.9, 420);
+      G.player.applyBlast(x, y, z, 6.4, 6.8);
     } else if (kind === 'flash') {
       G.effects.flashBurst([x, y, z]);
       G.sfx.spatial('flash', x, y, z, { vol: 0.9, maxDist: 60 });
@@ -1550,6 +1572,7 @@ function frame(now) {
     if (G.terror && cad2) G.terror.update(dt2, t);   // v4.14：T 组织产业经济 / 守卫 / 援军 / 空投 / 炮火覆盖
     if (G.copbuddy && cad2) G.copbuddy.update(dt2, t);   // v4.15：警察局派遣亭动画 / 值班警长 / 警员跟班跟随与交火
     if (G.vehdmg && cad2) G.vehdmg.update(dt2, t);       // v4.16：载具耐久 / 起火 / 残骸 / 尾迹浪花 / 载具 HUD
+    if (cad2 && G.projectiles) G.projectiles.update(dt2, t);   // v4.30：弹射物引擎（火箭弹 / 榴弹 推进 · 重力 · 跳弹 · 引信 · 命中起爆）
     if (cad2) G.physics.update(dt2);          // Rapier 固定步长 1/60 求解：动态道具 / 投掷物 / 弹壳 / 碎屑 / 布娃娃 / 载具
     if (cad2) G.items.update(dt2, t);         // 搜刮容器标记旋转 + 最近容器检测 + 单人容器刷新
     if (G.trade && cad3) G.trade.update(dt3);   // v4.13：NPC 货摊补货 + 交易面板按钮状态刷新

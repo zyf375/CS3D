@@ -11,6 +11,11 @@
  *  - v4.21：T 组织产业楼 —— 新建 public/js/indbuilding.js（8 种产业据点改为真正可进入的楼房：地坪 / 墙 / 玻璃门 / 窗 / 屋顶造型 / 招牌 / 旗帜 / 光柱 / 室外道具 / 室内陈设 / 核心终端 + 碰撞盒），terror.js 接入
  *  - v4.22：CPU 极速渲染 —— engine.js detectGPU() 自动识别软件渲染并默认切到 cpu 画质档；新建 public/js/cpufast.js（Standard/Phong → Lambert 降级、点光限流 3 盏、扫描跳过不可见子树）；新建 public/js/fastworld.js（静态合批按 40m 格子烘成顶点色大网格 + 大地图三角按格拆块 + 角色远近 LOD 替身（远景单网格、原模型移出场景图）+ 动态刚体道具融成单网格 + 可破坏墙件碎后重烘 + 小物件组/可破坏件/上层楼体距离与视锥剔除）；main.js 主循环在 cpu 档对重逻辑分频（2/3 帧一次，累加 dt）；culling.js cpu 档关闭自适应分辨率**
  *  - v4.23：毒品 / 戒断系统 + 掺毒假药 + CT 补偿 —— status.js 新增 high_coke / high_meth / high_heroin / withdraw / nausea 与 DRUGS 表；items.js 新增可卡因 / 冰毒 / 海洛因 / 纳洛酮 / 掺毒止痛药（按阵营显示：T 识破 ⚠，CT 伪装成普通止痛药），T 产业楼室内加黑帮补给柜；player.js 毒瘾窗口 / 戒断到期（恶心 · 眩晕 · 掉血）· 复吸缓解 · CT 制式火力（伤害 +15% / 射速 +10% / 备弹 +40%）；copbuddy.js CT 城内警力支援（按 J 呼叫巡警跟班，最多 4 名）
+ *  - v4.30：弹射物引擎 2.0 —— 新建 public/js/projectiles.js：
+ *    · 枪弹弹道 castBullet()：按枪口初速叠加重力下坠（380~900 m/s · 100m 下坠 0.06~0.12m）· 最多穿透 3 层墙体（每层衰减并按材质/厚度改向）· 掠射跳弹（入射角 < ~66° 且硬质金属/混凝土/砖石/玻璃 ≥5cm 时镜面反射 + 曳光折线 + 跳弹声，最多 1 次、威力 ×0.52）；兼容旧返回字段
+ *    · 飞行弹体 ProjectileEngine：RPG-7 火箭弹（初速 42 → 全程加速至 118 m/s · 150 m/s² 推进 · 微重力 1.5 · 尾焰+烟迹 · 命中一切即起爆 · 9.5m 半径 320 伤害 · 直击额外 40 · 物理冲击/碎屑/破坏/通缉）与 M79 40mm 榴弹（58 m/s · 重力 9.0 · 首次触地/触物跳弹 ×0.34 · 1.05s 引信/二次触地即炸 · 5.6m 半径 140 伤害 · 直击额外 45）；落水起爆
+ *    · 武器与表现：weapons.js 新增 rpg7（T · $4200）/ m79（CT · $3400）+ 商店「重武器 · 弹射物」分类；gunmodels.js 新增两把第一/第三人称独立建模；player.js fireLauncher()/explodeProjectile() + 跳弹曳光/音效；audio.js 新增 rpg / gl / ricochet 音效；hud 商店说明；server.js BOOM_KINDS/PRICES/TEAM_ONLY/roleAllows；main.js 接入 G.projectiles 与 net boom(rocket/gl)
+ *    · 投掷物物理参数表：physics.js createGrenade 按 kind 区分质量/弹性/摩擦/阻尼（破片弹 0.42kg 弹性 0.42 · 烟雾罐闷弹 · 燃烧瓶 0.58kg 几乎不弹落地即碎）；飞行中的手雷/投掷物加烟迹
  *  - v4.29：城市建模优化 · 屋顶不再贴窗户贴图 —— 根治「中环新城组团楼顶铺成立面窗户」：
  *    · public/js/roofs.js：新增导出 roofSurfaceMat(kind) / roofDeckGeo(w,d,kind)（14 种真实屋面：沥青 asphalt / 卷膜 membrane / 碎石 gravel / 金属 metal / 绿化 green / 瓦 tile / 石板 slate / 陶瓦 terracotta / 铜皮 copper / 木平台 deck / 棋盘格 checker / 技术屋面 tech / 防锈 rust / 铺装 paver）；buildQualityRoofs 与 _blockRoofs 的屋面盖板由「比楼顶小一圈（露窗边）」改为 deckGeo(w,d) 铺满整个楼顶，主城 114 栋 + 外围塔顶边角不再露出窗户贴图
  *    · public/js/cityplan.js：全部 4 种楼型改用 facadeBox() —— 立面按法线剔除 +Y 顶面三角、清空分组，另用 roofDeckGeo 铺真实屋面（每栋按楼型循环分配 ROOF_KINDS 屋面材质）；新增屋顶细部：女儿墙 parapet()（四面墙＋压顶＋霓虹轮廓线）、设备间 hvacBox()、屋顶水箱 roofTank()、通风管 ventStack()、天窗 skylight()、光伏板 solarRow()、屋顶花园 planter()（花池＋绿篱＋灌木球）、避雷针/天线 mastAnt()；A 双子板楼 / B 退台公寓（三级屋面＋露台花园）/ C 转角 L 形（两块屋面）/ D 裙楼＋塔楼（裙楼露台花园＋塔楼屋面＋环形檐口）重新建模；材质按组团合并网格（屋面按材质 kind 分别合并），stats.roofs 统计
@@ -51,7 +56,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { LanDiscovery } = require('./lan-discovery');
 
-const VERSION = '4.29';
+const VERSION = '4.30';
 const PORT = parseInt(process.env.PORT || '8090', 10);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const TICK_MS = 50;               // 20Hz 逻辑帧
@@ -76,7 +81,7 @@ const C4_FUSE = Math.max(3, +(process.env.CS3D_C4_FUSE || 35));      // 埋设�
 const C4_DEFUSE_T = Math.max(0.5, +(process.env.CS3D_DEFUSE_T || 5)); // 按住 F 拆弹耗时（秒）
 const C4_RADIUS = 19;                                                 // 爆炸致死半径（米）
 const C4_NEAR = 6;                                                    // 拆弹 / 埋设校验的最大距离（米）
-const BOOM_KINDS = new Set(['he', 'frag', 'flash', 'stun', 'smoke', 'molotov', 'incendiary', 'decoy', 'gas', 'cryo']);
+const BOOM_KINDS = new Set(['he', 'frag', 'flash', 'stun', 'smoke', 'molotov', 'incendiary', 'decoy', 'gas', 'cryo', 'rocket', 'gl']);   // v4.30：+ 火箭弹 / 榴弹
 
 // ══════════ v4.0：状态系统（与此客户端 public/js/status.js 的 STATUS 定义一致）══════════
 //   bleed 流血 2.0/s（pow 倍率，断肢 1.2~1.6×）· burn 燃烧 7/s · poison 中毒 3/s · frost 冻伤 1.2/s（全部忽略护甲，持续掉血）
@@ -185,6 +190,8 @@ const PRICES = {
   galil: 1800, famas: 2050, ak47: 2700, m4a4: 3100, sg553: 3000, aug: 3300, m4a1s: 2900, hk416: 3000, ak74m: 2500,
   // 狙击（v2.9 +2 · v3.7 +1）· 机枪（v3.7 +1）
   ssg08: 1700, awp: 4750, g3sg1: 5000, scar20: 5000, m82: 6500, m249: 5200, negev: 1700, pkm: 4600,
+  // v4.30：重武器 · 弹射物（RPG-7 火箭筒 / M79 榴弹发射器）
+  rpg7: 4200, m79: 3400,
 };
 const KILL_REWARD = {
   knife: 1500, mp9: 600, mp5: 600, mac10: 600, p90: 300, ump45: 600, mp7: 600, bizon: 600, vector: 600, mp5sd: 600,
@@ -217,6 +224,7 @@ const SKILL_KILL_REWARD = 300;       // 徽章主动技能击杀的赏金基数�
 const TEAM_ONLY = {
   ak47: 'T', galil: 'T', mac10: 'T', tec9: 'T', glock: 'T', sg553: 'T', g3sg1: 'T', sawedoff: 'T', ak74m: 'T', pkm: 'T',
   m4a4: 'CT', famas: 'CT', mp9: 'CT', usp: 'CT', mag7: 'CT', aug: 'CT', m4a1s: 'CT', scar20: 'CT', hk416: 'CT',
+  rpg7: 'T', m79: 'CT',   // v4.30：重武器阵营限定
   c4: 'T',
 };
 
@@ -232,7 +240,7 @@ const ROLE_WEAPONS = {
 };
 const DEFAULT_ROLE = 'assault';
 function roleAllows(role, item) {
-  if (item === 'kevlar' || item === 'helmet' || item === 'c4') return true;   // 护甲 / C4 对所有职业开放（C4 另由 TEAM_ONLY 限定 T）
+  if (item === 'kevlar' || item === 'helmet' || item === 'c4' || item === 'rpg7' || item === 'm79') return true;   // 护甲 / C4 / 重武器对所有职业开放（C4 与重武器另由 TEAM_ONLY 限定阵营）
   const list = ROLE_WEAPONS[role] || ROLE_WEAPONS[DEFAULT_ROLE];
   return list.indexOf(item) >= 0;
 }

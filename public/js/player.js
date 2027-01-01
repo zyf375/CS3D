@@ -7,6 +7,7 @@ import { STATUS, DOT_IDS, DEBUFF_IDS, DRUGS, DRUG_HIGH_IDS, statusName, statusIc
 const NEW_NADES = () => ({ he: 0, frag: 0, flash: 0, stun: 0, smoke: 0, molotov: 0, incendiary: 0, decoy: 0, gas: 0, cryo: 0 });
 import { ROLES, DEFAULT_ROLE } from './roles.js';
 import { CHARM_MAP, CHARM_SLOT_KEYS, CHARM_SLOT_LABELS, charmAtSlot, computePassives, MAX_CHARMS } from './charms.js';   // v3.5：徽章系统（技能即徽章）· v4.7：2 槽 2 键装卸
+import { castBullet, bulletSpeed, MUZZLE_VEL, bulletDrop } from './projectiles.js';   // v4.30：子弹弹道 + 弹射物引擎
 
 const R = Math.PI / 180;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -81,6 +82,7 @@ export class Player {
     this.swayX = 0; this.swayY = 0; this.kick = 0; this.recoilDir = 1; this.meleeAnim = 0;
     this.fireLatch = false;
     this.grenades = [];         // 飞行中的投掷物
+    this.projectiles = null;    // v4.30：弹射物引擎（火箭弹 / 榴弹，由 main.js 注入）
     this.decoys = [];           // v3.7：诱饵弹（定时播假枪声）
     this.c4Plant = 0;           // v3.7：C4 埋设进度 0..1
     this._c4Tick = -1; this.stunT = 0;   // v3.7：震撼弹减速剩余秒数
@@ -583,7 +585,7 @@ export class Player {
   /* ------------------------------ v1.9：职业 / 技能 ------------------------------ */
   roleDef() { return ROLES[this.role] || ROLES[DEFAULT_ROLE]; }
   setRole(id) { if (ROLES[id]) { this.role = id; this.skillT = 0; this.skillCd = 0; if (this.hud && this.hud._updateSkillHud) this.hud._updateSkillHud(); } }
-  canRoleUse(id) { if (id === 'c4') return true; const rd = this.roleDef(); return !rd.weapons || rd.weapons.indexOf(id) >= 0; }   // v3.7：C4 不限职业（仅 T 可携带）
+  canRoleUse(id) { if (id === 'c4' || id === 'rpg7' || id === 'm79') return true; const rd = this.roleDef(); return !rd.weapons || rd.weapons.indexOf(id) >= 0; }   // v3.7：C4 不限职业（仅 T 可携带）
 
   useSkill() {
     if (!this.alive || this.frozen || this.inVehicle) return { ok: false, why: '现在不能使用技能' };
@@ -1166,6 +1168,7 @@ export class Player {
     if (st.drawing > 0 || st.reloading > 0 || time < st.nextShot || time < st.cycleUntil) return;
 
     if (def.type === 'grenade') { this.throwGrenade(def, time); return; }
+    if (def.type === 'launcher') { this.fireLauncher(def, time); return; }   // v4.30：火箭筒 / 榴弹发射器（真实弹道弹射物）
     if (def.type === 'c4') return;          // v3.7：C4 由 _updateC4Plant 按住左键埋设
     if (def.type === 'knife') { this.melee(def, time); return; }
 
@@ -1211,6 +1214,13 @@ export class Player {
     for (let p = 0; p < pellets; p++) {
       const dir = this._applySpread(fwd, right, up, spread * R);
       const res = this._raycastBullet(origin, dir, def);
+      // v4.30：跳弹 —— 硬质表面反射火花 + 跳弹音效
+      if (res.ricochets && res.ricochets.length) {
+        for (const rc of res.ricochets) {
+          this.effects.impact(rc.point, rc.normal, rc.mat);
+          this.sfx.spatial && this.sfx.spatial('ricochet', rc.point[0], rc.point[1], rc.point[2], { vol: 0.5, maxDist: 42, rate: 0.85 + Math.random() * 0.3 });
+        }
+      }
       // 穿墙入口贴花（v3.8：穿透的玻璃同样整扇碎 → 打穿玻璃后窗洞可翻越）
       for (const w of res.walls) {
         this.effects.impact(w.point, w.normal, w.mat);
@@ -1251,10 +1261,17 @@ export class Player {
         if (hitArmor) { this.effects.impact(res.point, [-dir.x, -dir.y, -dir.z], 'metal'); this.sfx.spatial && this.sfx.play('armor_hit', { vol: 0.35 }); }
         else this.effects.bloodSpray(res.point, dir, { part: res.part, hs: res.part === 'head', heavy: def.damage >= 80, ground: res.remote ? [res.remote.x, res.remote.y + 0.012, res.remote.z] : null });
       }
-      // 曳光弹（霰弹只画两条）
-      if (res.kind !== 'none' && (pellets === 1 || p === 0 || p === pellets - 1)) {
-        const endP = res.kind === 'player' ? res.point : res.hit.point;
-        this.effects.tracer([muzzleWorld.x, muzzleWorld.y, muzzleWorld.z], endP);
+      // 曳光弹（霰弹只画两条）· v4.30：跳弹弹道沿折线分段画曳光
+      if ((res.kind !== 'none' || (res.ricochets && res.ricochets.length)) && (pellets === 1 || p === 0 || p === pellets - 1)) {
+        const lastRc = res.ricochets && res.ricochets.length ? res.ricochets[res.ricochets.length - 1].point : null;
+        const endP = res.kind === 'player' ? res.point : (res.hit ? res.hit.point : lastRc);
+        if (endP) {
+          if (res.ricochets && res.ricochets.length) {
+            let prev = [muzzleWorld.x, muzzleWorld.y, muzzleWorld.z];
+            for (const rc of res.ricochets) { this.effects.tracer(prev, rc.point, 0xffd27a); prev = rc.point; }
+            if (res.kind !== 'none') this.effects.tracer(prev, endP, 0xffd27a);
+          } else this.effects.tracer([muzzleWorld.x, muzzleWorld.y, muzzleWorld.z], endP);
+        }
       }
     }
 
@@ -1350,38 +1367,131 @@ export class Player {
   }
 
   _raycastBullet(origin, dir, def) {
-    const walls = [];
-    let o = origin.clone(), penFactor = 1, travel = 0;
+    // v4.30：改用弹射物引擎的弹道模拟（初速 / 重力下坠 / 分段推进 / 穿墙衰减 + 偏折 / 掠射跳弹）
     const meCol = this.char ? this.char.col : null;
-    for (let pass = 0; pass < 3; pass++) {
-      const mh = this.map.raycast(o, dir, 250);
-      const dh = this.physics ? this.physics.raycastDynamic(o.x, o.y, o.z, dir.x, dir.y, dir.z, mh ? mh.t : 250, meCol) : null;
-      const dynFirst = dh && (!mh || dh.t < mh.t);
-      const maxT = dynFirst ? dh.t : (mh ? mh.t : 250);
-      const ph = this.remote.raycast(o.x, o.y, o.z, dir.x, dir.y, dir.z, maxT);
-      if (ph) {
-        return { kind: 'player', id: ph.id, part: ph.part, remote: ph.remote, point: ph.point, dist: travel + ph.t, penFactor, walls };
-      }
-      if (dynFirst) {
-        // 命中动态刚体（木箱 / 油桶 / 布娃娃 / 飞行中的投掷物）：受阻停下，不穿透
-        const pt = [o.x + dir.x * dh.t, o.y + dir.y * dh.t, o.z + dir.z * dh.t];
-        return { kind: 'world', hit: { t: dh.t, point: pt, normal: dh.normal, mat: dh.mat, thickness: 0.12, resist: 0.8, box: null }, dist: travel + dh.t, penFactor, walls, dyn: dh.owner };
-      }
-      if (!mh) return { kind: 'none', walls };
-      const totalDist = travel + mh.t;
-      const eff = mh.thickness * mh.resist;
-      const pen = def.pen || 0;
-      const nextPen = penFactor * Math.max(0, 1 - eff / Math.max(0.01, pen)) * 0.8;
-      if (pen <= 0 || nextPen < 0.08) {
-        return { kind: 'world', hit: mh, dist: totalDist, penFactor, walls };
-      }
-      // 穿过这堵墙
-      walls.push(mh);
-      penFactor = nextPen;
-      o = new THREE.Vector3(mh.point[0] + dir.x * (mh.thickness + 0.06), mh.point[1] + dir.y * (mh.thickness + 0.06), mh.point[2] + dir.z * (mh.thickness + 0.06));
-      travel = totalDist + mh.thickness + 0.06;
+    return castBullet({ map: this.map, physics: this.physics, remote: this.remote, meCol }, origin, dir, def);
+  }
+
+  /* ═══════════════════ v4.30：重武器（火箭筒 / 榴弹发射器）与弹射物爆炸结算 ═══════════════════ */
+  fireLauncher(def, time) {
+    const st = this.wstate;
+    if (st.drawing > 0 || st.reloading > 0) return;
+    if (st.ammo.mag <= 0) {
+      st.nextShot = time + 0.3;
+      this.sfx.play('click', { vol: 0.8 });
+      this.hud.notify('弹药已空 — 按 R 换弹', 'warn');
+      return;
     }
-    return { kind: 'none', walls };
+    this.fireLatch = true;
+    if (this.cloakT > 0) this.breakCloak();
+    const scoped = this.scopeLevel > 0;
+    st.ammo.mag -= 1;
+    st.spray = 0; st.lastShot = time;
+    st.nextShot = time + 60 / (def.rpm * this._stFireMul());
+    const camPos = this.camera.position;
+    const origin = new THREE.Vector3(camPos.x, camPos.y, camPos.z);
+    const fwd = this.getForward(new THREE.Vector3());
+    const right = this.getRight(new THREE.Vector3());
+    const up = new THREE.Vector3().crossVectors(right, fwd).normalize();
+    // 扩散（移动 / 腾空时散布更大）
+    let spread = def.spread;
+    const speedRatio = Math.min(1, Math.hypot(this.vel.x, this.vel.z) / 5.1);
+    spread += speedRatio * def.moveSpread * (this.crouch ? 0.65 : 1) + (this.onGround ? 0 : def.airSpread);
+    spread *= (this.chPass.spread || 1) * this._stSpreadMul();
+    st.spreadGrow = 0;
+    const dir = this._applySpread(fwd, right, up, spread * R).normalize();
+    const muzzleWorld = new THREE.Vector3();
+    if (this.vm) this.vm.userData.muzzle.getWorldPosition(muzzleWorld); else muzzleWorld.copy(origin).addScaledVector(fwd, 0.6);
+    // 出膛点：摄像机正前方 0.65m（避免弹体一出生就撞到自己 / 脚下）
+    const spawn = new THREE.Vector3(origin.x + dir.x * 0.65, origin.y + dir.y * 0.65 - 0.06, origin.z + dir.z * 0.65);
+    if (this.projectiles) {
+      this.projectiles.spawn(def, spawn, dir, { owner: this, team: this.team });
+    } else {
+      // 兜底：没有弹射物引擎时退化为一发起爆
+      this.explodeProjectile(def.ptype || 'gl', spawn.x + dir.x * 2, Math.max(0.3, spawn.y + dir.y * 2), spawn.z + dir.z * 2, def, null, {});
+    }
+    // 枪口焰 + 尾焰烟（发射筒前后都有烟）
+    this.effects.muzzleFlash([muzzleWorld.x, muzzleWorld.y, muzzleWorld.z], fwd, { size: 0.7, light: 30, color: 0xffc070 });
+    if (this.effects.muzzleSmoke) {
+      for (let i = 0; i < 3; i++) this.effects.muzzleSmoke([muzzleWorld.x, muzzleWorld.y, muzzleWorld.z], fwd);
+      // 后喷尾焰（无后坐力炮 / 火箭筒标志性的身后喷烟）
+      const back = { x: -fwd.x, y: 0.25, z: -fwd.z };
+      const bp = [origin.x - fwd.x * 0.7, origin.y - 0.25, origin.z - fwd.z * 0.7];
+      this.effects._puff && this.effects._puff(bp, [back.x, back.y, back.z], 0xd8d5ce, 4, 1.0, 0.45);
+      this.effects._sparks && this.effects._sparks(bp, [-fwd.x, 0.1, -fwd.z], 12, 0xffb050, 4.5);
+    }
+    this.sfx.play(def.sound || 'rpg', { vol: 1.0 });
+    if (this.effects.shake !== undefined) this.effects.shake = Math.max(this.effects.shake, def.ptype === 'rocket' ? 0.42 : 0.22);
+    // 后坐力
+    const kickMul = (this.crouch ? 0.82 : 1) * this._stRecoilMul();
+    const kickV = def.recoilV * (0.85 + Math.random() * 0.3) * kickMul;
+    const kickH = def.recoilH * (Math.random() - 0.5) * 2 * kickMul;
+    this.pitch = clamp(this.pitch + kickV * R, -1.52, 1.52);
+    this.yaw += kickH * R;
+    this.recoverPitch += kickV * R * 0.85;
+    this.recoverYaw += kickH * R * 0.85;
+    this.kick = 1.4;
+    if (this.physics && def.ptype === 'gl') {
+      // 榴弹发射器抛壳（大号黄铜弹壳）
+      const ep = new THREE.Vector3(camPos.x + right.x * 0.22 + fwd.x * 0.1, camPos.y - 0.12, camPos.z + right.z * 0.22 + fwd.z * 0.1);
+      this.physics.ejectCasing(ep, right, fwd, true, { x: this.vel.x, z: this.vel.z });
+    }
+    if (this.netSend) this.netSend({ t: 'shoot', w: def.id });
+    if (this.police) this.police.reportCrime('gunshot', this.pos);
+    this.hud.setWeapon(def, st.ammo.mag, st.ammo.reserve);
+  }
+
+  // 弹射物爆炸结算（kind: 'rocket' 火箭弹 / 'gl' 40mm 榴弹）—— 由 ProjectileEngine 命中时回调
+  explodeProjectile(kind, x, y, z, def, p, info = {}) {
+    const time = (this.G && this.G.time) || 0;
+    const px = x, py = Math.max(0.2, y), pz = z;
+    if (kind === 'rocket') {
+      const rEff = (def && def.radius) || 9.5, dmgEff = (def && def.damage) || 320;
+      this.effects.explosion([px, py, pz], rEff);
+      this.effects.decal([px, 0.01, pz], [0, 1, 0], 'scorch', rEff * 0.6);
+      this.sfx.spatial('explosion', px, py, pz, { vol: 1.25, maxDist: 170 });
+      this.effects.shake = Math.max(this.effects.shake, 0.95);
+      if (this.physics) {
+        this.physics.applyExplosion(px, py, pz, rEff * 1.75, 11.0);
+        this.physics.spawnDebris(px, Math.max(0.3, py), pz, 22, 0x51565c, 7.6, 'metal');
+        this.physics.spawnDebris(px, Math.max(0.3, py), pz, 14, 0x8a6e4a, 5.8, 'wood');
+        this.applyBlast(px, py, pz, rEff * 1.45, 12.5);
+      }
+      if (this.destruct) this.destruct.damageArea(px, py, pz, rEff * 1.3, 1500);
+      this._explodeDamage(px, py, pz, rEff, dmgEff, def, false);
+      this._explosionStatuses(px, py, pz, rEff * 1.2);
+      // 直击人物额外伤害（直接命中火箭弹）
+      if (info.directId && this.remote) {
+        const r = this.remote.players && this.remote.players.get(info.directId);
+        if (r && r.alive) {
+          const extra = 80;
+          if (this.solo) { const res = this.remote.soloDamage(info.directId, extra); if (res && res.killed) this.hud.killfeed && this.hud.killfeed('你', r.info.name, def ? def.cn : 'RPG-7', false, true); }
+          else if (!r.cop && this.netSend) this.netSend({ t: 'hit', target: info.directId, dmg: extra, part: info.directPart || 'body', ap: 1.0, weapon: def ? def.id : 'rpg7' });
+        }
+      }
+      if (this.police) this.police.reportCrime('explosion', { x: px, z: pz });
+    } else {
+      const rEff = (def && def.radius) || 5.6, dmgEff = (def && def.damage) || 140;
+      this.effects.explosion([px, py, pz], rEff);
+      this.effects.decal([px, 0.01, pz], [0, 1, 0], 'scorch', rEff * 0.5);
+      this.sfx.spatial('explosion', px, py, pz, { vol: 1.05, maxDist: 105 });
+      if (this.physics) {
+        this.physics.applyExplosion(px, py, pz, rEff * 1.3, 7.4);
+        this.physics.spawnDebris(px, Math.max(0.3, py), pz, 8, 0x51565c, 5.6, 'metal');
+        this.physics.spawnDebris(px, Math.max(0.3, py), pz, 5, 0x8a6e4a, 4.6, 'wood');
+        this.applyBlast(px, py, pz, rEff * 1.1, 7.2);
+      }
+      if (this.destruct) this.destruct.damageArea(px, py, pz, rEff * 1.05, 420);
+      this._explodeDamage(px, py, pz, rEff, dmgEff, def, false);
+      this._explosionStatuses(px, py, pz, rEff * 0.95);
+      if (info.directId && this.remote) {
+        const r = this.remote.players && this.remote.players.get(info.directId);
+        if (r && r.alive && !r.cop && this.netSend && !this.solo) this.netSend({ t: 'hit', target: info.directId, dmg: 45, part: info.directPart || 'body', ap: 0.9, weapon: def ? def.id : 'm79' });
+        else if (r && r.alive && this.solo) this.remote.soloDamage(info.directId, 45);
+      }
+      if (this.police) this.police.reportCrime('explosion', { x: px, z: pz });
+    }
+    if (this.netSend) this.netSend({ t: 'boom', kind: kind === 'rocket' ? 'rocket' : 'gl', x: px, y: py, z: pz });
   }
 
   _reportHit(targetId, dmg, part, def, point, remote, rawForSolo, hs) {
@@ -1504,6 +1614,12 @@ export class Player {
           if (p.y < 1.0) gr.landed = true;
         }
         if (p.y < -3) exploded = true;
+        // v4.30：投掷物飞行拖尾（读轨迹更清楚）+ 落水起爆
+        gr._trailT = (gr._trailT || 0) - dt;
+        if (gr._trailT <= 0) {
+          const lv = gr.phys.rb.linvel(); const spd = Math.hypot(lv.x, lv.y, lv.z);
+          if (spd > 7) { gr._trailT = 0.035; this.effects._puff && this.effects._puff([p.x, p.y, p.z], [0, 0.25, 0], gr.kind === 'molotov' || gr.kind === 'incendiary' ? 0x8a8680 : 0xd6d4ce, 1, 0.24, 0.2); }
+        }
       } else {
         // 降级：旧版射线反弹
         gr.fuse -= 0; void dt;

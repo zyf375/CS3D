@@ -147,6 +147,10 @@ export class Sfx {
       case 'hurt': this._tone(t, { freq: 190, freqEnd: 90, dur: 0.15, type: 'sawtooth', gain: 0.3 * v }); this._noise(t, 0.12, { freq: 500, gain: 0.35 * v }); break;
       case 'death': this._tone(t, { freq: 300, freqEnd: 60, dur: 0.6, type: 'sawtooth', gain: 0.3 * v }); break;
       case 'explosion': this._noise(t, 1.1, { freq: 1600, freqEnd: 90, gain: 1.0 * v, q: 0.6, pan }); this._noise(t, 0.45, { type: 'highpass', freq: 1800, gain: 0.5 * v, pan }); this._tone(t, { freq: 95, freqEnd: 26, dur: 0.7, gain: 1.0 * v, pan }); break;
+      // v4.30：弹射物武器音效（RPG 火箭发射 / 榴弹发射器 / 子弹跳弹）
+      case 'rpg': this._noise(t, 0.75, { freq: 950, freqEnd: 110, gain: 1.0 * v, q: 0.7, pan }); this._tone(t, { freq: 95, freqEnd: 45, dur: 0.55, type: 'sawtooth', gain: 0.55 * v, pan }); this._noise(t + 0.08, 0.9, { freq: 600, freqEnd: 140, gain: 0.55 * v, q: 0.6, pan }); break;
+      case 'gl': this._tone(t, { freq: 170, freqEnd: 62, dur: 0.26, type: 'triangle', gain: 0.85 * v, pan }); this._noise(t, 0.3, { freq: 850, freqEnd: 170, gain: 0.65 * v, pan }); break;
+      case 'ricochet': this._tone(t, { freq: 2800 + Math.random() * 900, freqEnd: 1150, dur: 0.18, type: 'triangle', gain: 0.3 * v, pan }); this._noise(t, 0.08, { type: 'highpass', freq: 2400, gain: 0.22 * v, pan }); break;
       case 'flash': this._noise(t, 0.3, { type: 'highpass', freq: 2200, gain: 0.9 * v, pan }); this._tone(t, { freq: 3600, freqEnd: 2800, dur: 0.25, gain: 0.25 * v, pan }); break;
       case 'smoke': this._noise(t, 1.6, { type: 'highpass', freq: 1200, gain: 0.5 * v, attack: 0.15, pan }); this._tone(t, { freq: 220, freqEnd: 120, dur: 0.2, gain: 0.3 * v, pan }); break;
       case 'fire': this._noise(t, 0.45, { freq: 520, gain: 0.5 * v, pan }); this._noise(t + 0.1, 0.4, { type: 'highpass', freq: 900, gain: 0.22 * v, pan }); break;

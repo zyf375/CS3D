@@ -3985,3 +3985,57 @@ v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 Capsu
 ### 5. 版本号（5 处）
 
 `server.js` 顶注释 + `VERSION = '4.29'` → `package.json` `"version": "4.29.0"` + description → `start.js` 头注释 + 兜底 `'4.29'` → `public/index.html` `.tagline` 与 `<footer class="menu-foot">`。
+
+---
+
+## 五十八、v4.30 弹射物引擎 2.0（`public/js/projectiles.js` / `player.js` / `weapons.js` / `gunmodels.js` / `main.js` / `physics.js` / `server.js`）
+
+### 1. 新建 `public/js/projectiles.js`
+
+- **枪弹弹道 `castBullet(ctx, origin, dir, def)`**：
+  - `MUZZLE_VEL` 枪口初速表（手枪 380 / 微冲 395 / 霰弹 420 / 步枪 890 / 狙击 900 / 机枪 850 m/s），`bulletSpeed(def)` 优先取武器自定义 `muzzleVel`；`bulletDrop(v0, dist)` 给出该距离的重力下坠量（9.81 m/s²）。
+  - 射线步进：单段最多 58m、最多 6 段、总射程上限 250m；每段按已飞行距离 `travel` 给方向叠加 `slope = -g·travel / v0²` 的重力俯仰 → 远距离弹着点自然下沉（步枪 100m 约 6cm，手枪 60m 约 12cm）。
+  - **穿透**：最多 3 次；穿墙后威力按材质/厚度衰减（`penFactor`），出墙方向带轻微随机偏折。
+  - **掠射跳弹**：未跳弹过、剩余威力 > 0.34、入射角余弦 < 0.40（掠射角约 < 66°）、材质为硬质（metal / container / concrete / brick / stone / glass / steel / iron / asphalt）且厚度 ≥ 5cm → 沿法线镜面反射，威力 ×0.52，命中点抬高 0.035m 防贴面；动态金属/集装箱同样可跳弹；最多 1 次。
+  - 返回结构兼容旧版（`kind / dist / point / normal / mat / hitRemote`），新增 `ricochets[]`（跳弹点/法线/材质）、`wallsHard[]`、`drop`、`speed`。
+- **飞行弹体 `ProjectileEngine`**：
+  - `PROJECTILE_CFG`：`rocket`（初速 42 → 最高 118 m/s，推进 150 m/s²，微重力 1.5，寿命 5.5s，直击倍率 1.0）与 `gl`（初速 58 m/s，重力 9.0，寿命 5.0s，引信 1.05s，弹性 0.34，跳弹阈值 4.5 m/s，直击倍率 1.35）。
+  - `spawn(def, origin, dir, opts)`：按 `def.ptype` 生成火箭弹（锥形战斗部 + 木质隔热护木 + 尾翼 + 发光尾焰）或 40mm 榴弹网格。
+  - `update(dt, time)`：引信/寿命倒计时；火箭推进加速 + 微重力；榴弹重力抛物线；每帧射线步进检测 `map.raycast / physics.raycastDynamic / remote.raycast`；直击玩家/远程角色立即起爆；榴弹首次触地/触物按法线反射跳弹（`_bounce`，并把引信压到 min(引信, 1.05s)），二次触碰或速度过低即起爆；火箭命中任何物体即 `_detonate`；落水（y < 0.12）水花起爆、掉出地图（y < -2）起爆；尾迹用 `effects._puff` 喷烟/火焰。
+  - `_detonate` 回调 `onExplode(kind, x, y, z, def, p, info)`：`info` 含 `normal / radius / damage / directMul / directId / directPart / water / timedOut / mat`。
+  - `clear() / count() / debugList() / stats { spawned, exploded, bounces, byKind }`。
+
+### 2. 新武器（`weapons.js` / `gunmodels.js`）
+
+| 武器 | 阵营 · 价格 | 关键数值 | 建模 |
+|---|---|---|---|
+| **RPG-7**（`rpg7`） | T · $4200 | 伤害 320 · 爆炸半径 9.5m · 1/5 发 · 装填 3.4s · 初速 42 → 118 m/s · 尾焰+烟迹 | 扩口尾管 / 木隔热护木 / PGO-7 瞄具 / 85mm 战斗部锥体 / 两脚架 / 背带环 |
+| **M79**（`m79`） | CT · $3400 | 伤害 140 · 爆炸半径 5.6m · 1/8 发 · 装填 2.6s · 初速 58 m/s · 跳弹+1.05s 引信 | 40mm 粗枪管 / 木前护木 / 撅把铰链枪机 / 翻转表尺 / 木托 |
+
+- 商店 `BUY_CATEGORIES` 在投掷物前新增「重武器 · 弹射物」分类；HUD 商店条目显示 `伤害 / 爆炸半径 / 弹药`。
+- 客户端 `canRoleUse` 与服务端 `roleAllows / PRICES / TEAM_ONLY / BOOM_KINDS('rocket','gl')` 同步放行。
+
+### 3. 玩法接入（`player.js` / `main.js` / `audio.js` / `remote.js` / `physics.js`）
+
+- `player.tryShoot`：新增 `type === 'launcher'` 分支 → `fireLauncher(def, time)`（扣弹、扩散、离镜头 0.65m 出膛、枪口焰/硝烟/后喷尾焰、震屏与后坐力、榴弹抛大弹壳、`{t:'shoot', w}` 广播、枪声通缉、HUD 同步）。
+- `player.explodeProjectile`：火箭弹 → 9.5 爆炸特效 + 物理冲击（半径 ×1.75 / 冲量 11）+ 金属/木碎屑 + 范围伤（半径 ×1.45 / 12.5 上限）+ 可破坏物 1500 + 320 伤害 + 范围状态；直击再补 80；榴弹 → 5.6 爆炸 + 冲击 7.4 + 420 破坏 + 140 伤害 + 直击补 45；均 `netSend {t:'boom', kind}` 并触发通缉。
+- `player._raycastBullet` 改为委托 `castBullet`；跳弹点播放 `effects.impact` + `sfx.spatial('ricochet')`，曳光弹按跳弹点画折线；`_updateGrenades` 飞行拖烟。
+- `main.js`：创建 `G.projectiles = new ProjectileEngine({...})` 并挂到 `G.player.projectiles`；主循环每帧 `G.projectiles.update(dt2, t)`；`net.on('boom')` 增加 `rocket` / `gl` 爆炸分支。
+- `audio.js`：新增 `rpg`（低频推进+尾喷噪声）、`gl`（低沉砰砰）、`ricochet`（金属跳弹啾声）。
+- `physics.js`：`createGrenade` 按 kind 的物理参数表 `GP`（mass / rest / fric / ld / ad）——破片弹与高爆弹弹跳远、烟雾/毒气罐沉闷、燃烧瓶几乎不弹且落地即碎。
+
+### 4. 实测（无头 Chromium · SwiftShader · `low` 档）
+
+| 项目 | 结果 |
+|---|---|
+| 加载 / 运行 | **0 pageerror、0 console error** |
+| 弹道下坠 | `bulletDrop(900,100)=0.0606`；`bulletDrop(380,60)=0.1223` |
+| 垂直落点检测 | 命中 `world / metal`，落点 2.96m，下坠 0.0003m |
+| 掠射跳弹 | 混凝土墙面 2.5° 掠射 → `ricochets: 1`，材质 concrete，继续飞行至 54.22m |
+| RPG-7 | 购买/装备成功 → 出膛 1 枚 → 落地即炸；`byKind.rocket = 1` |
+| M79 榴弹 | 抛物线飞行 → 1 次跳弹 → 引信 1.05s 起爆；`byKind.gl = 1, bounces = 1` |
+| 第一人称模型 | 手持模型零件数 30+；截图 `v430-screenshots/` |
+
+### 5. 版本号（5 处）
+
+`server.js` 顶注释 + `VERSION = '4.30'` → `package.json` `"version": "4.30.0"` + description → `start.js` 头注释 + 兜底 `'4.30'` → `public/index.html` 第 37 行 tagline 与第 176 行 footer。
