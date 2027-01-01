@@ -1,0 +1,25 @@
+name: import
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/import.yml']
+jobs:
+  import:
+    if: contains(github.event.head_commit.message, '[import]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply delta
+        run: |
+          curl -fsSL -o /tmp/delta.zip 'https://aka.doubaocdn.com/s/RR6pGa7Uqu'
+          unzip -o /tmp/delta.zip -d .
+          rm -f /tmp/delta.zip
+          git config user.name 'cs3d-bot'
+          git config user.email 'bot@users.noreply.github.com'
+          git add -A
+          git commit -m 'v4.30 弹射物引擎 2.0 (RPG-7 / M79 / 弹道跳弹穿透 / 投掷物物理) [skip ci]' || true
+          git push origin HEAD:main
