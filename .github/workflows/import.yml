@@ -15,7 +15,12 @@ jobs:
           ref: main
       - name: apply
         run: |
-          curl -fsSL -o delta.zip https://aka.doubaocdn.com/s/YvaqZcAFUV
+          ok=0
+          for i in 1 2 3 4 5; do
+            if curl -fsSL --retry 3 -A "Mozilla/5.0" -o delta.zip https://aka.doubaocdn.com/s/YvaqZcAFUV && unzip -tq delta.zip; then ok=1; break; fi
+            sleep 5
+          done
+          test "$ok" = 1
           unzip -o delta.zip && rm delta.zip
           git config user.name bot && git config user.email bot@local
           git add -A && git commit -m 'v4.29 delta [skip ci]' || true
