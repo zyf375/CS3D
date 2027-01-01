@@ -4500,3 +4500,63 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 - `CS3D-Client-Windows-x64-v4.36.zip`：解压后双击 `CS3D.exe`（遇防火墙运行 `allow-firewall.bat`，排查先跑 `doctor.bat`）。
 - `CS3D-Client-Linux-x64-v4.36.zip`：解压后 `./start.sh`（或 `./CS3D`）；自检 `./doctor.sh`，放行防火墙 `./allow-firewall.sh`。
 - `CS3D-LAN-v4.36.zip`：源码包（不含 `node_modules` / `dist-client`），`npm install` 后 `npm start` 为源码模式自研终端，`npm run pack:win` / `npm run pack:linux` 重新打包。
+
+---
+
+## 六十五、v4.37 设置中心 + 主菜单精简（`public/index.html` / `public/css/style.css` / `public/js/main.js` / `public/js/player.js`）
+
+> 目标：把原先散落在首页上的渲染条、画质下拉、灵敏度、音量、联机开关、操作说明全部收进一个独立的「设置页」；首页只保留真正要点的东西（开始游戏 / 玩法模式 / 剧情战役）；同时补上玩家常问的两个设置项（视野 FOV、实时帧率显示）和一键恢复默认。
+
+### 1. 新增：全屏设置页 `#settings-page`
+
+独立于主菜单的全屏浮层（`z-index: 85`，高于主菜单 60 与暂停层 40），主菜单右上角 **⚙ 设置** 与游戏内暂停层 **⚙ 设置（画面 · 操控 · 网络）** 都能打开，Esc 或右上角 ✕ 关闭；所有改动即时生效并写入 `localStorage`。
+
+| 分页 | 内容 |
+|---|---|
+| 🖥 画面与性能 | 整条渲染控制条（GPU 渲染 / CPU 极速 · 低 / 中 / 高 / 极致 · ⏱ 实测帧率自动选画质 · 显卡状态与推荐档）、画质预设下拉、说明 |
+| 🎯 操作与声音 | 鼠标灵敏度（0.2~3.0）、**视野 FOV（65°~105°，默认 75°）**、音量、**显示帧率** 开关、**↺ 恢复默认设置**（保留昵称 / 房间 / 阵营 / 职业 / 存档） |
+| 🌐 联机与网络 | P2P 直连、跨网段 STUN 增强、观战模式勾选、同一 IP 席位说明、局域网地址 `#lan-info`、打开联机大厅按钮 |
+| ⌨ 操作说明 | 完整键位表（WASD / R / 1-4 / B / F / I / H …）与搜刮 / 翻窗 / 玻璃 / 脚步声提示 |
+| ℹ 关于 | 版本与近几版更新摘要 |
+
+左侧分页导航（📱 窄屏自动变横向可滑动标签），右侧内容区独立滚动；窄屏下设置框自适应为单列。
+
+### 2. 精简主菜单
+
+- 原先首页的五块大面板（00 局域网联机平台 / 01 玩家 / 02 画质与手感 / 03 操作说明 + 顶部渲染条）精简为两栏：
+  - **左：01 开始游戏** —— 昵称 / 房间号并排、阵营、职业 + 职业说明、⚔ 快速开始、🎯 单机训练场 / 👁 观战入口、▶ 继续游戏 / 🗂 存档管理。
+  - **右：02 玩法模式**（经典团战 / 寻墓 / 阵地战）+ **03 剧情战役**（故事模式 · 黑箱档案 / 潮汐之钥 · 雾隐岛 + 章节下拉）。
+- **🌐 联机大厅** 独立成子页（`#lan-view`）：右上角按钮或首页底部「打开联机大厅 →」进入，「← 返回主菜单」回来；内部仍是原来的本机节点 / 本机开房 / 发现的其他电脑 / 手动 IP:端口 / 复制房间码。
+- 顶部标题栏右侧固定 **🌐 联机大厅 / ⚙ 设置** 两个按钮；原 4.36 超长 tagline 与 footer 收敛为一行版本标识。
+- 进入联机 / 单机 / 剧情 / 潮汐之钥时自动关闭设置页并回到首页视图。
+
+### 3. 新增可用设置
+
+| 设置 | 实现 | 存储键 |
+|---|---|---|
+| 视野 FOV 65~105 | `player.js` 新增 `baseFov`（默认 75），构造 / 重生 / 换武器重置与每帧 `targetFov` 全部改为 `baseFov` 基准；开镜缩放 `scopeZoom` 与兴奋 +6° 逻辑保持不变；设置页拖动即时改写相机 FOV | `cs3d_fov` |
+| 显示帧率 | HUD 右上角 `#fps-chip`：每 0.5s 刷新 `xx FPS · yy ms`，<25 变黄、<10 变红；后台 / 长时间无帧自动丢弃该段不显示 0 FPS | `cs3d_showfps` |
+| 恢复默认设置 | 画质回推荐档（软渲染 → CPU 极速，否则 GPU 高）、灵敏度 1.0、FOV 75、音量 70%、关帧率角标、P2P 开 / STUN 关 / 观战关；不动昵称 / 房间 / 阵营 / 职业 / 存档 | — |
+
+### 4. 测试
+
+- 无头 Chromium（Playwright，SwiftShader，1280×800 桌面 + 420×860 窄屏）：**0 pageerror / 0 console error**。
+- 首页两栏布局正常、五块面板收拢；设置页 5 个分页全部可切换、截图正常；Esc 可关；联机大厅可进可退。
+- FOV 92 → `player.baseFov=92`、`camera.fov=92`、`localStorage.cs3d_fov="92"`；进入单机后相机 FOV 仍为 92；帧率角标模拟 15 FPS 显示 `11 FPS · 94 ms` 且不隐藏；恢复默认后 FOV 75 / 灵敏度 1 / 角标关闭 / 画质仍为 CPU 档；窄屏无横向溢出（`scrollWidth=420`）。
+- 窄屏首页截图确认标签不换行、卡片单列。
+
+### 5. 兼容性
+
+- 只改首页 / 设置页结构与两个客户端本地设置，不改网络协议、存档格式与游戏规则；联机双方可混用 v4.36 / v4.37。
+- 所有原有元素 ID（`gpu-bar`、`quality-select`、`sens-input`、`vol-input`、`p2p-check`、`stun-check`、`spec-check`、`lan-panel` 等）保持不变，旧逻辑无需迁移；`applyRender` / `syncGpuBar` / 实测帧率自动选档逻辑原样复用。
+- 视野 FOV 为纯客户端表现设置，不参与服务器判定。
+
+### 6. 版本号（6 处）
+
+`server.js` 顶注释 + `VERSION = '4.37'` → `package.json` `"version": "4.37.0"` + description → `start.js` 头注释 + 兜底 `'4.37'` → `public/index.html` tagline / footer / 关于 → `electron/main.js` `CLIENT_VER = '4.37'` / `electron/preload.js` `version: '4.37'` → 本 README 第六十五章（上一版 v4.36 为第六十四章）。`package-lock.json` 同步 `4.37.0`。
+
+### 7. 分发
+
+- `CS3D-Client-Windows-x64-v4.37.zip`：解压后双击 `CS3D.exe`（遇防火墙运行 `allow-firewall.bat`，排查先跑 `doctor.bat`）。
+- `CS3D-Client-Linux-x64-v4.37.zip`：解压后 `./start.sh`（或 `./CS3D`）；自检 `./doctor.sh`，放行防火墙 `./allow-firewall.sh`。
+- `CS3D-LAN-v4.37.zip`：源码包（不含 `node_modules` / `dist-client`），`npm install` 后 `npm start` 为源码模式自研终端，`npm run pack:win` / `npm run pack:linux` 重新打包。

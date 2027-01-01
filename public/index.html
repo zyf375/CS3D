@@ -32,34 +32,93 @@
 <div id="menu" class="hidden">
   <div class="menu-bg-grid"></div>
   <div class="menu-wrap">
-    <header class="menu-head">
+    <header class="menu-head menu-head2">
       <div class="logo">CS<span>3D</span><em>// LAN</em></div>
-      <div class="tagline">v4.36 渲染加速 2.0 —— 角色 / 行人距离 LOD（远处不再逐帧做骨骼动作）· 雷达底图离屏烘焙 · 物理 / 警力 / HUD / 材质同步按 CPU 档降频 · CPU 档 0.4× 分辨率 / 单点光 / 收紧视距与替身半径 · 关闭雨丝 / 浮尘 / 窗玻璃 · 更浓的雾遮远景 ｜ 含 v4.35 换弹动作与人物动作大升级 · v4.34 Windows / Linux 双适配 · v4.33 自研桌面终端（不依赖浏览器）</div></div>
+      <div class="tagline">v4.37 设置中心 · 主菜单精简</div>
+      <div class="head-actions">
+        <button type="button" id="btn-open-lan" class="btn tiny head-btn">🌐 联机大厅</button>
+        <button type="button" id="btn-open-settings" class="btn tiny head-btn">⚙ 设置</button>
+      </div>
     </header>
 
-    <!-- v4.28：GPU 渲染控制条 —— 首页顶部直接切换 GPU 渲染 / CPU 极速 / 画质档位 / 实测帧率自动选画质 -->
-    <div class="gpu-bar" id="gpu-bar" data-mode="gpu">
-      <div class="gpu-stat"><span class="gpu-dot" id="gpu-dot"></span><span id="gpu-name">正在检测显卡…</span></div>
-      <div class="gpu-modes" id="render-mode-btns">
-        <button type="button" data-mode="gpu" class="on" title="使用显卡（WebGL2 硬件加速）渲染：阴影 / 后期 / 高分辨率，速度由显卡决定">🖥 GPU 渲染</button>
-        <button type="button" data-mode="cpu" title="无独显 / 显卡极弱时的软件渲染兼容档：0.5× 分辨率 · Lambert 材质 · 关阴影与后期 · 230m 视距">⚡ CPU 极速</button>
+    <!-- ── 首页（精简版：只保留开始游戏 / 玩法 / 剧情） ── -->
+    <div id="home-view">
+      <div class="home-grid">
+        <section class="panel home-card">
+          <h3><i>01</i> 开始游戏</h3>
+          <div class="hs-row2">
+            <label class="field hs-f"><span>昵称</span><input id="name-input" maxlength="12" placeholder="输入你的代号" value="玩家" /></label>
+            <label class="field hs-f"><span>房间号</span><input id="room-input" maxlength="16" placeholder="main" value="main" /></label>
+          </div>
+          <div class="field"><span>阵营</span>
+            <div class="team-btns" id="team-btns">
+              <button type="button" data-team="auto" class="on">自动</button>
+              <button type="button" data-team="T">恐怖分子 T</button>
+              <button type="button" data-team="CT">反恐精英 CT</button>
+            </div>
+          </div>
+          <div class="field"><span>职业</span>
+            <div class="team-btns role-btns" id="role-btns">
+              <button type="button" data-role="assault" class="on">⚔ 突击兵</button>
+              <button type="button" data-role="sniper">◎ 狙击手</button>
+              <button type="button" data-role="medic">✚ 医疗兵</button>
+              <button type="button" data-role="breacher">✹ 爆破兵</button>
+              <button type="button" data-role="scout">◈ 侦察兵</button>
+            </div>
+          </div>
+          <div id="role-desc" class="role-desc"></div>
+          <button id="btn-join" class="btn primary big">⚔ 快速开始 · 加入局域网对战</button>
+          <div class="home-actions">
+            <button id="btn-solo" class="btn ghost">🎯 单机训练场（离线试枪）</button>
+            <button id="btn-spectate" class="btn ghost">👁 观战入口（只看不打）</button>
+          </div>
+          <div class="save-enter">
+            <button id="btn-continue" class="btn primary big" disabled>▶ 继续游戏（还没有存档）</button>
+            <button id="btn-saves" class="btn ghost big">🗂 存档管理</button>
+          </div>
+          <div id="save-tip" class="save-tip"></div>
+          <div id="menu-error"></div>
+        </section>
+
+        <div class="home-col">
+          <section class="panel home-card">
+            <h3><i>02</i> 玩法模式</h3>
+            <div class="team-btns mode-btns" id="mode-btns">
+              <button type="button" data-mode="classic" class="on">⚔ 经典团战</button>
+              <button type="button" data-mode="tomb">⚰ 寻墓模式</button>
+              <button type="button" data-mode="trench">🛡 阵地战</button>
+            </div>
+            <div id="mode-desc" class="role-desc"></div>
+          </section>
+          <section class="panel home-card">
+            <h3><i>03</i> 剧情战役</h3>
+            <div class="story-enter">
+              <select id="story-select" title="选择章节"></select>
+              <button id="btn-story" class="btn story big">📖 故事模式 · 黑箱档案</button>
+            </div>
+            <div class="story-enter">
+              <select id="quest-select" title="选择章节"></select>
+              <button id="btn-quest" class="btn story big" style="background:linear-gradient(135deg,#0d3b66,#1b7fa8);border-color:#5fe8ff;color:#eaffff">🌊 潮汐之钥 · 雾隐岛</button>
+            </div>
+            <div class="tips">第一次玩？<b>单机训练场</b> 是离线试枪模式（不联网）；<b>快速开始</b> 会加入你填的房间号，同一 Wi-Fi 下的伙伴填同一房间号即可同场对战。</div>
+          </section>
+        </div>
       </div>
-      <div class="gpu-q" id="gpu-quality-btns">
-        <span>画质</span>
-        <button type="button" data-q="low" title="GPU · 低：1× 分辨率 · 关阴影与后期 · 视距 520m — 核显 / 老显卡流畅">低</button>
-        <button type="button" data-q="medium" title="GPU · 中：1× 分辨率 · 阴影 + 泛光 + SMAA（阴影每 2 帧刷新一次）">中</button>
-        <button type="button" data-q="high" title="GPU · 高（推荐）：1.5× 渲染分辨率 · GTAO 环境光遮蔽 + 2K 阴影（每 2 帧刷新）+ 泛光 + SMAA · 视距 1500m">高</button>
-        <button type="button" data-q="ultra" title="GPU · 极致：2× 渲染分辨率 · 4K 阴影（每帧刷新）+ GTAO + 泛光 + SMAA">极致</button>
+      <div class="home-more">
+        <span>⚙ 画质 / GPU 与 CPU 渲染模式、灵敏度、视野 FOV、音量、帧率显示、网络设置、操作说明 —— 全部收进右上角 <b>设置</b>；找同 Wi-Fi 的电脑进 <b>联机大厅</b>。</span>
+        <button type="button" class="btn tiny" id="btn-lan-more">🌐 打开联机大厅 →</button>
       </div>
-      <button type="button" id="btn-bench" class="btn tiny gpu-bench" title="在首页直接逐个档位实测真实帧率（约 5~6 秒），自动选最合适的画质">⏱ 实测帧率 · 自动选画质</button>
-      <span id="gpu-reco" class="gpu-reco"></span>
-      <span id="bench-tip" class="gpu-tip"></span>
     </div>
 
-    <div class="menu-grid">
-      <!-- v3.3：局域网联机平台 —— 每台电脑装同一个客户端，自动发现局域网里的房间并一键加入 -->
+    <!-- ── 联机大厅（独立子页） ── -->
+    <div id="lan-view" class="hidden">
+      <div class="view-bar">
+        <button type="button" id="btn-lan-back" class="btn tiny">← 返回主菜单</button>
+        <span class="view-title">🌐 局域网联机大厅</span>
+        <span class="view-sub">每台电脑装同一个 CS3D 客户端 · 自动发现局域网房间 · 一键加入 / 直连对方主机</span>
+      </div>
       <section class="panel wide lan-panel" id="lan-panel">
-        <h3><i>00</i> 局域网联机平台 <span class="lan-sub">每台电脑装同一个 CS3D 客户端 · 自动发现局域网房间 · 一键加入 / 直连对方主机</span></h3>
+        <h3 style="display:none"><i>00</i> 局域网联机平台</h3>
         <div class="lan-self" id="lan-self">正在检测本机节点…</div>
         <div class="lan-cols">
           <div class="lan-col">
@@ -82,98 +141,9 @@
         </div>
         <div class="lan-note">同一 Wi-Fi / 网线下的每台电脑都运行 CS3D 自研桌面终端（Windows 双击 <b>CS3D.exe</b>，没有预打包客户端时双击 <b>start.bat</b> · macOS 双击 <b>start.command</b> · Linux 运行 <b>start.sh</b>）→ 每台都会启动本机节点并在局域网 <b>UDP 45654</b> 广播自己的房间 → 这里自动列出其他电脑的<b>房间 / 人数 / 延迟 ping</b>，点「加入」直接切到那台电脑开玩（对方电脑就是主机；房间内你们之间还会用 WebRTC P2P 直连同步状态）。不需要公网服务器，也支持「手动 IP:端口」直连。</div>
       </section>
-
-      <section class="panel">
-        <h3><i>01</i> 玩家</h3>
-        <label class="field"><span>昵称</span><input id="name-input" maxlength="12" placeholder="输入你的代号" value="玩家" /></label>
-        <label class="field"><span>房间号</span><input id="room-input" maxlength="16" placeholder="main" value="main" /></label>
-        <div class="field"><span>阵营</span>
-          <div class="team-btns" id="team-btns">
-            <button type="button" data-team="auto" class="on">自动</button>
-            <button type="button" data-team="T">恐怖分子 T</button>
-            <button type="button" data-team="CT">反恐精英 CT</button>
-          </div>
-        </div>
-        <div class="field"><span>职业（兵种）</span>
-          <div class="team-btns role-btns" id="role-btns">
-            <button type="button" data-role="assault" class="on">⚔ 突击兵</button>
-            <button type="button" data-role="sniper">◎ 狙击手</button>
-            <button type="button" data-role="medic">✚ 医疗兵</button>
-            <button type="button" data-role="breacher">✹ 爆破兵</button>
-            <button type="button" data-role="scout">◈ 侦察兵</button>
-          </div>
-          <div id="role-desc" class="role-desc"></div>
-        </div>
-        <div class="field"><span>联机玩法模式</span>
-          <div class="team-btns mode-btns" id="mode-btns">
-            <button type="button" data-mode="classic" class="on">⚔ 经典团战</button>
-            <button type="button" data-mode="tomb">⚰ 寻墓模式</button>
-            <button type="button" data-mode="trench">🛡 阵地战</button>
-          </div>
-          <div id="mode-desc" class="role-desc"></div>
-        </div>
-        <button id="btn-join" class="btn primary big">⚔ 加入局域网对战</button>
-        <div class="field spec-field">
-          <label class="p2p-label"><input type="checkbox" id="spec-check" /> <span><b>👁 观战模式</b>（只看不打：自由飞行 / 跟随视角看别人打，不占队、不消耗命数、不进战绩表；也可以点下面的「观战入口」直接进）</span></label>
-        </div>
-        <button id="btn-spectate" class="btn ghost big">👁 以观战身份进入（只看不打）</button>
-        <div class="field p2p-field">
-          <label class="p2p-label"><input type="checkbox" id="p2p-check" checked /> <span><b>P2P 直连</b>（WebRTC DataChannel · 用房间当信令聊天室，局域网内玩家两两直连；断了自动 ICE 快速恢复 / 后台自动重试，连不上自动回退服务器中继）</span></label>
-          <label class="p2p-label p2p-sub"><input type="checkbox" id="stun-check" /> <span><b>跨网段增强（STUN）</b>（v4.24：同一 Wi-Fi 不用勾；跨路由器 / 不同网段 / 手机热点互连时勾上，借助公共 STUN 打洞，可能需要外网，失败照样回退服务器中继）</span></label>
-        </div>
-        <div class="field-note" style="font-size:12px;opacity:.72;margin:2px 0 8px">同一个 IP 不再限制「一局只能进一次」：服务器按 IP 记住席位（剩余命数 / 金钱 / 击杀 / 队伍 / 职业）—— 刷新、断线重连、重新进入都按原来的命数继续；同一台电脑再开新页面会顶掉旧页面（旧页面回主菜单，新页面接手剩余命数）· 离线席位保留 180 秒</div>
-        <button id="btn-solo" class="btn ghost big">🎯 单机训练场（离线试枪）</button>
-        <div class="story-enter">
-          <select id="story-select" title="选择章节"></select>
-          <button id="btn-story" class="btn story big">📖 故事模式 · 开启剧情战役</button>
-        </div>
-        <div class="story-enter">
-          <select id="quest-select" title="选择章节"></select>
-          <button id="btn-quest" class="btn story big" style="background:linear-gradient(135deg,#0d3b66,#1b7fa8);border-color:#5fe8ff;color:#eaffff">🌊 潮汐之钥 · 开启剧情战役（跨海大桥 · 雾隐岛）</button>
-        </div>
-        <div class="save-enter">
-          <button id="btn-continue" class="btn primary big" disabled>▶ 继续游戏（还没有存档）</button>
-          <button id="btn-saves" class="btn ghost big">🗂 存档管理</button>
-        </div>
-        <div id="save-tip" class="save-tip"></div>
-        <div id="menu-error"></div>
-      </section>
-
-      <section class="panel">
-        <h3><i>02</i> 画质与手感</h3>
-        <label class="field"><span>画质</span>
-          <select id="quality-select">
-            <option value="cpu">⚡ CPU 极速 — 软件渲染 / 无独显也能 5~10+ FPS（0.5× 分辨率 · Lambert 材质 · 关阴影后期 · 230m 视距）</option>
-            <option value="low">🖥 GPU · 低 — 流畅优先（1× 分辨率 · 关阴影与后期 · 520m 视距）</option>
-            <option value="medium">🖥 GPU · 中 — 阴影 + 泛光 + SMAA（阴影每 2 帧刷新）</option>
-            <option value="high" selected>🖥 GPU · 高 — GTAO 环境光遮蔽 + 2K 阴影 + 1.5× 分辨率（推荐）</option>
-            <option value="ultra">🖥 GPU · 极致 — 4K 阴影 + 2× 分辨率 + 全特效</option>
-          </select>
-        </label>
-        <div class="field-note" style="font-size:12px;opacity:.78;margin:-2px 0 8px">与页面顶部渲染条同步：GPU 档 = 使用显卡渲染（低 / 中 / 高 / 极致）；CPU 极速 = 无显卡时的软件渲染档。切换即时生效并记住选择。</div>
-        <label class="field"><span>鼠标灵敏度 <b id="sens-val">1.00</b></span><input id="sens-input" type="range" min="0.2" max="3" step="0.05" value="1" /></label>
-        <label class="field"><span>音量 <b id="vol-val">70%</b></span><input id="vol-input" type="range" min="0" max="1" step="0.05" value="0.7" /></label>
-        <div class="tips">
-          <b>局域网开黑：</b>主机运行 <code>node server.js</code>，同一 Wi-Fi 下的设备用浏览器打开下方地址即可。所有人都进入同一个「房间号」就能同场对战。
-          <div id="lan-info">正在获取局域网地址…</div>
-        </div>
-      </section>
-
-      <section class="panel wide">
-        <h3><i>03</i> 操作说明</h3>
-        <div class="keys">
-          <div><kbd>W A S D</kbd> 移动</div><div><kbd>鼠标</kbd> 瞄准</div><div><kbd>左键</kbd> 开火 / 投掷 / 挥刀</div>
-          <div><kbd>右键</kbd> 开镜（狙击）/ 重击（刀）</div><div><kbd>R</kbd> 换弹</div><div><kbd>1 2 3 4</kbd> 主武器 / 副武器 / 匕首 / 投掷物</div>
-          <div><kbd>Q</kbd> 上一把武器</div><div><kbd>滚轮</kbd> 切换武器</div><div><kbd>Shift</kbd> 静步</div>
-          <div><kbd>Ctrl / C</kbd> 下蹲</div><div><kbd>空格</kbd> 跳跃</div><div><kbd>B</kbd> 购买菜单（阵亡等待时也能买）</div>
-          <div><kbd>Tab</kbd> 计分板</div><div><kbd>Enter</kbd> 聊天</div><div><kbd>Esc</kbd> 释放鼠标 / 关闭面板</div>
-          <div><kbd>F</kbd> 交互：搜刮箱子 / 上下车</div><div><kbd>I</kbd> 战术背包（点物品使用）</div><div><kbd>H</kbd> 快捷治疗</div>
-          <div><kbd>W S A D</kbd> 车内：油门刹车 / 转向</div><div><kbd>空格</kbd> 车内：手刹</div><div><kbd>B</kbd> 商店：武器 / 物品道具 / 回收出售</div>
-        </div>
-        <div class="tips" style="margin-top:10px">按 <kbd>F</kbd> 搜索发光的箱子 / 柜子（军需箱 / 医疗柜 / 工具箱 / 保险箱 / 金库大保险柜 / 办公桌抽屉 / 文件柜）——<b>搜索需要时间</b>，搜索时双手会伸进去翻找，移动或再按 F 会打断；搜完后箱盖 / 柜门 / 抽屉会真实打开，拿物品也有伸手抓取动作（越稀有越慢）；贵重品到商店「回收出售」换现金；办公室职员 / 前台 / 街头行人等 23 个 NPC 可在全城遇见；公寓楼外挂楼梯可上屋顶；所有可进入建筑的窗户玻璃都能打碎（枪 / 刀 / 爆炸），碎掉后朝窗跑就能翻窗穿过；楼内 / 地下 / 楼梯 / 高架脚步声与混响会自动切换。</div>
-      </section>
     </div>
-    <footer class="menu-foot"><b>v4.36 渲染加速 2.0 · 角色/行人距离 LOD · 雷达底图离屏烘焙 · CPU 档降频与收紧 · 客户端 v4.36</b> —— 上一版 v4.35 换弹动作与人物动作大升级 · v4.34 Windows / Linux 双适配加强 · v4.33 自研桌面终端（Electron 独立窗口，不依赖浏览器，端口 8090）· v4.32 街头百业 + 城市物品扩容</footer></footer>
+
+    <footer class="menu-foot">v4.37 设置中心 · 主菜单精简 ｜ 上一版 v4.36 渲染加速 2.0 · v4.35 换弹与人物动作升级 · v4.33 自研桌面终端</footer>
   </div>
 </div>
 
@@ -263,6 +233,7 @@
   <div id="func-status"></div>
 
   <!-- v3.2：网络状态（常驻小徽标 + F9 详细面板） -->
+  <div id="fps-chip" class="hidden"></div>
   <div id="net-chip" class="hidden"></div>
   <div id="net-panel" class="hidden"></div>
 
@@ -347,9 +318,109 @@
     <div class="pause-sub">点击屏幕继续游戏</div>
     <div class="pause-btns">
       <button class="btn ghost savebtn" id="btn-save-now">💾 保存 / 读取存档（F5 快存 · F8 快读）</button>
+      <button class="btn ghost" id="btn-pause-settings">⚙ 设置（画面 · 操控 · 网络）</button>
       <button class="btn ghost" id="btn-leave">🏠 返回主菜单（自动存档）</button>
     </div>
     <div class="save-note" id="save-note">单机训练场 / 故事模式 / 潮汐之钥 支持存档：暂停即自动存档 · 进入章节 / 完成目标 / 每 60 秒也自动存档</div>
+  </div>
+</div>
+
+<!-- ══════════════════════ v4.37 设置页（全屏，独立于主菜单；主菜单 / 暂停层均可打开） ══════════════════════ -->
+<div id="settings-page" class="hidden">
+  <div class="st-box">
+    <div class="st-head">
+      <div class="st-title">⚙ 设置</div>
+      <div class="st-sub">改动即时生效，并自动记住到本机</div>
+      <button type="button" id="btn-settings-close" class="st-x" title="关闭（Esc）">✕</button>
+    </div>
+    <div class="st-body">
+      <nav class="st-nav" id="st-nav">
+        <button type="button" data-tab="render" class="on">🖥 画面与性能</button>
+        <button type="button" data-tab="control">🎯 操作与声音</button>
+        <button type="button" data-tab="net">🌐 联机与网络</button>
+        <button type="button" data-tab="help">⌨ 操作说明</button>
+        <button type="button" data-tab="about">ℹ 关于</button>
+      </nav>
+      <div class="st-panes">
+        <section class="st-pane" data-pane="render">
+          <h4>渲染模式与画质</h4>
+          <div class="gpu-bar" id="gpu-bar" data-mode="gpu">
+      <div class="gpu-stat"><span class="gpu-dot" id="gpu-dot"></span><span id="gpu-name">正在检测显卡…</span></div>
+      <div class="gpu-modes" id="render-mode-btns">
+        <button type="button" data-mode="gpu" class="on" title="使用显卡（WebGL2 硬件加速）渲染：阴影 / 后期 / 高分辨率，速度由显卡决定">🖥 GPU 渲染</button>
+        <button type="button" data-mode="cpu" title="无独显 / 显卡极弱时的软件渲染兼容档：0.5× 分辨率 · Lambert 材质 · 关阴影与后期 · 230m 视距">⚡ CPU 极速</button>
+      </div>
+      <div class="gpu-q" id="gpu-quality-btns">
+        <span>画质</span>
+        <button type="button" data-q="low" title="GPU · 低：1× 分辨率 · 关阴影与后期 · 视距 520m — 核显 / 老显卡流畅">低</button>
+        <button type="button" data-q="medium" title="GPU · 中：1× 分辨率 · 阴影 + 泛光 + SMAA（阴影每 2 帧刷新一次）">中</button>
+        <button type="button" data-q="high" title="GPU · 高（推荐）：1.5× 渲染分辨率 · GTAO 环境光遮蔽 + 2K 阴影（每 2 帧刷新）+ 泛光 + SMAA · 视距 1500m">高</button>
+        <button type="button" data-q="ultra" title="GPU · 极致：2× 渲染分辨率 · 4K 阴影（每帧刷新）+ GTAO + 泛光 + SMAA">极致</button>
+      </div>
+      <button type="button" id="btn-bench" class="btn tiny gpu-bench" title="在首页直接逐个档位实测真实帧率（约 5~6 秒），自动选最合适的画质">⏱ 实测帧率 · 自动选画质</button>
+      <span id="gpu-reco" class="gpu-reco"></span>
+      <span id="bench-tip" class="gpu-tip"></span>
+    </div>
+          <label class="field"><span>画质预设</span><select id="quality-select">
+            <option value="cpu">⚡ CPU 极速 — 软件渲染 / 无独显也能 5~10+ FPS（0.5× 分辨率 · Lambert 材质 · 关阴影后期 · 230m 视距）</option>
+            <option value="low">🖥 GPU · 低 — 流畅优先（1× 分辨率 · 关阴影与后期 · 520m 视距）</option>
+            <option value="medium">🖥 GPU · 中 — 阴影 + 泛光 + SMAA（阴影每 2 帧刷新）</option>
+            <option value="high" selected>🖥 GPU · 高 — GTAO 环境光遮蔽 + 2K 阴影 + 1.5× 分辨率（推荐）</option>
+            <option value="ultra">🖥 GPU · 极致 — 4K 阴影 + 2× 分辨率 + 全特效</option>
+          </select></label>
+          <div class="tips">渲染模式 / 画质与上面的渲染条同步：<b>GPU 渲染</b> 用显卡（低 / 中 / 高 / 极致）；<b>CPU 极速</b> 是无独显或显卡很弱时的软件渲染兼容档。切换立即生效。<br>不确定选哪档？点「⏱ 实测帧率 · 自动选画质」，逐个档位试跑约 5 秒后自动挑最合适的一档。</div>
+        </section>
+
+        <section class="st-pane hidden" data-pane="control">
+          <h4>鼠标 · 视野 · 声音</h4>
+          <label class="field"><span>鼠标灵敏度 <b id="sens-val">1.00</b></span><input id="sens-input" type="range" min="0.2" max="3" step="0.05" value="1" /></label>
+          <label class="field"><span>视野 FOV <b id="fov-val">75°</b></span><input id="fov-input" type="range" min="65" max="105" step="1" value="75" /></label>
+          <label class="field"><span>音量 <b id="vol-val">70%</b></span><input id="vol-input" type="range" min="0" max="1" step="0.05" value="0.7" /></label>
+          <label class="st-check"><input type="checkbox" id="showfps-check" /> <span><b>显示帧率</b>（屏幕右上角实时显示 FPS 与每帧耗时，方便判断该开哪档画质）</span></label>
+          <div class="tips">FOV 越大视野越宽、目标显得越小；默认 75° 与原版一致，开镜缩放不受影响。</div>
+          <div class="st-reset-row"><button type="button" id="btn-settings-reset" class="btn small ghost">↺ 恢复默认设置（保留昵称 / 房间 / 存档）</button></div>
+        </section>
+
+        <section class="st-pane hidden" data-pane="net">
+          <h4>P2P 直连与网络</h4>
+          <div class="field p2p-field">
+            <label class="p2p-label"><input type="checkbox" id="p2p-check" checked /> <span><b>P2P 直连</b>（WebRTC DataChannel · 用房间当信令聊天室，局域网内玩家两两直连；断了自动 ICE 快速恢复 / 后台自动重试，连不上自动回退服务器中继）</span></label>
+            <label class="p2p-label p2p-sub"><input type="checkbox" id="stun-check" /> <span><b>跨网段增强（STUN）</b>（v4.24：同一 Wi-Fi 不用勾；跨路由器 / 不同网段 / 手机热点互连时勾上，借助公共 STUN 打洞，可能需要外网，失败照样回退服务器中继）</span></label>
+          </div>
+          <label class="p2p-label"><input type="checkbox" id="spec-check" /> <span><b>👁 观战模式</b>（只看不打：自由飞行 / 跟随视角看别人打，不占队、不消耗命数、不进战绩表）</span></label>
+          <div class="tips">
+            同一个 IP 不再限制「一局只能进一次」：服务器按 IP 记住席位（剩余命数 / 金钱 / 击杀 / 队伍 / 职业）—— 刷新、断线重连、重新进入都按原来的命数继续；离线席位保留 180 秒。
+            游戏中按 <kbd>F9</kbd> 可打开网络诊断面板（查看 P2P 状态 / 延迟 / 重连）。
+            <div id="lan-info">正在获取局域网地址…</div>
+          </div>
+          <button type="button" id="btn-settings-lan" class="btn small">🌐 打开联机大厅</button>
+        </section>
+
+        <section class="st-pane hidden" data-pane="help">
+          <h4>操作说明</h4>
+          <div class="keys">
+          <div><kbd>W A S D</kbd> 移动</div><div><kbd>鼠标</kbd> 瞄准</div><div><kbd>左键</kbd> 开火 / 投掷 / 挥刀</div>
+          <div><kbd>右键</kbd> 开镜（狙击）/ 重击（刀）</div><div><kbd>R</kbd> 换弹</div><div><kbd>1 2 3 4</kbd> 主武器 / 副武器 / 匕首 / 投掷物</div>
+          <div><kbd>Q</kbd> 上一把武器</div><div><kbd>滚轮</kbd> 切换武器</div><div><kbd>Shift</kbd> 静步</div>
+          <div><kbd>Ctrl / C</kbd> 下蹲</div><div><kbd>空格</kbd> 跳跃</div><div><kbd>B</kbd> 购买菜单（阵亡等待时也能买）</div>
+          <div><kbd>Tab</kbd> 计分板</div><div><kbd>Enter</kbd> 聊天</div><div><kbd>Esc</kbd> 释放鼠标 / 关闭面板</div>
+          <div><kbd>F</kbd> 交互：搜刮箱子 / 上下车</div><div><kbd>I</kbd> 战术背包（点物品使用）</div><div><kbd>H</kbd> 快捷治疗</div>
+          <div><kbd>W S A D</kbd> 车内：油门刹车 / 转向</div><div><kbd>空格</kbd> 车内：手刹</div><div><kbd>B</kbd> 商店：武器 / 物品道具 / 回收出售</div>
+        </div>
+          <div class="tips" style="margin-top:10px">按 <kbd>F</kbd> 搜索发光的箱子 / 柜子（军需箱 / 医疗柜 / 工具箱 / 保险箱 / 金库大保险柜 / 办公桌抽屉 / 文件柜）——<b>搜索需要时间</b>，搜索时双手会伸进去翻找，移动或再按 F 会打断；搜完后箱盖 / 柜门 / 抽屉会真实打开，拿物品也有伸手抓取动作（越稀有越慢）；贵重品到商店「回收出售」换现金；办公室职员 / 前台 / 街头行人等 23 个 NPC 可在全城遇见；公寓楼外挂楼梯可上屋顶；所有可进入建筑的窗户玻璃都能打碎（枪 / 刀 / 爆炸），碎掉后朝窗跑就能翻窗穿过；楼内 / 地下 / 楼梯 / 高架脚步声与混响会自动切换。</div>
+        </section>
+
+        <section class="st-pane hidden" data-pane="about">
+          <h4>关于 CS3D</h4>
+          <div class="tips">
+            <b>CS3D · 局域网 3D FPS</b>（自研桌面终端，不依赖浏览器）<br>
+            当前版本 <b>v4.37 设置中心 · 主菜单精简</b>：新增全屏设置页（画面与性能 / 操作与声音 / 联机与网络 / 操作说明 / 关于），主菜单精简为「开始游戏 / 玩法模式 / 剧情战役」，联机大厅独立成页。<br><br>
+            上一版 v4.36 渲染加速 2.0：角色 / 行人距离 LOD、雷达底图离屏烘焙、CPU 档降频与收紧视距、关闭雨丝浮尘与窗玻璃。<br>
+            v4.35 换弹动作与人物动作升级 · v4.33 自研桌面终端 · v4.31 燃烧 / 爆炸 / 打碎逻辑 2.0。
+          </div>
+        </section>
+      </div>
+    </div>
   </div>
 </div>
 

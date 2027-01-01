@@ -79,7 +79,8 @@ export class Player {
     this.vms = new Map(); this.vm = null;
     this.wstate = { id: 'knife', key: 'knife', ammo: null, reloading: 0, reloadingTotal: 1, drawing: 0, drawTotal: 0.45, nextShot: 0, cycleUntil: 0, spray: 0, lastShot: -10, spreadGrow: 0, snd1: false, snd2: false, snd3: false, boltSnd: false };
 
-    this.scopeLevel = 0; this.scopeZoom = 1; this.fov = 75;
+    this.baseFov = 75;   // v4.37：设置页可调视野（65~105）
+    this.scopeLevel = 0; this.scopeZoom = 1; this.fov = this.baseFov;
     this.recoverPitch = 0; this.recoverYaw = 0;
     this.swayX = 0; this.swayY = 0; this.kick = 0; this.recoilDir = 1; this.meleeAnim = 0;
     this.landDip = 0; this._sprintK = 0; this._leanK = 0; this._airK = 0;   // v4.35：落地缓冲 / 冲刺倾枪 / 横移侧倾 / 腾空姿态
@@ -648,7 +649,7 @@ export class Player {
       id, key, ammo, reloading: 0, reloadingTotal: Math.max(0.3, def.reload || 1), drawing: (def.draw || 0.5) * ((this.role === 'assault' && this.skillT > 0) ? 0.65 : 1) * (this.chPass.draw || 1), drawTotal: (def.draw || 0.5) * ((this.role === 'assault' && this.skillT > 0) ? 0.65 : 1) * (this.chPass.draw || 1),
       nextShot: 0, cycleUntil: 0, spray: 0, lastShot: -10, spreadGrow: 0, snd1: false, snd2: false, snd3: false, boltSnd: false,
     };
-    this.scopeLevel = 0; this.scopeZoom = 1; this.fov = 75; this.camera.fov = 75; this.camera.updateProjectionMatrix();
+    this.scopeLevel = 0; this.scopeZoom = 1; this.fov = this.baseFov || 75; this.camera.fov = this.fov; this.camera.updateProjectionMatrix();
     this.hud.setScope(0, def);
 
     if (this.vm) this.camera.remove(this.vm);
@@ -797,7 +798,7 @@ export class Player {
     this.wounds = {}; this.severedLocal = {}; this.painFx = 0; this.painRoll = 0; this.heartT = 0;   // v3.9：重生清除疼痛 / 断肢
     this.st = {}; this.regenT = 0; this.kdK = 0; this._stCoughT = 0;                                   // v4.0：重生清除全部状态 / 持续伤害
     if (this.hud && this.hud.clearBlood) this.hud.clearBlood();
-    this.scopeLevel = 0; this.scopeZoom = 1; this.fov = 75;
+    this.scopeLevel = 0; this.scopeZoom = 1; this.fov = this.baseFov || 75;
     this.grenades = []; this.fireZones = []; this.decoys = [];
     this.c4Plant = 0; this.stunT = 0; this._c4Tick = -1;
     if (reset) { this.resetLoadout(); }
@@ -2255,7 +2256,7 @@ export class Player {
     this.camera.rotation.set(this.pitch + (Math.random() - 0.5) * shake * 0.02 + stPitch + kdPitch + (this.sit && this.sit.type === 'lounge' ? -0.10 : 0), this.yaw + (Math.random() - 0.5) * shake * 0.02 + stYaw, Math.sin(this.bobPhase) * 0.004 * this.bobAmp + (Math.random() - 0.5) * shake * 0.03 + (this.painRoll || 0) * this.painFx + limpRoll + stRoll + kdRoll + poseRoll);
 
     // FOV（开镜）
-    const targetFov = (75 + (this.adrenT > 0 ? 6 : 0)) / (this.scopeLevel ? this.scopeZoom : 1);   // v4.0：兴奋状态 FOV +6（视野变宽）
+    const targetFov = ((this.baseFov || 75) + (this.adrenT > 0 ? 6 : 0)) / (this.scopeLevel ? this.scopeZoom : 1);   // v4.37：基础视野走设置项 baseFov   // v4.0：兴奋状态 FOV +6（视野变宽）
     if (Math.abs(this.fov - targetFov) > 0.02) {
       this.fov += (targetFov - this.fov) * Math.min(1, dt * 16);
       this.camera.fov = this.fov; this.camera.updateProjectionMatrix();

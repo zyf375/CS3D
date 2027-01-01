@@ -165,6 +165,99 @@ function _benchDone() {
   G.lastBench = { results: R.slice(), pick, at: Date.now() };
 }
 
+/* ══════════════════════ v4.37：设置页 / 精简主菜单视图 / 帧率角标 ══════════════════════ */
+let _fpsFrames = 0, _fpsT = 0;
+
+// 主菜单视图切换：首页（开始游戏 / 玩法 / 剧情） ↔ 联机大厅子页
+function setMenuView(v) {
+  const home = $('home-view'), lan = $('lan-view');
+  if (home) home.classList.toggle('hidden', v !== 'home');
+  if (lan) lan.classList.toggle('hidden', v !== 'lan');
+}
+// 设置页：分页切换 / 打开 / 关闭
+function switchSettingsTab(tab) {
+  document.querySelectorAll('#st-nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+  document.querySelectorAll('#settings-page .st-pane').forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== tab));
+}
+function openSettings(tab) {
+  const page = $('settings-page'); if (!page) return;
+  page.classList.remove('hidden');
+  switchSettingsTab(tab || 'render');
+  syncGpuBar();
+}
+function closeSettings() { const page = $('settings-page'); if (page) page.classList.add('hidden'); }
+const settingsOpen = () => { const p = $('settings-page'); return !!(p && !p.classList.contains('hidden')); };
+
+// 视野 FOV（65~105，默认 75；开镜缩放不受影响）
+function applyFov(v) {
+  v = Math.max(65, Math.min(105, Math.round(parseFloat(v) || 75)));
+  LS.set('fov', v);
+  if (G.player) {
+    G.player.baseFov = v;
+    const tf = v / (G.player.scopeLevel ? G.player.scopeZoom : 1);
+    G.player.fov = tf; G.player.camera.fov = tf; G.player.camera.updateProjectionMatrix();
+  }
+  const el = $('fov-val'); if (el) el.textContent = v + '°';
+  const inp = $('fov-input'); if (inp && Math.abs(+inp.value - v) > 0.01) inp.value = v;
+}
+// 帧率角标（HUD 右上角，每秒刷新 2 次）
+function applyShowFps(on) {
+  G.showFps = !!on;
+  LS.set('showfps', G.showFps);
+  const c = $('fps-chip');
+  if (c) { c.classList.toggle('hidden', !G.showFps); if (!G.showFps) c.textContent = ''; }
+  _fpsFrames = 0; _fpsT = 0;
+}
+function tickFpsChip(now) {
+  if (!G.showFps) return;
+  _fpsFrames++;
+  if (!_fpsT) { _fpsT = now; return; }
+  const el = now - _fpsT;
+  if (el >= 500) {
+    if (el > 3000) { _fpsFrames = 0; _fpsT = now; return; }   // 标签页切后台 / 长时间没出帧：丢弃这段，避免显示 "0 FPS"
+    const f = Math.round(_fpsFrames * 1000 / el);
+    const ms = (el / Math.max(1, _fpsFrames)).toFixed(0);
+    const c = $('fps-chip');
+    if (c) { c.textContent = `${f} FPS · ${ms} ms`; c.classList.remove('hidden'); c.classList.toggle('low', f < 25 && f >= 10); c.classList.toggle('bad', f < 10); }
+    _fpsFrames = 0; _fpsT = now;
+  }
+}
+// 恢复默认设置（保留昵称 / 房间 / 阵营 / 职业 / 存档）
+function resetSettings() {
+  const defQ = (G.gpu && G.gpu.tier === 'soft') ? 'cpu' : 'high';
+  applyRender(defQ);
+  if (G.player) { G.player.sensitivity = 1; LS.set('sens', 1); $('sens-input').value = 1; $('sens-val').textContent = '1.00'; }
+  applyFov(75);
+  G.sfx.setVolume(0.7); LS.set('vol', 0.7); $('vol-input').value = 0.7; $('vol-val').textContent = '70%';
+  applyShowFps(false); const fc = $('showfps-check'); if (fc) fc.checked = false;
+  G.p2pWanted = true; LS.set('p2p', true); const pc = $('p2p-check'); if (pc) pc.checked = true;
+  G.stunWanted = false; LS.set('stun', false); const sc = $('stun-check'); if (sc) sc.checked = false;
+  if (G.p2p) G.p2p.setStun(false);
+  const sp = $('spec-check'); if (sp) sp.checked = false;
+  const tip = $('bench-tip'); if (tip) tip.textContent = '已恢复默认设置（昵称 / 房间 / 存档已保留）';
+}
+function setupSettings() {
+  const page = $('settings-page');
+  if (!page) return;
+  const on = (id, fn) => { const el = $(id); if (el) el.addEventListener('click', fn); };
+  on('btn-open-settings', () => openSettings('render'));
+  on('btn-pause-settings', (e) => { e.stopPropagation(); openSettings('render'); });
+  on('btn-settings-close', () => closeSettings());
+  on('btn-open-lan', () => setMenuView('lan'));
+  on('btn-lan-more', () => setMenuView('lan'));
+  on('btn-settings-lan', () => { closeSettings(); if (!G.active) setMenuView('lan'); else G.hud && G.hud.notify('联机大厅在主菜单里打开（返回主菜单后可见）', 'info'); });
+  on('btn-lan-back', () => setMenuView('home'));
+  on('btn-settings-reset', resetSettings);
+  document.querySelectorAll('#st-nav button').forEach((b) => b.addEventListener('click', () => switchSettingsTab(b.dataset.tab)));
+  const fovInp = $('fov-input'); if (fovInp) fovInp.addEventListener('input', (e) => applyFov(e.target.value));
+  const fpsCk = $('showfps-check'); if (fpsCk) fpsCk.addEventListener('change', () => applyShowFps(fpsCk.checked));
+  // Esc：优先关闭设置页（捕获阶段拦截，避免同时触发游戏内 Esc 释放鼠标等逻辑）
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && settingsOpen()) { e.stopImmediatePropagation(); e.preventDefault(); closeSettings(); }
+  }, true);
+  setMenuView('home');
+}
+
 /* ══════════════════════════ 启动 ══════════════════════════ */
 
 async function boot() {
@@ -349,6 +442,9 @@ async function boot() {
   setupGpuBar();   // v4.28：首页顶部「GPU 渲染 / CPU 极速 / 画质 / 实测帧率自动选档」渲染条
   $('sens-input').value = G.player.sensitivity; $('sens-val').textContent = Number(G.player.sensitivity).toFixed(2);
   $('vol-input').value = G.sfx.volume; $('vol-val').textContent = Math.round(G.sfx.volume * 100) + '%';
+  // v4.37：设置页新增项（视野 FOV / 帧率角标）恢复
+  { const fv = LS.get('fov', 75); const fi = $('fov-input'); if (fi) fi.value = fv; applyFov(fv);
+    const sf = LS.get('showfps', false) === true; const sc = $('showfps-check'); if (sc) sc.checked = sf; applyShowFps(sf); }
 
   const urlParams = new URLSearchParams(location.search);
   const urlRoom = urlParams.get('room');
@@ -370,6 +466,7 @@ async function boot() {
   const stunCk = $('stun-check'); if (stunCk) { stunCk.checked = G.stunWanted; stunCk.addEventListener('change', () => { G.stunWanted = stunCk.checked; LS.set('stun', G.stunWanted); if (G.p2p) G.p2p.setStun(G.stunWanted); }); }
 
   bindMenu();
+  setupSettings();   // v4.37：设置页 + 主菜单视图切换
   bindPointer();
   G.hud.onBuyToggle = (open) => {
     if (open) { if (document.pointerLockElement) document.exitPointerLock(); }
@@ -405,6 +502,7 @@ async function boot() {
   G.player.lives = 5;
   G.doors = { near: (pos) => nearLockedDoor(pos || G.player.pos), open: openLockedDoor, use: tryUseLockedDoor };   // v2.3：调试 / 测试入口
   window.__CS3D = G;   // 调试入口
+  G.tickFpsChip = tickFpsChip;
   G.player.blocked = () => G.hud.buyOpen || G.hud.chatOpen || G.items.anyOpen() || (G.trade && G.trade.isOpen);
 
   loadLanInfo();
@@ -746,6 +844,7 @@ async function enterGame(solo) {
   const modeSelEl = document.querySelector('#mode-btns button.on');
   const modeSel = modeSelEl && MP_MODES.includes(modeSelEl.dataset.mode) ? modeSelEl.dataset.mode : 'classic';
   G.sfx.resume(); G.sfx.startAmbient();
+  closeSettings(); setMenuView('home');
   $('menu').classList.add('hidden');
   $('menu-error').textContent = '';
   $('hud').classList.remove('hidden');
@@ -858,7 +957,8 @@ async function enterStory(chapterIdx) {
   if (G.active) return;
   const name = (($('name-input').value || '').trim() || '夜枭').slice(0, 12);
   G.sfx.resume(); G.sfx.startAmbient();
-  $('menu').classList.add('hidden'); $('menu-error').textContent = ''; $('hud').classList.remove('hidden');
+  closeSettings(); setMenuView('home');
+    $('menu').classList.add('hidden'); $('menu-error').textContent = ''; $('hud').classList.remove('hidden');
   G.active = true; G.solo = true; G.storyMode = true; G.phase = 'live'; G.myId = '';
   G.mode = 'story'; G.team = 'T';
   G.playT = 0;   // v4.25
@@ -916,7 +1016,8 @@ async function enterQuest(chapterIdx) {
   if (G.active) return;
   const name = (($('name-input').value || '').trim() || '夜枭').slice(0, 12);
   G.sfx.resume(); G.sfx.startAmbient();
-  $('menu').classList.add('hidden'); $('menu-error').textContent = ''; $('hud').classList.remove('hidden');
+  closeSettings(); setMenuView('home');
+    $('menu').classList.add('hidden'); $('menu-error').textContent = ''; $('hud').classList.remove('hidden');
   G.active = true; G.solo = true; G.storyMode = true; G.phase = 'live'; G.myId = '';
   G.mode = 'story'; G.team = 'T';
   G.playT = 0;   // v4.25
@@ -1605,6 +1706,7 @@ function frame(now) {
   const dt = Math.min(cpuQ ? 0.2 : 0.05, Math.max(0.0001, (now - G.last) / 1000));
   G.last = now;
   const t = now / 1000;
+  if (G.active) tickFpsChip(now);   // v4.37：HUD 帧率角标（设置→操作与声音 里开关）
   G._fc = (G._fc | 0) + 1; const _fc = G._fc;
   const cad2 = !cpuQ || (_fc % 2 === 0), cad3 = !cpuQ || (_fc % 3 === 0);
   let dt2 = dt, dt3 = dt;

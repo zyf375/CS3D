@@ -1,6 +1,6 @@
 'use strict';
 /*
- * CS3D · 自研桌面终端（Electron）主进程 —— v4.36「渲染加速 2.0」（v4.35 换弹动作与人物动作大升级 · v4.34 起 Windows / Linux 双适配加强）
+ * CS3D · 自研桌面终端（Electron）主进程 —— v4.37「设置中心 + 主菜单精简」（v4.36 渲染加速 2.0 · v4.35 换弹动作与人物动作大升级 · v4.34 起 Windows / Linux 双适配加强）
  * ---------------------------------------------------------------------------
  * 不再依赖 Chrome / Edge 等外部浏览器：
  *   - 自带渲染内核（Electron / Chromium），双击即开独立的 CS3D 桌面窗口（没有地址栏、标签页、书签栏）；
@@ -37,7 +37,7 @@ const { spawn } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
 const CLIENT_NAME = 'CS3D 自研桌面终端';
-const CLIENT_VER = '4.36';
+const CLIENT_VER = '4.37';
 const PLAT = process.platform;
 
 // 打包版 argv 是 [exe, ...args]，源码版是 [electron, appPath, ...args]
