@@ -1,6 +1,7 @@
 // 全部武器数据表 + 第一人称武器模型（程序化几何体拼装）
 // 数值参考 CS 系列手感：伤害 / 穿甲 / 射速 / 弹匣 / 备弹 / 换弹 / 后坐力 / 扩散 / 穿墙 / 切枪 / 移速
 import * as THREE from 'three';
+import { ensureRig } from './reloadanim.js';   // v4.35：第一人称持枪手臂 + 换弹编排
 import { hasGunModel, buildGunModel } from './gunmodels.js';   // v4.20：全枪械独立建模
 import { dressMaterial } from './surfmaps.js';
 
@@ -1215,6 +1216,8 @@ export function createViewModel(id) {
   g.userData.baseRot = new THREE.Euler(0, style === 'c4' ? 0.16 : style === 'pistol' ? 0.04 : 0.045, 0);
   g.position.copy(g.userData.basePos);
   g.rotation.copy(g.userData.baseRot);
+  // v4.35：给枪模装上一双手（持枪姿势）+ 换弹用到的弹匣 / 弹壳 / 火箭弹道具
+  try { ensureRig(g, def); } catch (e) { console.warn('[viewarms]', e); }
   return g;
 }
 

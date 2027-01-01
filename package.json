@@ -1,7 +1,7 @@
 {
   "name": "cs3d-lan",
-  "version": "4.34.0",
-  "description": "CS3D · 局域网 3D 反恐精英 v4.34 Windows / Linux 双适配加强（electron/main.js：AppUserModelId + 端口占用一键换端口重启 + 渲染进程崩溃恢复 + --doctor 自检 + Linux 自动沙箱检测；lan-discovery.js/server.js：网卡智能筛选 + 子网定向广播 + 候选 IP 轮换；start.sh 自动补执行位/显示检查/缺库提示/沙箱检测；allow-firewall.bat/.sh + doctor.bat/.sh + install-shortcut.bat + install-desktop.sh；预打包 CS3D.exe / CS3D 客户端）+ v4.33 自研桌面终端（Electron 独立窗口，不依赖浏览器，端口 8090）+ v4.32 街头百业 + 城市物品扩容 + v4.31 燃烧/爆炸/打碎逻辑 2.0 + v4.30 弹射物引擎 2.0 + v4.28 GPU 渲染/画质切换",
+  "version": "4.35.0",
+  "description": "CS3D · 局域网 3D 反恐精英 v4.35 换弹动作与人物动作大升级（第一人称 reloadanim.js：双臂持枪 + 抽匣/装匣/拍匣/拉栓/套筒/霰弹逐发泵动/RPG/M79/双持 分阶段换弹 + 真弹匣掉落；第三人称 remote.js 动作 2.0：步态/冲刺前倾/蹲姿/腾空落地/换弹/瞄准/后坐/侧倾/呼吸/头部俯仰 + flags bit5/bit6 同步）· v4.34 Windows/Linux 双适配 · v4.33 自研桌面终端（不依赖浏览器）+ v4.32 街头百业 + v4.31 燃烧/爆炸/打碎 2.0 + v4.30 弹射物引擎 2.0 + v4.28 GPU 渲染/画质切换",
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",

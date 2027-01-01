@@ -1,6 +1,6 @@
 # CS3D · 局域网 3D 反恐精英
 
-用 **three.js（WebGL2）+ Node.js** 写的局域网对战 FPS：**v4.33 起自带「自研桌面终端」**（v4.34 起 Windows / Linux 双端适配全面加固：自检、防火墙、桌面快捷方式、端口冲突一键换端口、崩溃恢复）（Electron 独立窗口，自带渲染内核，**不用浏览器**），Windows 双击预打包客户端 `CS3D.exe` 即玩；同一 Wi-Fi 下每台电脑运行同一个客户端就会自动发现房间、一键加入 5v5 开打（也仍兼容浏览器访问 http://localhost:8090 ）。
+用 **three.js（WebGL2）+ Node.js** 写的局域网对战 FPS：**v4.33 起自带「自研桌面终端」**（v4.34 起 Windows / Linux 双端适配全面加固；v4.35 换弹动作与人物动作大升级）（Electron 独立窗口，自带渲染内核，**不用浏览器**），Windows 双击预打包客户端 `CS3D.exe` 即玩；同一 Wi-Fi 下每台电脑运行同一个客户端就会自动发现房间、一键加入 5v5 开打（也仍兼容浏览器访问 http://localhost:8090 ）。
 高画质（PBR 材质 / 物理天空 + IBL / GTAO 环境光遮蔽 / Bloom 泛光 / ACES 色调映射 / SMAA 抗锯齿 / 2K~4K 阴影）+ **36 种武器**的完整弹药与投掷物系统 + **Rapier3D 真实物理引擎**（可推倒的木箱油桶 / 弹跳的手雷 / 带关节的布娃娃 / 爆炸冲击波掀飞一切）。
 **v1.3「霓虹城大都会」扩城**：城市从 v1.2 的 84m × 84m 扩到 **164m × 164m（±82m）** —— 5×5 路网 / **16 个街区** / **8 栋可进入建筑**（银行、医院、军械店、公寓 + 24H 便利店、一乐拉面、阿强汽修、铁馆健身）/ **6 栋外围高楼**（霓虹酒店、格罗夫大厦、星际电玩城、OI 商业银行、霓虹影城、天际中心）/ **A·B 两个包点广场** / 外围环形停车带 —— 以及 **9 辆可驾驶载具 + 8 辆静态车**、**36 个搜刮容器**、**12 个训练假人**。三角洲式物品系统（背包 / 搜刮 / 稀有度 / 贵重品）与三页商店（武器·护具 / 物品道具 / 回收出售）保持不变。
 
@@ -4355,3 +4355,87 @@ v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 Capsu
 ### 7. 版本号（6 处）
 
 `server.js` 顶注释 + `VERSION = '4.34'` → `package.json` `"version": "4.34.0"` + description（`main` = `electron/main.js`）→ `start.js` 头注释 + 兜底 `'4.34'` → `public/index.html` tagline 与 footer → `electron/main.js` `CLIENT_VER = '4.34'` / `electron/preload.js` `version: '4.34'` → 本 README 第六十二章（上一版 v4.33 为第六十一章）。`package-lock.json` 同步 `4.34.0`。
+
+---
+
+## 六十三、v4.35 换弹动作与人物动作大升级
+
+目标：把「换弹」从屏幕下方的通用抖动做成**按枪型分阶段的真实动作**（双手持枪、抽出旧弹匣、装新弹匣、拍匣底、拉栓 / 拉套筒；霰弹逐发装填；RPG 装火箭弹；M79 折管装榴弹），同时把**第三人称人物动作**从「两条腿正弦摆」升级为一套完整的动作系统（步态随速度变化、冲刺前倾、蹲姿、腾空/落地缓冲、换弹、瞄准、开火后坐、转向侧倾、待机呼吸、头部随俯仰）。
+
+### 1. 新文件 `public/js/reloadanim.js`（第一人称双臂 + 换弹编排）
+
+- `reloadKind(def)`：按武器定义归类为 `pistol / rifle / sniper / shotgun / rocket / break / dual / none`。
+- `ensureRig(vm, def)`：给第一人称枪模加上两只**第一人称手臂**（`makeViewArm(side)`：袖子 + 前臂 + 手腕 + 手掌 + 手指关节，`poseHand()` 可摆出握持 / 张爪姿势），并按枪型计算锚点：右手握把、左手护木 / 弹匣井 / 拉机柄 / 泵动护木 / 转轮 / 双持副枪。
+- `applyReload(vm, def, k, { need, total })`：按换弹进度 `k∈[0,1]` 返回**枪身偏移** `{px,py,pz,rx,ry,rz}` 并驱动左手关键帧（`evalKeys` / `applyLeft`）：
+  - **弹匣类**（手枪 / 步枪 / 狙击 / 冲锋枪 / 机枪 / P90）：`0.09` 摸匣 → `0.20` 抽出旧匣（真弹匣脱离枪身掉落）→ `0.30` 抛匣 / 取新匣 → `0.50` 新匣到匣口 → `0.60` 推入 → `0.64` 拍匣底 → `0.78` 拉套筒（手枪）/ `0.84` 拉机柄（长枪）→ `1.0` 回位。换弹中枪身向内侧倾斜下压、拉栓瞬间后坐抖动。
+  - **霰弹**（Nova 等）：`0.07 ~ 0.72` 逐发装入弹壳（`shells = need` 发，每发弹壳从手移到装弹口、枪身微微一顿），`0.78 ~ 0.90` 泵动护木前后拉动。
+  - **RPG**：`0.26` 从右下取火箭弹 → `0.68` 推入发射管，枪身抬平。
+  - **M79**：枪口向下折开（`rx` 折管）→ 装入 40mm 榴弹 → 合管。
+  - **双持**：副枪下压换匣，左右交替。
+- `resetRig(vm)`：换弹结束 / 切枪后复位双臂与枪身。
+
+### 2. 真弹匣 `public/js/gunmodels.js`
+
+`magazine()` 现在把整只弹匣放进独立的 `THREE.Group('magazine')`，记录 `userData.mag = { grp, x, y, z, h, w, d, tilt }`。换弹时 `reloadanim.js` 可直接操纵该 Group：旧弹匣随进度抽出枪身、下坠并淡出，新弹匣从下方跟随左手上移推入。所有带弹匣的枪械模型自动获得这一能力。
+
+### 3. 第一人称姿态 `public/js/player.js` + `public/js/weapons.js`
+
+- `weapons.js` 的 `createViewModel()` 末尾调用 `ensureRig(g, def)`，所有枪械视图模型出厂自带双臂。
+- `player.js`：`reload()` 追加 `reloadKind / reloadNeed / shellSnd` 状态；换弹音效改由进度 `k` 精确触发（普通：`0.10` 抽匣、`0.59` 上匣、`0.86` 拉栓；霰弹：逐发 `shell` + `0.66` 泵动 + `0.85` 复位；RPG：`0.28 / 0.64 / 0.86`；M79：`0.10 / 0.58 / 0.80`），与画面动作严格同步。
+- `_animateViewModel()` 重写：
+  - 换弹时调用 `applyReload()`，不换弹时 `resetRig()`；保留后坐、近战、上膛等原有叠加。
+  - **冲刺倾枪**：按住 Shift 且速度 > 3.4 时枪身下压内倾（`_sprintK` 平滑过渡）。
+  - **横移侧倾**：左右移动时枪身向移动方向轻微侧倾（`_leanK`）。
+  - **蹲姿**：内收 + 略降枪位。
+  - **落地缓冲**：跳跃落地按冲击速度（`landDip`）下压回弹。
+  - **腾空**：离地时枪身上抬、轻微跟随下落。
+  - **切枪**：斜向上抬带旋转（`drawing` 进度）。
+- 物理：Char 分支与非 Char 分支落地时都会写入 `landDip = clamp(impactV / 9, 0.15, 1)`。
+
+### 4. 第三人称动作 2.0 `public/js/remote.js`
+
+新增 `_animateChar(r, dt, time)` 与 `onShot(r, def)`，替换原先的「crouch 缩放 + 正弦摆腿」：
+
+| 动作 | 做法 |
+|---|---|
+| 步态 | 由位置位移推算真实速度 → 步频 `3.1 + 1.28·v`、摆腿幅度 `0.34 + 0.42·min(1, v/5.4)`、髋部抬升补偿（防摆动腿穿地）、躯干反向扭转、`flags bit3` 兜底 |
+| 冲刺 | `flags bit2` 或速度 > 5.6：摆腿幅度 +22%、上身前倾 +0.20、手臂后压（NPC 的走/跑/冲刺同样适用） |
+| 蹲姿 | 保留缩放 0.72，新增躯干前倾 0.30、前后分腿站姿、头部略低 |
+| 腾空 / 落地 | 仅联机真人（`flags bit2/bit4` 真实上报）：离地时一腿前抬一腿后收、手臂上抬；落地按空中时长触发 `landK` 缓冲（下蹲 + 前倾 + 屈腿，4.2/s 衰减） |
+| 换弹 | `flags bit5`：按武器 `reload` 时长对齐关键帧，左手完成「摸匣（`0.05~0.36`）→ 装匣（`0.40~0.72`）→ 拉栓（`0.74~0.96`）」，同时枪身倾斜下压、拉栓时枪口一沉、上身前倾、低头看枪 |
+| 瞄准 | `flags bit6`：双臂向中线收拢（`arms.position.x = -0.06`）、枪身内移下压、上身前倾 |
+| 开火后坐 | `net.on('shot')` → `G.remote.onShot(r, def)`：按枪型累积 `kick`（狙击 1.0 / 霰弹 0.85 / 步枪 0.6 / 手枪 0.5），作用于手臂上抬、枪身后退、枪口上跳 + 随机横向摆动、躯干与头部抖动，指数衰减 |
+| 转向侧倾 | 根据偏航角速度给躯干 / 整体加侧倾（±0.16 rad，7/s 平滑） |
+| 待机呼吸 | 每名角色独立相位，躯干 / 头 / 手臂 1.55 Hz 微动，移动时减弱 |
+| 头部俯仰 | `r.pitch` 映射到头部俯仰（±0.5 rad），站定待机时缓慢左右张望 |
+| 疼痛 / 倒地叠加 | `applyPainPose()` 无疼痛时的复位改为回到 `r.basePose`（不再把前倾、低头、侧倾清 0），受击 / 眩晕 / 倒地仍叠加在基础动作之上 |
+
+NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）仍走步态 / 冲刺 / 蹲姿部分，手臂姿态继续由 `npc.js` 的职业姿态系统管理，互不干扰。
+
+### 5. 状态位同步（`public/js/main.js` + `server.js`）
+
+- `sendState()` 的 `flags` 新增 **bit5 = 换弹中**（`wstate.reloading > 0`）、**bit6 = 瞄准 / 开镜**（`scopeLevel > 0 || mouse.right`），WebSocket 与 P2P 两条通道共用同一字段。
+- `server.js` 的 `p.flags = (msg.f | 0) & 0x7f`（原 `0x3f`），保留 bit0~bit6。
+- `main.js` 的 `net.on('shot')` 增加 `G.remote.onShot(r, def)` 调用。
+
+### 6. 实测
+
+| 项目 | 结果 |
+|---|---|
+| 语法检查 | `node --check` 通过：`remote.js / main.js / server.js / player.js / weapons.js / reloadanim.js` |
+| 第一人称离屏渲染（`/tmp/mv35/qa_reload.py`） | 17 格拼图 `v435-screenshots/qa_all.png`、`qa_fp.png`、`qa_zoom.png`、`qa_ak.png`：AK / 格洛克 / 新星 / AWP / RPG / M79 / 双持 / P90 的持枪与抽匣、装匣、逐发弹壳、火箭弹、榴弹关键帧均正确，无不透明遮挡、袖子比例正常 |
+| 第三人称离屏渲染（`/tmp/mv35/qa_tp.py`，真实 `RemoteManager.upsert → buf 插值 → update` 路径） | 16 格拼图 `v435-screenshots/qa_tp.png`：待机 / 走 / 跑 / 冲刺 / 蹲站 / 蹲走 / 腾空 / 落地 / AK 换弹 k=0.20·0.56·0.84 / 开镜 / 开火后坐 / 格洛克换弹 / 手枪开镜 / 霰弹换弹；探针数值（`legL`、`torsoRx`、`armLx`）与阶段一致（换弹 k=0.20 时 `armLx=-0.58`、k=0.84 时 `+0.20`），无 NaN |
+| 真实浏览器游戏内冒烟 1（`/tmp/mv35/v435_shot.py`，端口 8205，低画质，solo 启动 218s） | 买 AK 切枪正常；注入 fixed 假人走真实 `remote.update` → `_animateChar`：`stride=0.155`、`legL`/`torso` 转动正常，`onShot` 后 `kick=0.6`；**0 pageerror / 0 console error**；截图 `v435-screenshots/tp_s1_reload_ak_early.png`、`tp_s3_bot_thirdperson.png` |
+| 真实浏览器实拍 2（`/tmp/mv35/v435_shot2.py`） | AK 打剩 6 发后 `reload()`：`reloading=2.45`、`reloadKind='rifle'`、`reloadNeed=24` → `r1_fp_reload_magout.png`（抽匣）/ `r2_fp_reload_insert.png`（装匣）/ `r3_fp_reload_charge.png`（拉栓）；局域网插值通道假人 `r4_tp_bot_walk.png`（行走）、`r5_tp_bot_reload.png`（换弹中，探针 `rlK=0.09`、`armLx=-0.25`、`gunZ=0.48`、`torsoRx=0.12`）、`r6_tp_bot_aim.png`（瞄准，`adsK=0.97`、`armsX=-0.058`）、`r7_tp_bot_recoil.png`（后坐）；**0 pageerror / 0 console error** |
+
+### 7. 版本号（6 处）
+
+`server.js` 顶注释 + `VERSION = '4.35'` → `package.json` `"version": "4.35.0"` + description → `start.js` 头注释 + 兜底 `'4.35'` → `public/index.html` tagline 与 footer → `electron/main.js` `CLIENT_VER = '4.35'` / `electron/preload.js` `version: '4.35'` → 本 README 第六十三章（上一版 v4.34 为第六十二章）。`package-lock.json` 同步 `4.35.0`。
+
+### 8. 分发
+
+- `CS3D-Client-Windows-x64-v4.35.zip`：解压后双击 `CS3D.exe`（遇到防火墙拦截运行 `allow-firewall.bat`，排查先跑 `doctor.bat`）。
+- `CS3D-Client-Linux-x64-v4.35.zip`：解压后 `./start.sh`（或 `./CS3D`）；自检 `./doctor.sh`，放行防火墙 `./allow-firewall.sh`。
+- `CS3D-LAN-v4.35.zip`：源码包（不含 `node_modules` / `dist-client`），`npm install` 后 `npm start` 为源码模式自研终端，`npm run pack:win` / `npm run pack:linux` 重新打包。
+
+本次只改游戏表现层（`reloadanim.js`、`gunmodels.js`、`weapons.js`、`player.js`、`remote.js`、`main.js` 的 flags / shot 回调、`server.js` flags 掩码、版本号、README），不改玩法规则与网络协议结构；老版本客户端仍可同房（bit5/bit6 仅新客户端识别）。

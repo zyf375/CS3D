@@ -1206,6 +1206,7 @@ function wireNet(net) {
     const r = G.remote.players.get(m.id); if (!r) return;
     const def = WEAPONS[m.weapon]; if (!def) return;
     const mp = G.remote.getMuzzlePos(r);
+    if (G.remote.onShot) G.remote.onShot(r, def);   // v4.35：远处玩家开枪 → 枪身后坐 / 身体抖动
     G.effects.muzzleFlash(mp, null, { size: def.type === 'sniper' ? 0.55 : def.type === 'pistol' ? 0.25 : 0.42, light: 10 });
     if (G.effects.muzzleSmoke && def.type !== 'knife') G.effects.muzzleSmoke(mp, { x: -Math.sin(r.yaw), y: 0.05, z: -Math.cos(r.yaw) });   // v3.9：远处玩家开枪的枪口硝烟
     G.sfx.spatial(def.type === 'knife' ? 'knife' : (def.sound || 'rifle'), mp[0], mp[1], mp[2], { vol: 0.95, maxDist: 85 });
@@ -1433,7 +1434,8 @@ let stateSent = 0;
 function sendState() {
   if (G.spec) return;   // v3.3：观战者不上报战斗状态
   const p = G.player;
-  const f = (p.crouch ? 1 : 0) | (p.keys.has('ShiftLeft') ? 2 : 0) | (p.onGround ? 4 : 0) | (p.speedH > 1.2 ? 8 : 0) | (p.inVehicle ? 16 : 0);   // v1.8：bit4=在车内（其他人隐藏你的步行模型，车由载具同步驱动）
+  // v4.35：bit5=换弹中（远处玩家播放换弹动作）bit6=开镜/举枪瞄准（第三人称 ADS 姿态）
+  const f = (p.crouch ? 1 : 0) | (p.keys.has('ShiftLeft') ? 2 : 0) | (p.onGround ? 4 : 0) | (p.speedH > 1.2 ? 8 : 0) | (p.inVehicle ? 16 : 0) | ((p.wstate && p.wstate.reloading > 0) ? 32 : 0) | ((p.scopeLevel > 0 || p.mouse.right) ? 64 : 0);   // v1.8：bit4=在车内（其他人隐藏你的步行模型，车由载具同步驱动）
   const w = Math.max(0, WEAPON_IDS.indexOf(p.wstate.id));
   const x = +p.pos.x.toFixed(2), y = +p.pos.y.toFixed(2), z = +p.pos.z.toFixed(2), yaw = +p.yaw.toFixed(2), pitch = +p.pitch.toFixed(2);
   if (G.net && G.net.connected) G.net.send({ t: 'state', x, y, z, yaw, pitch, f, w });   // 服务器：命中校验 / 快照兜底 / 新玩家欢迎

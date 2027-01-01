@@ -127,16 +127,21 @@ function muzzle(p, x, y, z, kind = 0, m = STEEL(0x1c1f23), r = 0.011) {
 function magazine(p, x, y, z, o) {
   const m = o.m || DARK(), w = o.w || 0.026, d = o.d || 0.058, h = o.h || 0.17;
   const segs = o.curve ? 5 : 1;
+  // v4.35：把整只弹匣装进一个独立 Group 并挂到 p.userData.mag —— 第一人称换弹动画可以把它整只抽出、换新、再插回
+  const grp = new THREE.Group();
+  grp.name = 'magazine';
   let py = y, pz = z, ang = o.tilt || 0;
   for (let i = 0; i < segs; i++) {
     const sl = h / segs;
     const cy = py - Math.cos(ang) * sl / 2, cz = pz + Math.sin(ang) * sl / 2;
-    B(p, w, sl * 1.04, d, m, x, cy, cz, ang);
-    if (o.ribs) for (let r = 0; r < 2; r++) B(p, w + 0.004, 0.006, d * 0.72, m === DARK() ? STEEL(0x23262b) : m, x, cy - sl * 0.2 + r * sl * 0.42, cz, ang);
+    B(grp, w, sl * 1.04, d, m, x, cy, cz, ang);
+    if (o.ribs) for (let r = 0; r < 2; r++) B(grp, w + 0.004, 0.006, d * 0.72, m === DARK() ? STEEL(0x23262b) : m, x, cy - sl * 0.2 + r * sl * 0.42, cz, ang);
     py -= Math.cos(ang) * sl; pz += Math.sin(ang) * sl;
     ang += (o.curve || 0) / segs;
   }
-  if (o.floor !== false) B(p, w + 0.008, 0.014, d + 0.01, DARK(0x0c0d0f), x, py - 0.004, pz, ang);
+  if (o.floor !== false) B(grp, w + 0.008, 0.014, d + 0.01, DARK(0x0c0d0f), x, py - 0.004, pz, ang);
+  p.add(grp);
+  p.userData.mag = { grp, x, y, z, h, w, d, tilt: o.tilt || 0 };
   return [py, pz];
 }
 // 手枪/步枪握把（向 +z 后倾的斜握把）

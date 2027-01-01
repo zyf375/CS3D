@@ -8,6 +8,7 @@ const NEW_NADES = () => ({ he: 0, frag: 0, flash: 0, stun: 0, smoke: 0, molotov:
 import { ROLES, DEFAULT_ROLE } from './roles.js';
 import { CHARM_MAP, CHARM_SLOT_KEYS, CHARM_SLOT_LABELS, charmAtSlot, computePassives, MAX_CHARMS } from './charms.js';   // v3.5：徽章系统（技能即徽章）· v4.7：2 槽 2 键装卸
 import { castBullet, bulletSpeed, MUZZLE_VEL, bulletDrop } from './projectiles.js';   // v4.30：子弹弹道 + 弹射物引擎
+import { applyReload, resetRig, reloadKind, sstep } from './reloadanim.js';   // v4.35：第一人称换弹动作编排 + 持枪手臂
 
 const R = Math.PI / 180;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -81,6 +82,7 @@ export class Player {
     this.scopeLevel = 0; this.scopeZoom = 1; this.fov = 75;
     this.recoverPitch = 0; this.recoverYaw = 0;
     this.swayX = 0; this.swayY = 0; this.kick = 0; this.recoilDir = 1; this.meleeAnim = 0;
+    this.landDip = 0; this._sprintK = 0; this._leanK = 0; this._airK = 0;   // v4.35：落地缓冲 / 冲刺倾枪 / 横移侧倾 / 腾空姿态
     this.fireLatch = false;
     this.grenades = [];         // 飞行中的投掷物
     this.projectiles = null;    // v4.30：弹射物引擎（火箭弹 / 榴弹，由 main.js 注入）
@@ -689,6 +691,9 @@ export class Player {
     rlMul *= (this.chPass.reload || 1) * (this.furyT > 0 ? 0.7 : 1);        // v3.5 猎手徽章 / 血怒
     st.reloading = def.reload * rlMul; st.reloadingTotal = st.reloading;
     st.snd1 = st.snd2 = st.snd3 = false;
+    // v4.35：记下本次要装的弹数（霰弹逐发循环 / 动作编排用），换弹中途不因 ammo 变化而抖动
+    st.reloadNeed = Math.max(1, Math.min(def.mag - st.ammo.mag, st.ammo.reserve));
+    st.shellSnd = 0; st.reloadKind = reloadKind(def);
     this.scopeLevel = 0; this.scopeZoom = 1; this.hud.setScope(0, def);
   }
 
@@ -2114,6 +2119,7 @@ export class Player {
           if (impactV > 3.6) { this.sfx.play('land', { vol: Math.min(0.9, impactV / 12) }); this.effects.shake = Math.max(this.effects.shake, Math.min(0.2, impactV / 55)); }
           // 落地缓冲：高速落地时镜头下沉
           this.bobPhase += 0.6;
+          this.landDip = Math.max(this.landDip || 0, clamp(impactV / 9, 0.15, 1));   // v4.35：落地下蹲 + 枪身下坠缓冲
         }
         this.airTime = 0;
         this.vel.y = 0; this.onGround = true;
@@ -2129,8 +2135,10 @@ export class Player {
       const height = 1.8 - 0.55 * this.crouchT;
       this.map.collideXZ(this.pos, 0.36, height, 0.42);
       const floor = this.map.floorHeight(this.pos.x, this.pos.z, 0.3, this.pos.y + 0.02);
+      const _airV = this.vel.y, _wasG = this.onGround;
       if (this.onGround) { if (floor <= this.pos.y + 0.46 && floor >= this.pos.y - 0.5) this.pos.y = floor; else if (floor < this.pos.y - 0.5) this.onGround = false; }
       else if (this.pos.y <= floor) { this.pos.y = floor; this.vel.y = 0; this.onGround = true; }
+      if (!_wasG && this.onGround) this.landDip = Math.max(this.landDip || 0, clamp(-_airV / 9, 0.15, 1));
     }
     if (this.sit) { this.pos.x = this.sit.x; this.pos.z = this.sit.z; this.pos.y = 0.02; this.vel.x = 0; this.vel.z = 0; }   // v4.6：就座锁定座位
     this.speedH = this.char && dt > 1e-4 ? Math.hypot(movedX, movedZ) / dt : Math.hypot(this.vel.x, this.vel.z);
@@ -2159,9 +2167,31 @@ export class Player {
     if (st.reloading > 0) {
       st.reloading -= dt;
       const el = st.reloadingTotal - Math.max(0, st.reloading);
-      if (!st.snd1 && el >= 0.1) { st.snd1 = true; this.sfx.play('reload_mag', { vol: 0.85 }); }
-      if (!st.snd2 && el >= st.reloadingTotal * 0.52) { st.snd2 = true; this.sfx.play('reload_in', { vol: 0.85 }); }
-      if (!st.snd3 && el >= st.reloadingTotal * 0.84) { st.snd3 = true; this.sfx.play(def.type === 'shotgun' ? 'reload_bolt' : 'reload_bolt', { vol: 0.85 }); }
+      const rkK = clamp(el / Math.max(0.05, st.reloadingTotal), 0, 1);
+      const rk = st.reloadKind || (st.reloadKind = reloadKind(def));
+      if (st.reloadNeed === undefined) st.reloadNeed = Math.max(1, Math.min(def.mag - (st.ammo ? st.ammo.mag : 0), st.ammo ? st.ammo.reserve : 0));
+      // v4.35：音效和动作关键帧对齐（k = 0.10 抽匣 / 0.59 上匣 / 0.86 拉栓；霰弹逐发「咔哒」+ 最后泵动）
+      if (rk === 'shotgun') {
+        const n = Math.max(1, st.reloadNeed), per = 0.65 / n, t0 = 0.07;
+        if (rkK >= t0 && rkK < t0 + 0.65) {
+          const idx = Math.floor((rkK - t0) / per);
+          while ((st.shellSnd || 0) <= idx) { st.shellSnd = (st.shellSnd || 0) + 1; this.sfx.play('shell', { vol: 0.75 }); }
+        }
+        if (!st.snd2 && rkK >= 0.66) { st.snd2 = true; this.sfx.play('reload_in', { vol: 0.8 }); }
+        if (!st.snd3 && rkK >= 0.85) { st.snd3 = true; this.sfx.play('reload_bolt', { vol: 0.9 }); }
+      } else if (rk === 'rocket') {
+        if (!st.snd1 && rkK >= 0.28) { st.snd1 = true; this.sfx.play('reload_mag', { vol: 0.8 }); }
+        if (!st.snd2 && rkK >= 0.64) { st.snd2 = true; this.sfx.play('reload_in', { vol: 0.85 }); }
+        if (!st.snd3 && rkK >= 0.86) { st.snd3 = true; this.sfx.play('reload_bolt', { vol: 0.7 }); }
+      } else if (rk === 'break') {
+        if (!st.snd1 && rkK >= 0.10) { st.snd1 = true; this.sfx.play('reload_mag', { vol: 0.8 }); }
+        if (!st.snd2 && rkK >= 0.58) { st.snd2 = true; this.sfx.play('reload_in', { vol: 0.85 }); }
+        if (!st.snd3 && rkK >= 0.80) { st.snd3 = true; this.sfx.play('reload_bolt', { vol: 0.85 }); }
+      } else {
+        if (!st.snd1 && rkK >= 0.10) { st.snd1 = true; this.sfx.play('reload_mag', { vol: 0.85 }); }
+        if (!st.snd2 && rkK >= 0.59) { st.snd2 = true; this.sfx.play('reload_in', { vol: 0.85 }); }
+        if (!st.snd3 && rkK >= 0.86) { st.snd3 = true; this.sfx.play('reload_bolt', { vol: 0.85 }); }
+      }
       if (st.reloading <= 0) {
         st.reloading = 0;
         if (st.ammo) {
@@ -2388,23 +2418,55 @@ export class Player {
     const vm = this.vm;
     if (!vm) return;
     const st = this.wstate;
-    vm.visible = this.alive && !this.scopeLevel && !(this.hands && this.hands.type);
-    if (!vm.visible) return;
+    if (!this.alive || this.scopeLevel || (this.hands && this.hands.type)) { vm.visible = false; return; }
+    vm.visible = true;
     const base = vm.userData.basePos, brot = vm.userData.baseRot;
     const bobK = this.bobAmp;
     const bx = Math.sin(this.bobPhase) * 0.009 * bobK + this.swayX;
     const by = -Math.abs(Math.cos(this.bobPhase)) * 0.007 * bobK + this.swayY + Math.sin(time * 1.6) * 0.0022;
     let rx = 0, ry = 0, rz = 0, px = 0, py = 0, pz = 0;
-    // 切枪
+
+    /* ---------- v4.35 持枪手感状态：冲刺 / 横移 / 落地 / 腾空 / 蹲姿 ---------- */
+    const sprinting = this.onGround && this.keys.has('ShiftLeft') && this.speedH > 3.4 && !this.crouch && st.reloading <= 0;
+    this._sprintK = (this._sprintK || 0) + ((sprinting ? 1 : 0) - (this._sprintK || 0)) * Math.min(1, dt * 7);
+    const sk = this._sprintK;
+    if (sk > 0.01) {
+      // 冲刺：枪口下压偏左、枪身倾斜，随步频左右轻晃
+      px -= 0.055 * sk; py -= 0.028 * sk; pz += 0.02 * sk;
+      rz += (0.26 + Math.sin(this.bobPhase) * 0.05) * sk; rx += 0.14 * sk; ry += 0.2 * sk;
+    }
+    const strafe = this.onGround ? clamp((this.vel.x * Math.cos(this.yaw) - this.vel.z * Math.sin(this.yaw)) / 5.2, -1, 1) : 0;
+    this._leanK = (this._leanK || 0) + (strafe - (this._leanK || 0)) * Math.min(1, dt * 9);
+    const lk = this._leanK;
+    rz -= lk * 0.075; px += lk * 0.014; ry -= lk * 0.03;
+    // 蹲姿：枪身微微内收、放低
+    const cr = this.crouchT || 0;
+    if (cr > 0.01) { py -= 0.012 * cr; rz -= 0.05 * cr; px -= 0.012 * cr; }
+    // 落地缓冲：枪随身体下沉再回弹
+    if (this.landDip > 0) {
+      this.landDip = Math.max(0, this.landDip - dt * 4.4);
+      const d = Math.sin(Math.min(1, this.landDip) * Math.PI) * 0.9 + this.landDip * 0.35;
+      py -= 0.05 * d; rx -= 0.06 * d; px += 0.01 * d;
+    }
+    // 腾空：上升时枪略上抬，下落时略下沉
+    const airT = (!this.onGround && !this.inVehicle && !this.sit) ? 1 : 0;
+    this._airK = (this._airK || 0) + (airT - (this._airK || 0)) * Math.min(1, dt * 6);
+    if (this._airK > 0.01) { const vy = clamp(this.vel.y / 6, -1, 1); py += (0.012 - 0.022 * vy) * this._airK; rx += (-0.05 * vy) * this._airK; }
+
+    /* ---------- 切枪：从斜下方抬起（带一点旋转，不再是直上直下） ---------- */
     if (st.drawing > 0) {
       const k = st.drawing / st.drawTotal;
-      py -= 0.24 * k; rx += 0.65 * k; rz += 0.25 * k;
+      const e = k * k;
+      py -= 0.26 * e; px -= 0.04 * e; rx += 0.72 * e; rz += 0.3 * e; ry += 0.38 * e;
     }
-    // 换弹
+    /* ---------- 换弹：分阶段动作编排（reloadanim.js）+ 持枪手臂 ---------- */
     if (st.reloading > 0) {
       const k = 1 - st.reloading / st.reloadingTotal;
-      const dip = Math.sin(Math.min(1, k * 1.06) * Math.PI);
-      py -= 0.13 * dip; px -= 0.025 * dip; rx += 0.42 * dip; rz += 0.42 * dip; ry += 0.12 * dip;
+      let off = null;
+      try { off = applyReload(vm, def, k, { need: st.reloadNeed || 1, total: st.reloadingTotal }); } catch (e) { off = null; }
+      if (off) { px += off.px; py += off.py; pz += off.pz; rx += off.rx; ry += off.ry; rz += off.rz; }
+    } else {
+      resetRig(vm);
     }
     // 后坐
     const kick = this.kick;

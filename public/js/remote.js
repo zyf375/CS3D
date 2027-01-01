@@ -1571,30 +1571,9 @@ export class RemoteManager {
       r.group.visible = r.alive && !r.inVehicle && !this.isCloaked(r, now);   // v3.1：光学迷彩 → 敌方看不到模型
       if (this.physics && r.body) this.physics.syncRemoteBody(r.body, r.x, r.y, r.z, r.alive && !r.inVehicle);
       if (!r.alive || r.inVehicle) continue;
-      const crouch = (r.flags & 1) ? 1 : 0;
-      const s = crouch ? 0.72 : 1;
-      const bs = r.bodyScale || 1, hs = r.heightScale || 1;
-      r.group.scale.set(bs, bs * hs, bs);   // v4.2：体型 + 身高变化
-      r.legL.scale.y = s; r.legR.scale.y = s;
-      r.torso.position.y = 1.12 * s; r.torso.scale.y = s;
-      r.headG.position.y = 1.74 * s;
-      r.arms.position.y = 1.38 * s;
-      r.arms.rotation.x = Math.max(-1.2, Math.min(1.2, r.pitch));
+      // v4.35：第三人称人物动作 2.0（步态/冲刺/蹲/腾空落地/换弹/瞄准/后坐/转向侧倾/呼吸/头部俯仰）
+      this._animateChar(r, dt, time);
 
-      // 走路摆腿
-      const moving = (r.flags & 8) ? 1 : 0;
-      r.walkPhase += dt * (moving ? 11 : 0);
-      const swing = moving ? Math.sin(r.walkPhase) * 0.62 : 0;
-      r.legL.rotation.x = swing; r.legR.rotation.x = -swing;
-      r.torso.position.y += moving ? Math.abs(Math.sin(r.walkPhase)) * 0.03 : 0;
-
-      // 枪型随武器长度变化
-      const wdef = WEAPONS[WEAPON_IDS[r.weapon | 0]];
-      let len = 0.42;
-      if (wdef) { if (wdef.type === 'launcher') len = 1.05; else if (wdef.type === 'sniper') len = 0.95; else if (wdef.type === 'rifle' || wdef.type === 'mg') len = 0.72; else if (wdef.type === 'smg' || wdef.type === 'shotgun') len = 0.55; else if (wdef.type === 'pistol') len = 0.22; else if (wdef.type === 'knife') len = 0.05; else len = 0.1; }
-      r.gunBarrel.scale.z = Math.max(0.05, len / 0.42);
-      r.gunBarrel.position.z = -(0.15 + len * 0.5);
-      r.gun.visible = !r.npc && !(wdef && wdef.type === 'knife') && !r.severed.armL && !r.severed.armR;   // v3.9：断臂 → 枪掉落
 
       // v3.9：断肢持续喷血 / 滴血
       if (r.bleedT > 0) {
@@ -1861,6 +1840,160 @@ export class RemoteManager {
     r.torso.rotation.x = 0; r.torso.rotation.z = 0; r.headG.rotation.x = 0; r.group.rotation.z = 0; r.group.rotation.x = 0;
   }
   // 每帧在基础姿势之后调用：把疼痛后仰 / 歪身 / 护痛 / 屈膝叠加到人物上
+  /* ══════════ v4.35：第三人称人物动作 2.0 ══════════
+   *  基于位移速度的步态（步幅/步频/摆腿/身体起伏/躯干扭转）· 冲刺前倾 · 蹲姿 · 腾空/落地缓冲
+   *  换弹（flags bit5）：左手摸匣→装匣→拉栓 + 枪身倾斜下压；瞄准（bit6）；开枪后坐 onShot()
+   *  转向侧倾 · 待机呼吸 · 头部随俯仰 · 冲刺摆臂
+   */
+  onShot(r, def) {
+    if (!r) return;
+    if (!r.an) r.an = {};
+    const t = def && def.type;
+    r.an.kick = Math.min(1.5, (r.an.kick || 0) + (t === 'sniper' ? 1.0 : t === 'shotgun' ? 0.85 : t === 'pistol' ? 0.5 : 0.6));
+    r.an.kickSide = (Math.random() * 2 - 1);
+  }
+
+  _animateChar(r, dt, time) {
+    const sstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+    const an = r.an || (r.an = {});
+    const flags = r.flags | 0;
+    const isNpc = !!(r.fixed || r.npc || r.cop);
+    const crouch = (flags & 1) ? 1 : 0;
+    const movingF = !!(flags & 8);
+    const sprintF = !!(flags & 2) && movingF;
+    const onG = isNpc ? true : !!(flags & 4);
+    const reloadingF = !!(flags & 32) && !isNpc;
+    const adsF = !!(flags & 64) && !isNpc;
+
+    // —— 速度估计（位移推算；flags bit3 兜底）——
+    let inst = 0;
+    if (an.px !== undefined && dt > 1e-4) {
+      const d = Math.hypot(r.x - an.px, r.z - an.pz) / dt;
+      if (d < 24) inst = d;
+    }
+    an.px = r.x; an.pz = r.z;
+    an.spd = (an.spd || 0) + (inst - (an.spd || 0)) * Math.min(1, dt * 9);
+    const spd = an.spd;
+    const moving = (movingF || spd > 0.35) && onG;
+    an.moveK = (an.moveK || 0) + ((moving ? 1 : 0) - (an.moveK || 0)) * Math.min(1, dt * 10);
+    const gait = an.moveK;
+
+    // —— 腾空 / 落地缓冲（仅联机真人）——
+    if (!isNpc) {
+      if (!onG) { an.airT = (an.airT || 0) + dt; an.airK = Math.min(1, (an.airK || 0) + dt * 6); }
+      else {
+        if ((an.airK || 0) > 0.15 && (an.airT || 0) > 0.08) an.landK = clamp(0.35 + an.airK * 0.6, 0, 1);
+        an.airK = Math.max(0, (an.airK || 0) - dt * 8); an.airT = 0;
+      }
+      an.landK = Math.max(0, (an.landK || 0) - dt * 4.2);
+    } else { an.airK = 0; an.landK = 0; }
+    const airK = an.airK || 0, landK = an.landK || 0;
+
+    // —— 步态相位 ——
+    const s = crouch ? 0.72 : 1;
+    const spdK = Math.min(1.25, spd / 5.4);                        // 0 站 · 0.55 走 · 0.9 跑 · 1.15 冲刺
+    const freq = (3.1 + spd * 1.28) * (crouch ? 0.86 : 1);
+    if (gait > 0.02) an.stride = (an.stride || 0) + dt * freq;
+    const sw = Math.sin(an.stride || 0);
+    r.walkPhase = an.stride || 0;
+    const amp = (0.34 + 0.42 * Math.min(1, spdK)) * gait;
+    an.sprintK = (an.sprintK || 0) + (((sprintF || spd > 5.6) && moving ? 1 : 0) - (an.sprintK || 0)) * Math.min(1, dt * 5);
+    const spr = an.sprintK;
+    // 髋部抬升补偿（无膝关节，用整体起伏避免摆动腿穿地）
+    const lift = Math.min(0.075, 0.42 * 0.84 * s * (1 - Math.cos(amp * Math.abs(sw))));
+    let legLx = sw * amp * (1 + 0.22 * spr), legRx = -sw * amp * (1 + 0.22 * spr);
+    legLx += airK * (0.42 - 0.16 * Math.cos(time * 2.0)) + landK * 0.34;
+    legRx += airK * (-0.30 + 0.12 * Math.cos(time * 2.0)) - landK * 0.24;
+    if (crouch) { legLx += 0.24; legRx -= 0.20; }
+
+    // —— 上身 / 呼吸 / 换弹 / 瞄准 / 后坐 / 转向 ——
+    if (r.animSeed === undefined) r.animSeed = Math.random() * 6.283;
+    const breath = Math.sin(time * 1.55 + r.animSeed) * (1 - gait * 0.7);
+    let torsoRx = spdK * 0.12 * gait + spr * 0.20 + crouch * 0.30 - landK * 0.26 - airK * 0.06 + breath * 0.012 + 0.02;
+
+    const wdef = WEAPONS[WEAPON_IDS[r.weapon | 0]];
+    let hold = 0, grab = 0, insert = 0, charge = 0, relK = 0;
+    if (reloadingF) {
+      if (!an.wasRel) { an.wasRel = true; an.rlT = 0; an.rlDur = Math.max(0.5, (wdef && wdef.reload) || 2.4); an.rlK = 0; }
+      an.rlT += dt;
+      const rk = an.rlK = clamp(an.rlT / an.rlDur, 0, 1);
+      hold = sstep(0.02, 0.10, rk) * (1 - sstep(0.90, 1.0, rk));
+      grab = sstep(0.05, 0.14, rk) * (1 - sstep(0.24, 0.36, rk));
+      insert = sstep(0.40, 0.50, rk) * (1 - sstep(0.62, 0.72, rk));
+      charge = sstep(0.74, 0.81, rk) * (1 - sstep(0.88, 0.96, rk));
+      relK = hold;
+    } else if (!isNpc) { an.wasRel = false; an.rlT = 0; an.rlK = 0; }
+    an.adsK = (an.adsK || 0) + ((adsF ? 1 : 0) - (an.adsK || 0)) * Math.min(1, dt * 10);
+    const adsK = an.adsK;
+    torsoRx += relK * 0.10 + insert * 0.05 - charge * 0.04 + adsK * 0.05;
+
+    an.kick = Math.max(0, (an.kick || 0) - dt * (5.5 + (an.kick || 0) * 4.5));
+    const kick = an.kick, kickS = an.kickSide || 0;
+
+    let yr = 0;
+    if (an.prevYaw !== undefined && dt > 1e-4) {
+      let dy = r.yaw - an.prevYaw;
+      while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
+      if (Math.abs(dy) < 1.2) yr = dy / dt;
+    }
+    an.prevYaw = r.yaw;
+    an.lean = (an.lean || 0) + (clamp(-yr * 0.045, -0.16, 0.16) - (an.lean || 0)) * Math.min(1, dt * 7);
+    const lean = an.lean;
+
+    const headPitch = clamp(r.pitch || 0, -0.9, 0.9) * 0.55;
+    const headScan = Math.sin(time * 0.55 + r.animSeed) * 0.10 * (1 - gait) * (1 - adsK);
+    const torsoRy = -sw * amp * 0.16 * gait;
+    const torsoRz = lean + kickS * 0.03 * kick + sw * 0.02 * gait;
+    const headRx = headPitch + breath * 0.012 + relK * 0.16 + crouch * 0.10 - landK * 0.08 - kick * 0.05;
+    const headRy = headScan - torsoRy * 0.4;
+
+    // —— 应用到骨架 ——
+    const bs = r.bodyScale || 1, hs = r.heightScale || 1;
+    r.group.scale.set(bs, bs * hs, bs);
+    r.legL.scale.y = s; r.legR.scale.y = s;
+    const dyb = lift - landK * 0.06 * s;
+    r.torso.position.y = 1.12 * s + dyb; r.torso.scale.y = s;
+    r.headG.position.y = 1.74 * s + dyb;
+    r.arms.position.y = 1.38 * s + dyb;
+    r.arms.position.x = -0.06 * adsK;   // 开镜：双臂收向中线
+    r.arms.rotation.x = clamp(r.pitch || 0, -1.2, 1.2) - 0.10 * kick - 0.08 * landK + 0.05 * spr + 0.08 * airK + 0.05 * adsK;
+    if (!r.severed.legL) r.legL.rotation.x = legLx;
+    if (!r.severed.legR) r.legR.rotation.x = legRx;
+    r.torso.rotation.set(torsoRx, torsoRy, torsoRz);
+    r.headG.rotation.set(headRx, headRy, 0);
+    r.group.rotation.z = 0;
+    r.basePose = { torsoRx, torsoRz, headRx, groupRz: 0 };   // 供 applyPainPose 复位时基准
+
+    // 持枪手臂（仅联机真人，NPC 手臂姿态由 npc.js 管理）
+    if (!isNpc && r.armL) {
+      if (!an.armBase) an.armBase = {
+        lx: r.armL.rotation.x, ly: r.armL.rotation.y, lz: r.armL.rotation.z,
+        rx: r.armR ? r.armR.rotation.x : 0, ry: r.armR ? r.armR.rotation.y : 0, rz: r.armR ? r.armR.rotation.z : 0,
+      };
+      const ab = an.armBase;
+      const armDown = -0.58 * grab - 0.12 * insert + 0.20 * charge - 0.12 * spr + 0.14 * airK - 0.14 * landK - 0.04 * kick;
+      const armIn = 0.42 * grab + 0.40 * insert + 0.34 * charge;
+      r.armL.rotation.x = ab.lx + armDown;
+      r.armL.rotation.y = ab.ly + armIn;
+      r.armL.rotation.z = ab.lz + 0.10 * insert - 0.05 * grab;
+      if (r.armR) {
+        r.armR.rotation.x = ab.rx + 0.10 * airK - 0.05 * kick;
+        r.armR.rotation.y = ab.ry; r.armR.rotation.z = ab.rz;
+      }
+    }
+
+    // 枪型随武器长度变化 + 换弹/瞄准/后坐偏移
+    let len = 0.42;
+    if (wdef) { if (wdef.type === 'launcher') len = 1.05; else if (wdef.type === 'sniper') len = 0.95; else if (wdef.type === 'rifle' || wdef.type === 'mg') len = 0.72; else if (wdef.type === 'smg' || wdef.type === 'shotgun') len = 0.55; else if (wdef.type === 'pistol') len = 0.22; else if (wdef.type === 'knife') len = 0.05; else len = 0.1; }
+    r.gunBarrel.scale.z = Math.max(0.05, len / 0.42);
+    r.gunBarrel.position.z = -(0.15 + len * 0.5);
+    const pistolK = (wdef && wdef.type === 'pistol') ? 1 : 0.4;
+    r.gun.position.set(0.05 - 0.035 * hold - 0.055 * adsK, -0.14 - 0.05 * hold + 0.012 * adsK + 0.015 * kick, -0.36 - 0.02 * adsK + 0.022 * charge + 0.03 * kick);
+    r.gun.rotation.set(-0.10 * hold * pistolK + 0.10 * charge + 0.04 * kick, 0.30 * hold, 0.50 * hold - 0.10 * kickS * kick);
+    r.gun.visible = !r.npc && !(wdef && wdef.type === 'knife') && !r.severed.armL && !r.severed.armR;   // v3.9：断臂 → 枪掉落
+  }
+
   applyPainPose(r) {
     if (r.painT > 0) {
       const k = Math.min(1, r.painT / 0.42);                 // 刚受击 k=1 最大后仰，随后线性回落
@@ -1873,7 +2006,10 @@ export class RemoteManager {
       if (!r.severed.legR) r.legR.rotation.x -= side * 0.22 * k;
       r.group.rotation.z = side * 0.05 * k;
     } else {
-      r.torso.rotation.x = 0; r.torso.rotation.z = 0; r.headG.rotation.x = 0; r.group.rotation.z = 0;
+      // v4.35：无疼痛时复位到动画基准姿态（保留前倾/前伸/侧倾等基础动作）
+      const bp = r.basePose;
+      r.torso.rotation.x = bp ? bp.torsoRx : 0; r.torso.rotation.z = bp ? bp.torsoRz : 0;
+      r.headG.rotation.x = bp ? bp.headRx : 0; r.group.rotation.z = bp ? bp.groupRz : 0;
     }
     // v4.0：倒地（整个人向后仰倒贴地）/ 眩晕（左右摇晃 + 抱头）
     const kd = r.kdK || 0, sk = r.stunK || 0;
