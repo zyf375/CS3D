@@ -1,12 +1,16 @@
 {
   "name": "cs3d-lan",
-  "version": "4.32.0",
-  "description": "CS3D · 局域网 3D 反恐精英 v4.32 街头百业 + 城市物品扩容（streetfolk.js：17 种街头职业 —— 煎饼 / 烤串 / 奶茶 / 水果 / 卖花 / 旧书 / 纪念品摊位 + 乞丐 + 街头艺人 + 擦鞋匠 + 卖报人 + 算命 + 画师 + 协管员 + 摄影师 + 外卖骑手 + 遛狗人，头像框摊位模型 + 招牌 + 热气炭烟 + 22 张塑料凳 + 小狗跟随；streetprops.js：InstancedMesh 628 件街头杂物；21 种街头物品 + 16 种街头货摊 + 打赏施舍；citylife 街道设施 409 → 542 件）+ v4.31 燃烧 / 爆炸 / 打碎 逻辑 2.0（hazard.js：火格蔓延 + 风向 + 燃料 + 油桶受热殉爆 + 冰霜灭火 · BLAST_PRESETS 统一爆炸预设 + 视线遮挡 + 室内封闭加成 + 破片射线 + 连锁爆炸队列 + 玩家自伤 · 墙体两级裂纹贴花 + 玻璃两段碎 + 碎块按体积）+ v4.30 弹射物引擎 2.0（RPG-7 / M79 真实弹道）+ v4.29 屋顶真实屋面材质· v4.28 GPU 渲染 + 首页渲染控制条（GPU 渲染/CPU 极速切换 · 4 档画质 · 实测帧率自动选画质 · 阴影节流）+ v4.27 T 产业瘫痪抢修 5 分钟（倒计时显示）+ v4.26 城市布局 3.0（中环新城 6 组团）+ 明珠塔三条斜撑腿重做 + 单机 / 故事模式存档系统（自动存档 + F5/F8 快速存读 + 3 个手动槽位 + 主菜单继续游戏）：《黑箱档案》6 章 + 《潮汐之钥》跨海大桥与雾隐岛剧情战役 · 42 把枪逐把独立外形 · 载具座舱内饰 · 更多人物与街道道具 · 每帧只渲染可见块 + 自适应分辨率",
-  "main": "server.js",
+  "version": "4.33.0",
+  "description": "CS3D · 局域网 3D 反恐精英 v4.33 自研桌面终端（electron/main.js：自带渲染内核的独立桌面窗口，不再依赖浏览器；启动自动拉起本机节点 server.js + 局域网 UDP 广播，端口 8090 可参数覆盖；单实例 / F11 全屏 / F12 调调试 / 关窗停服；预打包 Windows 客户端 CS3D.exe 双击即玩） + v4.32 街头百业 + 城市物品扩容（streetfolk.js 17 种街头职业 + 22 张塑料凳 + 4 只小狗；streetprops.js 628 件街头杂物；21 种街头物品 + 16 种货摊）+ v4.31 燃烧/爆炸/打碎逻辑 2.0 + v4.30 弹射物引擎 2.0 + v4.29 屋顶真实屋面 + v4.28 GPU 渲染/画质切换",
+  "main": "electron/main.js",
   "scripts": {
-    "start": "node start.js",
+    "start": "electron .",
+    "client": "electron .",
+    "auto": "electron .",
+    "browser": "node start.js",
     "serve": "node server.js",
-    "auto": "node start.js"
+    "pack:win": "electron-packager . CS3D --platform=win32 --arch=x64 --out=dist-client --overwrite --asar=false --prune=true --icon=electron/assets/icon.ico --app-copyright=CS3D --ignore=\"^/(dist-client|v43[0-9]-screenshots|docs)\" --win32metadata.CompanyName=CS3D --win32metadata.FileDescription=\"CS3D Desktop Client\"",
+    "pack:linux": "electron-packager . CS3D --platform=linux --arch=x64 --out=dist-client --overwrite --asar=false --prune=true --icon=electron/assets/icon.png --ignore=\"^/(dist-client|v43[0-9]-screenshots|docs)\""
   },
   "keywords": [
     "cs3d",
@@ -24,6 +28,8 @@
   },
   "devDependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
+    "@electron/packager": "^18.4.4",
+    "electron": "^31.7.7",
     "three": "^0.170.0"
   },
   "engines": {

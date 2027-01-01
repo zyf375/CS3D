@@ -1,27 +1,42 @@
 @echo off
 chcp 65001 >nul
-title CS3D · 局域网 3D 反恐精英
+title CS3D · 自研桌面终端
 cd /d "%~dp0"
 
-rem ---- Windows 一键启动（CS3D 联机客户端）：检测 Node → 启动本机节点（+ 局域网 UDP 广播）→ 桌面窗口打开 CS3D ----
+rem ================= CS3D v4.33 自研桌面终端启动器（Windows） =================
+rem 优先使用 Electron 自研客户端（独立桌面窗口，不打开浏览器）：
+rem   ① 同目录或上级目录里有预打包客户端 CS3D.exe → 直接启动；
+rem   ② 本目录已装 Electron 运行时（node_modules\electron）→ 用 electron.exe 启动；
+rem   ③ 两者都没有 → 提示获取方式，并降级用旧的桌面 App 窗口启动（需要 Node.js）。
+rem 支持参数：--port=8091  --name=客厅台式机
+
+if exist "%~dp0CS3D.exe" (
+  start "" "%~dp0CS3D.exe" %*
+  exit /b 0
+)
+if exist "%~dp0..\CS3D-win-x64\CS3D.exe" (
+  start "" "%~dp0..\CS3D-win-x64\CS3D.exe" %*
+  exit /b 0
+)
+if exist "%~dp0node_modules\electron\dist\electron.exe" (
+  "%~dp0node_modules\electron\dist\electron.exe" "%~dp0." %*
+  exit /b %errorlevel%
+)
+
 where node >nul 2>nul
 if errorlevel 1 (
   echo.
-  echo [错误] 未检测到 Node.js，请先安装 Node.js 18 或更新版本（LTS）： https://nodejs.org/
-  echo 安装完成后重新双击本文件即可。
+  echo [错误] 没有找到 CS3D 自研桌面终端（CS3D.exe），也没有检测到 Node.js。
+  echo        请使用预打包的 Windows 客户端（解压后双击 CS3D.exe），
+  echo        或安装 Node.js 18+ 后在本目录执行  npm install  再双击 start.bat。
   echo.
   pause
   exit /b 1
 )
 
-echo 正在启动 CS3D 联机客户端（Windows）……会用桌面窗口打开游戏，并自动在局域网广播本机房间；关闭本窗口即停止本机节点。
+echo [提示] 未检测到 Electron 运行时（node_modules\electron），本次先用旧的 App 窗口（浏览器内核）启动。
+echo        想要自研桌面终端：在本目录执行  npm install  后重新双击 start.bat（或使用预打包的 CS3D.exe 客户端）。
 echo.
 node "%~dp0start.js" %*
-if errorlevel 1 (
-  echo.
-  echo 启动器异常退出，改为直接启动服务器……
-  node "%~dp0server.js"
-)
 echo.
-echo 本机节点已停止。
 pause

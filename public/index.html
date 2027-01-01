@@ -34,7 +34,7 @@
   <div class="menu-wrap">
     <header class="menu-head">
       <div class="logo">CS<span>3D</span><em>// LAN</em></div>
-      <div class="tagline">v4.32 街头百业 + 城市物品扩容 —— 17 种街头职业（煎饼 / 烤串 / 奶茶 / 水果 / 卖花 / 旧书 / 纪念品 摊位 + 乞丐 / 街头艺人 / 擦鞋匠 / 卖报人 / 算命先生 / 人像画师 / 交通协管 / 摄影师 / 外卖骑手 / 遛狗人）· 摊位招牌与热气炭烟 · 22 张可坐塑料凳 · 628 件街头杂物（纸箱 / 塑料筐 / 水马 / A 字招牌 / 购物车…）· 21 种街头物品与 16 种货摊（可打赏 / 施舍 / 点歌）· 街道设施 409 → 542 件</div>
+      <div class="tagline">v4.33 自研桌面终端 —— 自带渲染内核的独立桌面窗口（不再依赖浏览器）：启动自动拉起本机节点 + 局域网广播 · 端口 8090 · F11 全屏 · 关窗停服 · 预打包 Windows 客户端双击即玩 ｜ 含 v4.32 街头百业：17 种街头职业 · 22 张可坐塑料凳 · 628 件街头杂物 · 21 种街头物品与 16 种货摊（可打赏 / 施舍 / 点歌）</div>
     </header>
 
     <!-- v4.28：GPU 渲染控制条 —— 首页顶部直接切换 GPU 渲染 / CPU 极速 / 画质档位 / 实测帧率自动选画质 -->
@@ -80,7 +80,7 @@
             </div>
           </div>
         </div>
-        <div class="lan-note">同一 Wi-Fi / 网线下的每台电脑都解压运行 CS3D（Windows 双击 <b>start.bat</b> · macOS 双击 <b>start.command</b> · Linux 运行 <b>start.sh</b>）→ 每台都会启动本机节点并在局域网 <b>UDP 45654</b> 广播自己的房间 → 这里自动列出其他电脑的<b>房间 / 人数 / 延迟 ping</b>，点「加入」直接切到那台电脑开玩（对方电脑就是主机；房间内你们之间还会用 WebRTC P2P 直连同步状态）。不需要公网服务器，也支持「手动 IP:端口」直连。</div>
+        <div class="lan-note">同一 Wi-Fi / 网线下的每台电脑都运行 CS3D 自研桌面终端（Windows 双击 <b>CS3D.exe</b>，没有预打包客户端时双击 <b>start.bat</b> · macOS 双击 <b>start.command</b> · Linux 运行 <b>start.sh</b>）→ 每台都会启动本机节点并在局域网 <b>UDP 45654</b> 广播自己的房间 → 这里自动列出其他电脑的<b>房间 / 人数 / 延迟 ping</b>，点「加入」直接切到那台电脑开玩（对方电脑就是主机；房间内你们之间还会用 WebRTC P2P 直连同步状态）。不需要公网服务器，也支持「手动 IP:端口」直连。</div>
       </section>
 
       <section class="panel">
@@ -173,7 +173,7 @@
         <div class="tips" style="margin-top:10px">按 <kbd>F</kbd> 搜索发光的箱子 / 柜子（军需箱 / 医疗柜 / 工具箱 / 保险箱 / 金库大保险柜 / 办公桌抽屉 / 文件柜）——<b>搜索需要时间</b>，搜索时双手会伸进去翻找，移动或再按 F 会打断；搜完后箱盖 / 柜门 / 抽屉会真实打开，拿物品也有伸手抓取动作（越稀有越慢）；贵重品到商店「回收出售」换现金；办公室职员 / 前台 / 街头行人等 23 个 NPC 可在全城遇见；公寓楼外挂楼梯可上屋顶；所有可进入建筑的窗户玻璃都能打碎（枪 / 刀 / 爆炸），碎掉后朝窗跑就能翻窗穿过；楼内 / 地下 / 楼梯 / 高架脚步声与混响会自动切换。</div>
       </section>
     </div>
-    <footer class="menu-foot"><b>v4.32 街头百业 · 17 种职业 · 628 件街头杂物 · 21 种街头物品 · 16 种货摊可打赏施舍</b> —— 新建 streetkit.js（顶点色合批建模 + 招牌贴图）/ streetfolk.js（摊位 + 职业 NPC + 热气炭烟 + 塑料凳 + 小狗）/ streetprops.js（InstancedMesh 628 件杂物）· citylife 街道设施 409 → 542 件 · 上一版 v4.31 燃烧 / 爆炸 / 打碎 逻辑 2.0</footer>
+    <footer class="menu-foot"><b>v4.33 自研桌面终端 · Electron 独立窗口 · 无需浏览器 · 端口 8090 可改 · 关窗即停本机节点</b> —— 新增 electron/main.js + preload.js（单实例 / 过渡启动页 / 就绪探测 / 端口占用提示 / F11 全屏 / F12 调试 / 屏蔽 Ctrl+R 误刷新 / 外链转系统浏览器）· 预打包 Windows 客户端 CS3D.exe · 源码仍支持 start.browser 浏览器回退 · 上一版 v4.32 街头百业 + 城市物品扩容</footer>
   </div>
 </div>
 
@@ -353,6 +353,35 @@
   </div>
 </div>
 
+<script>
+/* v4.33 自研桌面终端识别：在 Electron 客户端里显示桌面徽标，并同步全屏状态 */
+(function () {
+  if (!window.cs3dDesktop) return;
+  document.documentElement.classList.add('cs3d-desktop');
+  function add() {
+    if (document.getElementById('desk-badge')) return;
+    var b = document.createElement('div');
+    b.id = 'desk-badge';
+    b.textContent = '\u{1F5A5} CS3D 自研桌面终端' + (window.cs3dDesktop.version ? ' v' + window.cs3dDesktop.version : '');
+    document.body.appendChild(b);
+    // 加载阶段先常显；等主菜单真正出现后再计时 7 秒淡出（避免加载慢时徽标还没看到就消失）
+    var menu = document.getElementById('menu');
+    var startFade = function () {
+      if (b.classList.contains('fade')) return;
+      setTimeout(function () { b.classList.add('fade'); }, 7000);
+    };
+    if (menu && !menu.classList.contains('hidden')) { startFade(); }
+    else if (menu && window.MutationObserver) {
+      var mo = new MutationObserver(function () {
+        if (!menu.classList.contains('hidden')) { mo.disconnect(); startFade(); }
+      });
+      mo.observe(menu, { attributes: true, attributeFilter: ['class'] });
+    } else { setTimeout(function () { b.classList.add('fade'); }, 15000); }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add); else add();
+  try { window.cs3dDesktop.onFullscreen && window.cs3dDesktop.onFullscreen(function (fs) { document.documentElement.classList.toggle('cs3d-fs', !!fs); }); } catch (e) {}
+})();
+</script>
 <script type="module" src="./js/main.js"></script>
 </body>
 </html>

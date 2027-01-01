@@ -11,6 +11,7 @@
  *  - v4.21：T 组织产业楼 —— 新建 public/js/indbuilding.js（8 种产业据点改为真正可进入的楼房：地坪 / 墙 / 玻璃门 / 窗 / 屋顶造型 / 招牌 / 旗帜 / 光柱 / 室外道具 / 室内陈设 / 核心终端 + 碰撞盒），terror.js 接入
  *  - v4.22：CPU 极速渲染 —— engine.js detectGPU() 自动识别软件渲染并默认切到 cpu 画质档；新建 public/js/cpufast.js（Standard/Phong → Lambert 降级、点光限流 3 盏、扫描跳过不可见子树）；新建 public/js/fastworld.js（静态合批按 40m 格子烘成顶点色大网格 + 大地图三角按格拆块 + 角色远近 LOD 替身（远景单网格、原模型移出场景图）+ 动态刚体道具融成单网格 + 可破坏墙件碎后重烘 + 小物件组/可破坏件/上层楼体距离与视锥剔除）；main.js 主循环在 cpu 档对重逻辑分频（2/3 帧一次，累加 dt）；culling.js cpu 档关闭自适应分辨率**
  *  - v4.23：毒品 / 戒断系统 + 掺毒假药 + CT 补偿 —— status.js 新增 high_coke / high_meth / high_heroin / withdraw / nausea 与 DRUGS 表；items.js 新增可卡因 / 冰毒 / 海洛因 / 纳洛酮 / 掺毒止痛药（按阵营显示：T 识破 ⚠，CT 伪装成普通止痛药），T 产业楼室内加黑帮补给柜；player.js 毒瘾窗口 / 戒断到期（恶心 · 眩晕 · 掉血）· 复吸缓解 · CT 制式火力（伤害 +15% / 射速 +10% / 备弹 +40%）；copbuddy.js CT 城内警力支援（按 J 呼叫巡警跟班，最多 4 名）
+ *  - v4.33：自研桌面终端 —— 新增 electron/main.js + preload.js（Electron 独立桌面窗口，自带渲染内核不依赖浏览器；内嵌启动本机节点 server.js + 局域网广播；端口默认 8090 可 --port 改；单实例；F11 全屏 / F12 调试 / 屏蔽 Ctrl+R；端口占用弹窗提示；关窗停服），start.bat / start.ps1 / start.sh / start.command 改为自研终端入口（缺失 Electron 时降级旧浏览器 App 窗口），首页右上角「自研桌面终端」徽标，预打包 Windows 客户端 CS3D.exe。
  *  - v4.32：街头百业 + 城市物品扩容 —— 新建 streetkit.js（顶点色合批建模工具 + 招牌贴图）/ streetfolk.js（17 种街头职业：
  *      煎饼 / 烤串 / 奶茶 / 水果 / 卖花 / 旧书 / 纪念品 7 类摊位 + 地摊乞丐 + 街头艺人 + 擦鞋匠 + 卖报人 + 算命先生 +
  *      人像画师 + 交通协管员 + 街头摄影师 + 外卖骑手 + 遛狗人；集市小街两排 5 摊 + 全岛散布，摊位热气 / 炭烟粒子、
@@ -74,7 +75,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { LanDiscovery } = require('./lan-discovery');
 
-const VERSION = '4.32';
+const VERSION = '4.33';
 const PORT = parseInt(process.env.PORT || '8090', 10);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const TICK_MS = 50;               // 20Hz 逻辑帧

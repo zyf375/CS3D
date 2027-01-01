@@ -83,9 +83,14 @@ export function gpuStatusText(p, quality) {
   const nm = shortGPUName(p && p.name) || '未知显卡';
   const soft = !p || p.tier === 'soft';
   if (soft) {
+    const desk = typeof window !== 'undefined' && !!window.cs3dDesktop;
     return cpu
-      ? { cls: 'soft', text: `当前：CPU 软件渲染（${nm}）· 无硬件 GPU 加速 → 已用 CPU 极速档（有独显的电脑请到浏览器设置里开启「使用图形加速」再重启）` }
-      : { cls: 'warn', text: `⚠ GPU 未启用：浏览器正在用软件渲染（${nm}）→ 请在浏览器设置开启「硬件加速 / 使用图形加速」并重启浏览器，或切回 CPU 极速档` };
+      ? { cls: 'soft', text: desk
+          ? `当前：CPU 软件渲染（${nm}）· 未检测到硬件 GPU → 已用 CPU 极速档（虚拟机 / 远程桌面 / 未装显卡驱动时属正常；有独显的电脑装好显卡驱动后重启 CS3D 客户端即可启用 GPU 渲染）`
+          : `当前：CPU 软件渲染（${nm}）· 无硬件 GPU 加速 → 已用 CPU 极速档（有独显的电脑请到浏览器设置里开启「使用图形加速」再重启）` }
+      : { cls: 'warn', text: desk
+          ? `⚠ GPU 未启用：CS3D 桌面终端内置内核正在用软件渲染（${nm}）→ 请更新显卡驱动后重启客户端，或切回 CPU 极速档`
+          : `⚠ GPU 未启用：浏览器正在用软件渲染（${nm}）→ 请在浏览器设置开启「硬件加速 / 使用图形加速」并重启浏览器，或切回 CPU 极速档` };
   }
   if (cpu) return { cls: 'cpu', text: `GPU 可用（${p.tier === 'discrete' ? '独显' : '核显'} · ${nm}）· 当前手动选了 CPU 极速档` };
   return { cls: 'gpu', text: `GPU 硬件加速已启用（WebGL2）· ${p.tier === 'discrete' ? '独显' : '核显'} · ${nm}` };

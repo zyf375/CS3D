@@ -971,3 +971,8 @@ body.cpu-mode #hud * { transition: none !important; }
 .gpu-tip:empty { display: none; }
 body.cpu-mode .gpu-bar { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; box-shadow: none !important; }
 @media (max-width: 760px) { .gpu-bar { padding: 8px 10px; gap: 8px; } .gpu-stat { flex-basis: 100%; } }
+
+/* v4.33 自研桌面终端（Electron）徽标 */
+#desk-badge { position: fixed; right: 14px; top: 12px; z-index: 99999; padding: 6px 12px; border-radius: 8px; background: rgba(7,20,34,.82); border: 1px solid rgba(0,229,255,.45); color: #9fe9ff; font-size: 12px; letter-spacing: 1px; pointer-events: none; backdrop-filter: blur(6px); box-shadow: 0 0 14px rgba(0,229,255,.18); transition: opacity 1.2s; }
+#desk-badge.fade { opacity: 0; }
+html.cs3d-desktop #menu .menu-head .logo em { color: #00e5ff; }

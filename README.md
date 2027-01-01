@@ -1,6 +1,6 @@
 # CS3D · 局域网 3D 反恐精英
 
-用 **three.js（WebGL2）+ Node.js** 写的局域网对战 FPS：**不用装客户端**，同一 Wi-Fi 下打开浏览器输入地址就能 5v5 开打。
+用 **three.js（WebGL2）+ Node.js** 写的局域网对战 FPS：**v4.33 起自带「自研桌面终端」**（Electron 独立窗口，自带渲染内核，**不用浏览器**），Windows 双击预打包客户端 `CS3D.exe` 即玩；同一 Wi-Fi 下每台电脑运行同一个客户端就会自动发现房间、一键加入 5v5 开打（也仍兼容浏览器访问 http://localhost:8090 ）。
 高画质（PBR 材质 / 物理天空 + IBL / GTAO 环境光遮蔽 / Bloom 泛光 / ACES 色调映射 / SMAA 抗锯齿 / 2K~4K 阴影）+ **36 种武器**的完整弹药与投掷物系统 + **Rapier3D 真实物理引擎**（可推倒的木箱油桶 / 弹跳的手雷 / 带关节的布娃娃 / 爆炸冲击波掀飞一切）。
 **v1.3「霓虹城大都会」扩城**：城市从 v1.2 的 84m × 84m 扩到 **164m × 164m（±82m）** —— 5×5 路网 / **16 个街区** / **8 栋可进入建筑**（银行、医院、军械店、公寓 + 24H 便利店、一乐拉面、阿强汽修、铁馆健身）/ **6 栋外围高楼**（霓虹酒店、格罗夫大厦、星际电玩城、OI 商业银行、霓虹影城、天际中心）/ **A·B 两个包点广场** / 外围环形停车带 —— 以及 **9 辆可驾驶载具 + 8 辆静态车**、**36 个搜刮容器**、**12 个训练假人**。三角洲式物品系统（背包 / 搜刮 / 稀有度 / 贵重品）与三页商店（武器·护具 / 物品道具 / 回收出售）保持不变。
 
@@ -4205,3 +4205,79 @@ v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 Capsu
 ### 7. 版本号（6 处）
 
 `server.js` 顶注释 + `VERSION = '4.32'` → `package.json` `"version": "4.32.0"` + description → `start.js` 头注释 + 兜底 `'4.32'` → `public/index.html` 第 37 行 tagline 与 footer → 本 README 第六十章（上一版 v4.31 为第五十九章）。
+
+---
+
+## 六十一、v4.33 自研桌面终端（Electron 独立窗口 · 不再依赖浏览器）
+
+> 需求：「采用自研终端，不要浏览器」。这一版把 CS3D 的入口从「调用系统 Chrome/Edge 的 App 窗口」升级为**自研 Electron 桌面客户端**：自带渲染内核、独立的 CS3D 窗口（没有地址栏 / 标签页 / 书签栏），玩家电脑**不用装 Chrome/Edge**，双击即玩。端口保持默认 **8090**（`--port=` / `PORT` 可改），与旧版联机、房间、局域网发现完全兼容。
+
+### 1. 新增文件
+
+| 文件 | 作用 |
+|---|---|
+| `electron/main.js` | 自研终端主进程：创建独立窗口、内嵌启动本机节点 `server.js`（Electron 自带 Node 运行时，`ELECTRON_RUN_AS_NODE=1`）、等待 `/api/info` 就绪后再加载游戏、单实例锁、退出/关窗/信号清理节点、端口占用弹窗、快捷键、外链处理、日志落盘 |
+| `electron/preload.js` | 预加载脚本（`contextIsolation: true` + `nodeIntegration: false`）：只向页面暴露只读的 `window.cs3dDesktop`（`isDesktop / version / platform / toggleFullscreen() / quit() / info() / onFullscreen(cb)`），不开放任何 Node 能力 |
+| `electron/assets/icon.png` · `icon-512.png` · `icon.ico` | 客户端图标（256/512 PNG + Windows 多尺寸 ICO：16/24/32/48/64/128/256） |
+| `dist-client/CS3D-win32-x64/` | 预打包 Windows 客户端（`CS3D.exe` + 内核 + `resources/app`，约 282MB，解压即用、无需 Node.js / 无需 npm install） |
+| `dist-client/CS3D-linux-x64/` | 预打包 Linux 客户端（`CS3D`，用于本机实测与 Linux 玩家） |
+
+### 2. 启动链路（`electron/main.js`）
+
+1. 解析参数：`--port=8091`（或环境变量 `PORT`，默认 **8090**）、`--name=客厅台式机`（或 `CS3D_NODE_NAME`）、`--no-open`（只起节点不显示窗口，测试用）。
+2. **单实例锁**：重复双击不会再开第二个终端，而是聚焦已有窗口。
+3. 先探测 `http://127.0.0.1:8090/api/info`：端口上已有 CS3D 节点（例如手动起的 `server.js`）就直接复用；否则用 `spawn(process.execPath, ['server.js'], { ELECTRON_RUN_AS_NODE:'1', PORT })` 拉起本机节点（含局域网 UDP 45654 广播）。
+4. 创建窗口后先显示**客户端过渡页**（CS3D 标志 + 进度条「正在启动自研桌面终端 · 等待本机节点就绪…」），每 250ms 轮询 `/api/info`，就绪后加载 `http://127.0.0.1:8090/?desktop=1&client=electron`，页面加载完成后显示窗口。
+5. 30 秒仍未就绪 → 弹窗提示（带节点日志末尾），退出；节点异常退出时若是 `EADDRINUSE` 提示「端口 8090 已被占用，请用 --port=8091 换端口」，否则弹出错误详情。
+6. 关闭窗口 / `Ctrl+C` / `SIGTERM` → 自动结束本机节点（Windows 用 `taskkill /t /f`，其余 `SIGTERM`），端口立即释放；日志写到 `userData/logs/cs3d-client.log`，同时收集页面里的 `console error`（标签 `[renderer error]`）。
+
+**窗口与交互**
+
+| 项 | 行为 |
+|---|---|
+| 窗口 | 1440×920（最小 1024×640），标题「CS3D · 局域网 3D 反恐精英」，图标 `electron/assets/icon.*`，背景 `#05070d`，无系统菜单栏（`Menu.setApplicationMenu(null)` + `setMenuBarVisibility(false)`） |
+| 快捷键 | **F11** 切换全屏（同步 `cs3d:fullscreen` 给页面）· **F12** 开发者工具（排障）· 屏蔽 Ctrl+R / Ctrl+Shift+R 误刷新；F5 完全留给游戏（快速存档） |
+| 权限 | `setPermissionRequestHandler` 仅对 `127.0.0.1 / localhost` 放行（全屏、指针锁定、音频等），外部来源一律拒绝 |
+| 外链 | `setWindowOpenHandler` / `will-navigate` 拦截：外部 http(s) 链接交给系统浏览器打开，游戏窗口内不跳转 |
+| 渲染 | `backgroundThrottling: false`（最小化不降帧）、`sandbox: false`（preload 用 Node `ipcRenderer`）、`webSecurity: true` |
+
+### 3. 启动脚本改为自研终端入口
+
+| 平台 | 入口 | 优先级 |
+|---|---|---|
+| Windows | `start.bat`（CRLF）/ `start.ps1` | ① 同目录或上级目录 `CS3D-win-x64\CS3D.exe` → 直接启动；② `node_modules\electron\dist\electron.exe .` → 源码模式自研终端；③ 都没有 → 提示获取预打包客户端 / `npm install`，降级用旧 `node start.js`（浏览器 App 窗口）并打印说明 |
+| Linux | `start.sh` | ① `./CS3D`；② `./node_modules/electron/dist/electron .`；③ `../CS3D-linux-x64/CS3D`；④ 降级 `node start.js` |
+| macOS | `start.command` | ① `node_modules/electron/dist/Electron.app/.../Electron .`；② 降级 `node start.js` |
+
+- `package.json`：`"main": "electron/main.js"`；`npm start` / `npm run client` → `electron .`；新增 `npm run pack:win` / `pack:linux`（`@electron/packager`，`prune=true` 只保留运行时依赖 `ws`，`asar=false` 便于内嵌 `server.js` 直接读磁盘文件）；旧浏览器启动器保留为 `npm run browser`（`node start.js`）。
+- `devDependencies` 新增 `electron@31`（内核 Electron 31.7.7 / Chromium 126）与 `@electron/packager@18`。
+
+### 4. 页面适配（仍兼容浏览器）
+
+- 首页右上角在终端里显示徽标「🖥 CS3D 自研桌面终端 v4.33」：加载阶段常显，**主菜单出现后计时 7 秒淡出**（用 `MutationObserver` 监听 `#menu` 去掉 `hidden`，避免加载慢时徽标没看到就消失）；`<html>` 加 `cs3d-desktop` 类。
+- `public/js/gpu.js`：首页 GPU 状态条在终端里不再提示「去浏览器设置开启图形加速」，改为「虚拟机 / 远程桌面 / 未装显卡驱动时属正常；有独显的电脑装好显卡驱动后重启 CS3D 客户端即可启用 GPU 渲染」。
+- `public/index.html` 联机说明：优先写「Windows 双击 CS3D.exe，没有预打包客户端时双击 start.bat」。
+
+### 5. 实测（Linux 虚拟显示器 Xvfb + SwiftShader · 打包版 `dist-client/CS3D-linux-x64/CS3D --port=8196`）
+
+| 项目 | 结果 |
+|---|---|
+| 启动 | 终端日志：`CS3D 自研桌面终端 v4.33 启动（linux · Electron 31.7.7 · 端口 8196）` → 拉起节点 `resources/app/server.js` → `/api/info` 就绪（v4.33）→ 加载 `http://127.0.0.1:8196/?desktop=1&client=electron` |
+| 桌面桥接 | `window.cs3dDesktop = true`（preload 注入成功），首页右上角徽标「🖥 CS3D 自研桌面终端 v4.33」实拍可见（7 秒后淡出正常） |
+| 渲染/游戏 | 过渡页 → 加载条 → 主菜单完整渲染（v4.33 文案、GPU 条桌面端提示、联机平台显示本机节点 v4.33 与 UDP 45654 广播中） |
+| 页面报错 | **0 个 `[renderer error]`** |
+| 退出清理 | `SIGTERM` 后节点日志 `本机节点退出：code=null sig=SIGTERM`，无残留 `server.js` 进程、端口释放 |
+| 打包 | `CS3D-win32-x64` 282MB（`CS3D.exe` + `resources/app`，运行时只留 `node_modules/ws` 208KB）；`CS3D-linux-x64` 283MB；两者 `package.json version 4.33.0`、`public/index.html` 含徽标脚本 |
+| 说明 | Windows 版为 Linux 交叉打包，未在 Windows 实机双击验证；Electron 内核相同（31.7.7），资源结构与 Linux 打包版一致 |
+
+实拍截图：`v433-screenshots/`（`s1_client_menu_badge.png` 打包版客户端主菜单 + 右上角自研桌面终端徽标 + 本机节点 v4.33 · `s2_client_boot_loading.png` 游戏加载画面 · `s3_client_icon.png` 客户端图标）。
+
+### 6. 分发
+
+- `CS3D-Client-Windows-x64-v4.33.zip`：**推荐普通玩家** —— 解压后双击 `CS3D.exe`，不用装 Node.js、不用装浏览器、不用 npm install；每台电脑一份，同一 Wi-Fi 自动发现房间。
+- `CS3D-Client-Linux-x64-v4.33.zip`：Linux 预打包客户端（`./CS3D --port=8090`）。
+- `CS3D-LAN-v4.33.zip`：源码包（不含 `node_modules` / `dist-client`）；开发者在目录里 `npm install` 后双击 `start.bat`（或 `npm start`）即源码模式自研终端，`npm run pack:win` 可重新打包，`npm run browser` 保留旧浏览器回退。
+
+### 7. 版本号（6 处）
+
+`server.js` 顶注释 + `VERSION = '4.33'` → `package.json` `"version": "4.33.0"` + description（`main` = `electron/main.js`）→ `start.js` 头注释（标注为浏览器回退）+ 兜底 `'4.33'` → `public/index.html` 第 37 行 tagline 与 footer → `electron/main.js` `CLIENT_VER = '4.33'` / `electron/preload.js` `version: '4.33'` → 本 README 第六十一章（上一版 v4.32 为第六十章）。`package-lock.json` 同步 `4.33.0`。
