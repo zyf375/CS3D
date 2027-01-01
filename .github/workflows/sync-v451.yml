@@ -1,0 +1,25 @@
+name: sync-v451
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: pull CDN zip and sync
+        run: |
+          set -e
+          curl -fsSL -o /tmp/cs3d.zip "https://aka.doubaocdn.com/s/qquIAScxUb"
+          rm -rf /tmp/cs3d && mkdir -p /tmp/cs3d
+          unzip -q -o /tmp/cs3d.zip -d /tmp/cs3d
+          rsync -a --delete --exclude .git --exclude .github --exclude node_modules --exclude dist-client --exclude docs --exclude 'v4*-screenshots' --exclude '*.log' --exclude '*.zip' /tmp/cs3d/ ./ || true
+          git config user.name "zyf375"
+          git config user.email "934818913@qq.com"
+          git add -A
+          if git diff --cached --quiet; then echo "no changes"; else git commit -m "v4.51 地下城 3.0 · 50 个可交互物件 + 祭坛解谜 + 全域氛围升级"; git push origin HEAD:main; fi
