@@ -1,0 +1,28 @@
+name: import-delta
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/import.yml
+jobs:
+  imp:
+    if: contains(github.event.head_commit.message, '[import]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: fetch delta
+        run: |
+          curl -fsSL -o delta.zip https://aka.doubaocdn.com/s/4PWVfRjBQ6
+          unzip -o delta.zip
+          rm -f delta.zip
+      - name: commit
+        run: |
+          git config user.name 'github-actions'
+          git config user.email 'actions@github.com'
+          git add -A
+          git commit -m 'v4.28 import: GPU render + home render bar [skip ci]' || true
+          git push origin HEAD:main
