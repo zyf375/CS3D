@@ -562,6 +562,7 @@ export class NpcSystem {
   /* v4.32：交互提示文案（main.js updatePrompt 调用） */
   promptOf(n) {
     if (!n) return '';
+    if (this.interact && this.interact.promptOf) { const s = this.interact.promptOf(n); if (s) return s; }   // v4.48：按职业给出专属交互提示
     const role = n.role || '路人', j = n.job;
     if (!j) return `💬 与 ${role} 交易 / 招呼上车（F）`;
     if (j === 'beggar') return `🙏 施舍 / 与${role}交易（F）`;

@@ -17,6 +17,7 @@ import { VehicleManager } from './vehicles.js';
 import { PoliceSystem } from './police.js';
 import { NpcSystem } from './npc.js';
 import { TradeSystem } from './trade.js';   // v4.13：NPC 交易（随身摊 / 买卖 / 好感 / 邀请上车）
+import { NpcInteractSystem } from './npcinteract.js';   // v4.48：NPC 职业交互（28 类职业专属动作 + 城市动态情报）
 import { TerrorIndustry } from './terror.js';   // v4.14：T 组织产业网络（8 处据点）+ 支援呼叫（援军 / 补给 / 空投 / 火力覆盖）
 import { CopBuddySystem } from './copbuddy.js';   // v4.15：警察局 · 警员跟班派遣（山脊新城警察局东门外派遣亭 · F 申请 · 持枪跟班）
 import { SpeedoSystem, speedMulLabel } from './speedo.js';
@@ -414,18 +415,24 @@ async function boot() {
   G.trade.onInvite = (n) => { const r = G.npcs.inviteToVehicle(n); if (!r.ok) { G.hud.notify(r.why, 'warn'); G.sfx.play('deny', { vol: 0.5 }); } };
   G.trade.onDismount = (n) => { G.npcs.dismount(n); };
   G.trade.onClose = () => { if (G.active && !overlayOpen()) { hidePause(); tryLock(); } };   // 关闭交易面板 → 重新锁定鼠标
+  // —— v4.48：NPC 职业交互系统（不同职业不同交互方式：点餐/施舍/算卦/修车/治疗/治安/问路/情报…）——
+  G.npcinteract = new NpcInteractSystem({ player: G.player, hud: G.hud, sfx: G.sfx, items: G.items, map: G.map, npcs: G.npcs, trade: G.trade, police: G.police, vehicles: G.vehicles });
+  G.npcinteract.remote = G.remote; G.npcinteract.citylife = G.citylife;
+  G.npcs.interact = G.npcinteract;   // npc.js promptOf 委托：按职业显示专属提示
+  G.npcinteract.onClose = () => { if (G.active && !overlayOpen()) { hidePause(); tryLock(); } };
   // —— v4.14：T 组织产业网络 + 支援（K 面板；随单机 / 联机进入时 init）——
   G.terror = new TerrorIndustry({ scene: engine.scene, map: G.map, physics: G.physics, player: G.player, remote: G.remote, police: G.police, hud: G.hud, sfx: G.sfx, effects: G.effects, items: G.items, vehicles: G.vehicles,
-    isBusy: () => !!(G.trade && G.trade.isOpen) || !!(G.hud && (G.hud.buyOpen || G.hud.chatOpen)) || !!(G.items && G.items.anyOpen()) || !!(G.story && G.story.active && G.story.dialogue) || !!(G.quest && G.quest.active && G.quest.dialogue) });
+    isBusy: () => !!(G.trade && G.trade.isOpen) || !!(G.npcinteract && G.npcinteract.isOpen) || !!(G.hud && (G.hud.buyOpen || G.hud.chatOpen)) || !!(G.items && G.items.anyOpen()) || !!(G.story && G.story.active && G.story.dialogue) || !!(G.quest && G.quest.active && G.quest.dialogue) });
   G.terror.onClose = () => { if (G.active && !overlayOpen()) { hidePause(); tryLock(); } };
   // —— v4.15：警察局 · 警员跟班派遣（山脊新城警察局东门外派遣亭；随单机 / 联机进入时 init）——
   G.copbuddy = new CopBuddySystem({ scene: engine.scene, map: G.map, physics: G.physics, player: G.player, remote: G.remote, police: G.police, terror: G.terror, hud: G.hud, sfx: G.sfx, effects: G.effects,
-    isBusy: () => !!(G.trade && G.trade.isOpen) || !!(G.hud && (G.hud.buyOpen || G.hud.chatOpen)) || !!(G.items && G.items.anyOpen()) || !!(G.terror && G.terror.isOpen) });
+    isBusy: () => !!(G.trade && G.trade.isOpen) || !!(G.npcinteract && G.npcinteract.isOpen) || !!(G.hud && (G.hud.buyOpen || G.hud.chatOpen)) || !!(G.items && G.items.anyOpen()) || !!(G.terror && G.terror.isOpen) });
   G.copbuddy.onClose = () => { if (G.active && !overlayOpen()) { hidePause(); tryLock(); } };
   G.terror.extraHostiles = () => (G.copbuddy ? G.copbuddy.aliveRs() : []);   // v4.15：CT 阵营时 T 据点守卫会把警员跟班当成目标
   // —— v4.16：载具耐久 / 破碎 / 车窗分块 / 车内乘员可击杀（随 main 启动即套在全部载具与水上载具上）——
   G.vehdmg = new VehicleDamageSystem({ scene: engine.scene, map: G.map, physics: G.physics, player: G.player, remote: G.remote, vehicles: G.vehicles, npcs: G.npcs, police: G.police, hud: G.hud, sfx: G.sfx, effects: G.effects });
   G.player.vehdmg = G.vehdmg; G.vehicles.vehdmg = G.vehdmg;
+  if (G.npcinteract) { G.npcinteract.terror = G.terror; G.npcinteract.copbuddy = G.copbuddy; G.npcinteract.vehdmg = G.vehdmg; G.npcinteract.remote = G.remote; }   // v4.48：职业交互读取 T 产业 / 空投 / 支援 / 载具状态
   // —— v4.30：弹射物引擎 —— 火箭弹（RPG-7）/ 40mm 榴弹（M79）实时物理弹道 + 命中爆炸结算（爆炸伤害交给玩家结算，保持单机 / 联机一致）——
   G.projectiles = new ProjectileEngine({ engine, map: G.map, physics: G.physics, remote: G.remote, effects: G.effects, sfx: G.sfx, player: G.player,
     onExplode: (kind, x, y, z, def, p, info) => { if (G.player && G.player.explodeProjectile) G.player.explodeProjectile(kind, x, y, z, def, p, info); } });
@@ -529,7 +536,7 @@ async function boot() {
   G.doors = { near: (pos) => nearLockedDoor(pos || G.player.pos), open: openLockedDoor, use: tryUseLockedDoor };   // v2.3：调试 / 测试入口
   window.__CS3D = G;   // 调试入口
   G.tickFpsChip = tickFpsChip;
-  G.player.blocked = () => G.hud.buyOpen || G.hud.chatOpen || G.items.anyOpen() || (G.trade && G.trade.isOpen);
+  G.player.blocked = () => G.hud.buyOpen || G.hud.chatOpen || G.items.anyOpen() || (G.trade && G.trade.isOpen) || (G.npcinteract && G.npcinteract.isOpen);
 
   loadLanInfo();
   bindLanPanel();                    // v3.3：局域网联机平台面板（本机房间 / 发现的其他电脑 / 一键加入 / 手动地址）
@@ -638,7 +645,7 @@ function bindMenu() {
   $('btn-leave').addEventListener('click', (e) => { e.stopPropagation(); if (G.save && G.solo) G.save.autoSave(true, true); location.reload(); });
 }
 
-const overlayOpen = () => !!(G.hud && (G.hud.buyOpen || G.hud.chatOpen)) || !!(G.items && G.items.anyOpen()) || !!(G.trade && G.trade.isOpen) || !!(G.terror && G.terror.isOpen) || !!(G.copbuddy && G.copbuddy.isOpen);
+const overlayOpen = () => !!(G.hud && (G.hud.buyOpen || G.hud.chatOpen)) || !!(G.items && G.items.anyOpen()) || !!(G.trade && G.trade.isOpen) || !!(G.npcinteract && G.npcinteract.isOpen) || !!(G.terror && G.terror.isOpen) || !!(G.copbuddy && G.copbuddy.isOpen);
 // v2.2：玩家当前站在哪块空地（内城废弃工地 / 外城各区空地）
 const lotAt = (x, z) => { const ls = (G.map && G.map.lots) || []; for (const L of ls) if (x > L.x0 && x < L.x1 && z > L.z0 && z < L.z1) return L; return null; };
 
@@ -678,6 +685,7 @@ function bindWorldInput() {
     if (inInput) return;
     if (G.hud.chatOpen) return;
     if (G.trade && G.trade.isOpen) return;   // v4.13：交易面板打开时交给面板自己的按键处理（ESC / F 关闭）
+    if (G.npcinteract && G.npcinteract.isOpen) return;   // v4.48：职业交互面板打开时交给面板自己处理
     if (e.code === 'KeyI') {
       if (G.hud.buyOpen) return;
       e.preventDefault();
@@ -688,14 +696,14 @@ function bindWorldInput() {
     if (e.code === 'Space' && G.quest && G.quest.active && G.quest.dialogue) { e.preventDefault(); G.quest.interact(); return; }
     if (e.code === 'Space' && G.story && G.story.active && G.story.dialogue) { e.preventDefault(); G.story.interact(); return; }
     if (e.code === 'KeyH') {
-      if (G.hud.buyOpen || G.items.anyOpen() || (G.trade && G.trade.isOpen)) return;
+      if (G.hud.buyOpen || G.items.anyOpen() || (G.trade && G.trade.isOpen) || (G.npcinteract && G.npcinteract.isOpen)) return;
       e.preventDefault();
       G.items.quickHeal();
       return;
     }
     // v3.1：Z = 快捷使用功能道具（指南针 / 御空锁 / 抓钩 / 隐身 …；想用指定道具就在背包 I 里点它）
     if (e.code === 'KeyZ') {
-      if (G.hud.buyOpen || G.items.anyOpen() || G.hud.chatOpen || (G.trade && G.trade.isOpen)) return;
+      if (G.hud.buyOpen || G.items.anyOpen() || G.hud.chatOpen || (G.trade && G.trade.isOpen) || (G.npcinteract && G.npcinteract.isOpen)) return;
       e.preventDefault();
       G.items.quickFunc();
       return;
@@ -711,13 +719,13 @@ function bindWorldInput() {
       if (G.towerpro && G.towerpro.tryUse()) return;                              // v4.39：塔楼多楼层电梯（循环停靠）
       if (G.elevators && G.elevators.isElevators && elevatorTryUse(G.elevators)) return;   // v4.47：地铁/地下建筑电梯（呼梯 → 进轿厢 → 升降 → 出梯）
       if (G.stationlife && G.stationlife.tryUse()) return;   // v4.47：地铁站内交互（售票机/售货机/长椅/闸机/问询处/寄存柜…）
-      // v4.32：站在摊位前先与摊主 / 乞丐 / 艺人等街头职业 NPC 交互（距离不比塑料凳远时）
+      // v4.32：站在摊位前先与摊主 / 乞丐 / 艺人等街头职业 NPC 交互（距离不比塑料凳远时）；v4.48：打开职业交互面板
       {
         const jn = G.npcs && G.npcs.nearNpc;
-        if (jn && jn.job && G.trade && !jn.ride) {
+        if (jn && jn.job && G.npcinteract && !jn.ride) {
           const cl = G.citylife && G.citylife.near;
           const dC = cl ? Math.hypot(cl.p.x - G.player.pos.x, cl.p.z - G.player.pos.z) : 99;
-          if (G.npcs.nearDist <= dC + 0.4) { G.trade.open(jn); return; }
+          if (G.npcs.nearDist <= dC + 0.4) { G.npcinteract.open(jn); return; }
         }
       }
       if (G.citylife && G.citylife.tryUse()) return;                            // v4.6：城市生活交互（消防栓 / 长椅 / 躺椅 / 售货机 / 邮筒 / 电话亭 / 起身）
@@ -733,7 +741,11 @@ function bindWorldInput() {
       const v = G.vehicles.findNear(G.player);
       const nearNpc = G.npcs && G.npcs.nearNpc;
       const vd = v ? Math.hypot(v.rb.translation().x - G.player.pos.x, v.rb.translation().z - G.player.pos.z) : 99;
-      if (nearNpc && G.trade && G.npcs.nearDist <= vd) { G.trade.open(nearNpc); return; }   // v4.13：与路人 / 车内乘客交易（F）
+      if (nearNpc && G.npcinteract && G.npcs.nearDist <= vd) {   // v4.48：与 NPC 按职业交互（车内乘客仍走敲车窗交易）
+        if (nearNpc.ride && G.trade) { G.trade.open(nearNpc); return; }
+        G.npcinteract.open(nearNpc); return;
+      }
+      if (nearNpc && G.trade && G.npcs.nearDist <= vd) { G.trade.open(nearNpc); return; }
       if (v) { G.vehicles.enter(v); return; }
       const dr = nearLockedDoor(G.player.pos);                                  // v2.3：门禁卡刷开锁着的门
       if (G.services && G.services.tryUse()) return;                            // v2.8：在功能建筑柜台前办事（F）
@@ -742,7 +754,7 @@ function bindWorldInput() {
     }
     // v4.23：J = CT 城内警力支援（呼叫巡警跟班赶来支援 T 突袭 / 突发交火；非 CT 提示按 K）
     if (e.code === 'KeyJ' && !e.repeat) {
-      if (G.hud.buyOpen || G.items.anyOpen() || (G.trade && G.trade.isOpen) || (G.terror && G.terror.isOpen) || (G.copbuddy && G.copbuddy.isOpen)) return;
+      if (G.hud.buyOpen || G.items.anyOpen() || (G.trade && G.trade.isOpen) || (G.npcinteract && G.npcinteract.isOpen) || (G.terror && G.terror.isOpen) || (G.copbuddy && G.copbuddy.isOpen)) return;
       e.preventDefault();
       if (G.copbuddy && G.copbuddy.ctBackup) G.copbuddy.ctBackup();
       return;
@@ -793,7 +805,7 @@ function updatePrompt() {
   const el = G.items && G.items.elPrompt; if (!el) return;
   if (G.spec) { if (_lastPrompt !== '') { _lastPrompt = ''; el.classList.add('hidden'); } return; }   // v3.3：观战不显示交互提示
   const p = G.player; let txt = '';
-  if (G.hud.buyOpen || G.hud.chatOpen || G.items.anyOpen() || (G.trade && G.trade.isOpen) || (G.terror && G.terror.isOpen) || (G.copbuddy && G.copbuddy.isOpen)) txt = '';
+  if (G.hud.buyOpen || G.hud.chatOpen || G.items.anyOpen() || (G.trade && G.trade.isOpen) || (G.npcinteract && G.npcinteract.isOpen) || (G.terror && G.terror.isOpen) || (G.copbuddy && G.copbuddy.isOpen)) txt = '';
   else if (G.vehicles.active) txt = G.vehicles.promptText ? G.vehicles.promptText() : `${G.vehicles.active.name} · 下车`;
   else if (!p.alive) txt = '';
   else if (p.sit) txt = G.citylife && G.citylife.promptText ? G.citylife.promptText() : '按 F 起身';
@@ -831,7 +843,7 @@ function updatePrompt() {
     } else { const lot = lotAt(p.pos.x, p.pos.z); if (lot) txt = `空地 · ${lot.name || '废弃工地'}：按 V 打开搭建菜单（建筑材料 ×2 可搭掩体）`; }
   }
   // v3.1：有功能道具且当前无其他交互提示 → 提示 Z 键快捷使用
-  if (!txt && p.alive && !G.hud.buyOpen && !G.hud.chatOpen && !G.items.anyOpen() && !(G.trade && G.trade.isOpen) && !(G.terror && G.terror.isOpen) && !(G.copbuddy && G.copbuddy.isOpen) && !G.items.search && G.items.quickFuncName) {
+  if (!txt && p.alive && !G.hud.buyOpen && !G.hud.chatOpen && !G.items.anyOpen() && !(G.trade && G.trade.isOpen) && !(G.npcinteract && G.npcinteract.isOpen) && !(G.terror && G.terror.isOpen) && !(G.copbuddy && G.copbuddy.isOpen) && !G.items.search && G.items.quickFuncName) {
     const fn = G.items.quickFuncName(); if (fn) txt = `按 Z 使用功能道具：${fn}（背包 I 可选用其他道具）`;
   }
   if (txt === _lastPrompt) return;
@@ -872,6 +884,8 @@ function backToMenu(msg) {
   G.active = false; G.net = null; G.solo = false; G.myId = '';
   G.spec = false; document.body.classList.remove('spec-mode');
   if (G.spectator) { try { G.spectator.stop(); } catch (e) {} }
+  try { if (G.npcinteract) G.npcinteract.close(true); } catch (e) {}
+  try { if (G.trade) G.trade.close(); } catch (e) {}
   if (G.p2p) { try { G.p2p.closeAll(); G.p2p.setEnabled(false); } catch (e) {} G.p2p = null; }
   try { G.hud.hide(); } catch (e) {}
   $('hud').classList.add('hidden'); $('pause-overlay').classList.add('hidden');
@@ -1796,6 +1810,7 @@ function frame(now) {
     if (G.vehfx && cad2) G.vehfx.update(dt2, t);   // v4.41：载具加速动画（俯仰/侧倾/氮气火焰/轮胎烟/镜头 FOV），必须在 physics.update 之后（物理四元数已刷新）
     if (cad2) G.items.update(dt2, t);         // 搜刮容器标记旋转 + 最近容器检测 + 单人容器刷新
     if (G.trade && cad3) G.trade.update(dt3);   // v4.13：NPC 货摊补货 + 交易面板按钮状态刷新
+    if (G.npcinteract && cad3) G.npcinteract.update(dt3, t);   // v4.48：职业交互面板冷却刷新 + 环境职业行为（路口提醒 / 警察警告 / 摊贩吆喝）
     if (G.services && cad3) G.services.update(dt3);   // v2.8：功能区最近柜台检测
     if (G.stationlife && cad2) G.stationlife.update(dt2, t);   // v4.47：地铁站内交互就近判定
     if (G.citylife && cad2) G.citylife.update(dt2, t);
