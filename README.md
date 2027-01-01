@@ -5181,3 +5181,60 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 | 面板 / 输入 | F 打开面板、ESC 关闭；面板内切换「交易 / 货摊」入口正常；关闭后重新锁定鼠标；`NI_WARNS 0`、`PAGEERRORS 0` |
 | 实拍 | `v448-screenshots/`：见交付截图（职业互动面板 / 动态情报） |
 | 版本号 | 升 4.48：`server.js` / `package.json` / `package-lock.json` / `start.js` / `public/index.html` / `electron/main.js` / `electron/preload.js` |
+
+---
+
+## 七十七、v4.49 碰撞与视线 2.0（NPC 软阻力 · 镜头防穿墙 · AI 视野遮挡 · 碰撞网格化）
+
+> 本版解决三个「近距离交互」问题：NPC 像桩子一样把你卡死；贴着外墙能把墙看穿；隔着墙被对手凭空打死。顺手把碰撞查询从「全表线性扫描」换成空间网格，CPU 档也跑得动了。
+
+### 1. 玩家 ↔ NPC 软阻力（不再被卡住）
+
+- `npc.js` 新增 `resistMul(p)`：1.1 m 以外 1.0，0.40 m 以内最低 0.42×（smoothstep 平滑），`player.js` 的 `maxSpeed` 末尾乘上它 —— 撞到人不是瞬间停住，而是「顶着一股劲」往前挤，侧身即可过去。
+- 新增 `_softPush(dt, t, px, py, pz)`（每帧、在 NPC 循环前执行）：玩家靠近 0.9 m 内的**行走 NPC** 被以 0.6 + 玩家速度×0.18 m/s 推开，被墙挡住时沿墙侧滑，并置 `yieldT = 0.5~0.65s`。
+- `npc.js` 构造 / `init()` 重置 `navStats = { detours, skips, relocs, yields }`，可在控制台 `G.npcs.navStats` 观察。
+
+### 2. NPC 运动逻辑重写（不让路也能自己走出来）
+
+`_walkNpc` 全部重写：
+
+| 机制 | 行为 |
+| --- | --- |
+| 让行 `yieldT` | 被玩家顶到时减速让行（0.5~0.65s），玩家走到前方 1.7 m 内按叉积选侧向绕行，贴近 < 0.6 m 时短暂停步 |
+| 绕障 `n.detour` | 被墙 / 摊位挡住时左右试探 1.3 m、后退 1.1 m，选可行方向侧滑 0.85s |
+| 卡死跳点 | `frac < 0.35` 累计 `stuck`，`navT > 0.16s` 触发侧探；`stuck > 1.8s` 直接跳到下一路点 |
+| 重定位 | `stuck > 4.2s` 在环路 0.8 / 1.4 / 2.2 m 环上找无碰撞点落地 |
+
+### 3. 碰撞查询空间网格化（CPU 提速）
+
+- `map.js` 新增 `_ensureColGrid()`（6 m 格，数值键 `(cx+512)*1024+(cz+512)`，宽或深 > 30 m 的 352 个巨型盒单独放 `big`，共 5936 格；`addBox` 置 `_colDirty` 自动重建）。
+- `collideXZ` / `floorHeight` / `raycast` 全部改走网格（射线为网格 DDA，`guard < 600` 防死循环）。
+- 实测（v4.49 无头，25093 个碰撞盒）：`collideXZ` 200 次 4.1 ms vs 旧 279.9 ms（≈**68×**）；LOS 60 次 1.8 ms vs 70.6 ms（≈**39×**）；与旧算法在全部有效盒上 `colDiff = 0 / floorDiff = 0 / rayDiff = 0`。
+- `addBox` 新增**非法盒净化**：NaN / 字符串 / 反向边界直接忽略并带调用栈告警（仅打印前 6 条）。顺带修掉 `citylayout.js` 两处参数错位（立柱 `col(S, x, z, hw, h, 'metal')` 把材质当 `hz` 传入，z 边界被拼成 `"-128.32metal"`，即 17 个畸形盒的来源）。
+
+### 4. 镜头防穿墙（贴着墙不再看穿）
+
+- `map.js` 新增 `cameraPushOut(x, y, z, radius = 0.42)`：对邻近格 + big 桶做 2 轮最小平移推出（含 pyu / pyd 上下方向）。
+- `player.js`：相机写入前用 `camX/camY/camZ` 走一遍 `cameraPushOut(camX, camY, camZ, 0.42)`（条件：存活、非坐 / 非载具 / 非电梯 / 非乘骑 / 非第三人称俯卧），`engine.js` 近裁剪面 `0.06 → 0.03`。
+- 实测：贴外墙站立，相机 `clearToWall = 0.42`、`near = 0.03`；以前相机钻进空调机 / 窗台 / 腰线 / lintel 等外凸装饰网格后背面剔除看穿的问题消失。
+
+### 5. AI 隔墙不打人（掩体真的有用）
+
+- `story.js` / `quest.js`：敌人索敌循环在距离判定后加 `map.hasLOS(...)`，看不到就把 `en.cool` 抬到 0.5、清 `burst`、标 `noLos` 跳过；`_enemyFire` 开头用 `map.raycast(枪口 → 目标 len-0.3)`，命中则只出曳光 + 弹着点，不扣血。
+- `police.js _fireAt`、`terror.js _fireShot`、`copbuddy.js _shoot`：同样在开火瞬间做遮挡判定（被挡则 tracer + impact，不结算伤害）。
+- 实测：隔墙时 story / quest / police 伤害 0、terror 不开火；无遮挡时照常结算（story 目标 -100、police -57）。
+
+### 6. 无头测试与实拍（无头 Chromium + SwiftShader CPU 档）
+
+| 项目 | 结果 |
+| --- | --- |
+| 语法 | `node --check` map.js / npc.js / player.js / engine.js / citylayout.js 全过 |
+| 网格等价 | 25093 盒 · badN 17→0（已修源 + 净化）· big 352 · cells 5936 · colDiff/floorDiff/rayDiff 全 0 · collide 4.1ms vs 279.9ms · los 1.8ms vs 70.6ms |
+| NPC 行走 | 102 名行走 NPC：frozenCount = 0；navStats 例：detours 190 / skips 0 / relocs 0 / yields 0；实验室研究员位移 6.5m |
+| 软阻力 | `resistMul` 远处 1.0、贴身 0.42；`_softPush` moved 0.72m / yields 1；玩家 `enabled=true` 顶着行走 NPC 直走 140 帧：从 z=-21.6 走到 -30.94（位移 9.34m、passed=true、最小移速倍率 0.524、最近间距 0.59m、NPC 被挤开 2.57m 且继续走） |
+| 让路实拍模拟 | 玩家站到「路人」前进方向 3.6m 处，模拟 5.5s：NPC 绕行 2.7m 走开（detours +19 / yields 0 / gap 2.86m），未卡住 |
+| 镜头 | 贴墙 `clearToWall 0.42` · `near 0.03` · `pushed=true` |
+| 隔墙 | storyBlockedHp 0 / questBlockedHp 0 / policeBlockedHp 0 / terrorBlocked false；无遮挡对照 story -100 / police -57 / terror true |
+| 页面错误 | PAGEERRORS 0 |
+| 实拍 | `v449-screenshots/`：`01_npc_yield.png`（人行道上行走 NPC 贴身让行经过）· `02_wall_hug.png`（贴外墙视角：墙面完整不透视，相机被推到 0.42m 外） |
+| 版本号 | 升 4.49：`server.js` / `package.json` / `package-lock.json` / `start.js` / `public/index.html` / `electron/main.js` / `electron/preload.js` |

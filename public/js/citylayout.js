@@ -187,7 +187,7 @@ export function buildCityLayout(m) {
       const G_POST = [cylG(0.07, 0.07, 2.3, 6, -1.45, 1.15, R + 0.18), cylG(0.07, 0.07, 2.3, 6, 1.45, 1.15, R + 0.18)];
       addMesh(g, G_POST, MAT.metal, true, false);
       COLS.push({ x: -1.45, z: R + 0.18, hw: 0.2, h: 2.3 }); COLS.push({ x: 1.45, z: R + 0.18, hw: 0.2, h: 2.3 });
-      for (const c of COLS.slice(-2)) col(S, c.x, c.z, c.hw, c.h, 'metal');
+      for (const c of COLS.slice(-2)) col(S, c.x, c.z, c.hw, c.h, c.hz ?? c.hw, 'metal');
       m.radarRects.push({ x0: S.x - R, z0: S.z - R, x1: S.x + R, z1: S.z + R, type: 'park', accent: 'rgba(80,190,120,0.5)' });
       stats.parks++; site.r = R;
     }
@@ -240,7 +240,7 @@ export function buildCityLayout(m) {
       sg.position.set(0, 2.45, hd + 0.32); g.add(sg);
       const G_POST = [cylG(0.07, 0.07, 2.4, 6, -1.55, 1.2, hd + 0.28), cylG(0.07, 0.07, 2.4, 6, 1.55, 1.2, hd + 0.28)];
       addMesh(g, G_POST, MAT.metal, true, false);
-      col(S, -1.55, hd + 0.28, 0.2, 2.4, 'metal'); col(S, 1.55, hd + 0.28, 0.2, 2.4, 'metal');
+      col(S, -1.55, hd + 0.28, 0.2, 2.4, 0.2, 'metal'); col(S, 1.55, hd + 0.28, 0.2, 2.4, 0.2, 'metal');
       m.radarRects.push({ x0: S.x - hw, z0: S.z - hd, x1: S.x + hw, z1: S.z + hd, type: 'parking', accent: 'rgba(150,165,185,0.5)' });
       stats.parking++; site.r = hd;
     }

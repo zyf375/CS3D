@@ -214,9 +214,85 @@ export class GameMap {
 
   rnd() { this._seed = (this._seed * 16807) % 2147483647; return this._seed / 2147483647; }
   addBox(minX, minY, minZ, maxX, maxY, maxZ, mat, dyn = false) {
+    // v4.49：非法碰撞盒防护（NaN / 字符串 / 反向边界）—— 忽略并留一条带调用栈的告警，避免污染 collideXZ / raycast / 空间网格
+    if (!(typeof minX === 'number' && typeof minY === 'number' && typeof minZ === 'number' && typeof maxX === 'number' && typeof maxY === 'number' && typeof maxZ === 'number')
+        || !isFinite(minX + minY + minZ + maxX + maxY + maxZ) || minX > maxX || minY > maxY || minZ > maxZ) {
+      if ((this._badBoxWarn = (this._badBoxWarn || 0) + 1) <= 6) console.warn('[map] 非法碰撞盒已忽略', minX, minY, minZ, maxX, maxY, maxZ, mat, new Error('badbox').stack);
+      return { minX: 0, minY: 0, minZ: 0, maxX: 0, maxY: 0, maxZ: 0, mat, resist: 1, dyn, invalid: true, noRapier: true };
+    }
     const b = { minX, minY, minZ, maxX, maxY, maxZ, mat, resist: MAT_RESIST[mat] || 1, dyn };
     this.colliders.push(b);
+    this._colDirty = true;       // v4.49：碰撞盒空间网格失效，下次查询时重建
     return b;                    // v2.0：返回碰撞盒引用（可破坏模块要记住它）
+  }
+
+  /* ═══════════════ v4.49：碰撞盒空间网格加速（25k+ 碰撞盒 → 只测附近格子）═══════════════ */
+  _ensureColGrid() {
+    const g = this._colGrid;
+    if (g && !this._colDirty && g.len === this.colliders.length) return g;
+    const CELL = 6;
+    const ng = { cell: CELL, cells: new Map(), big: [], len: this.colliders.length, stamp: 0 };
+    const cols = this.colliders;
+    for (let i = 0; i < cols.length; i++) {
+      const b = cols[i];
+      const w = b.maxX - b.minX, d = b.maxZ - b.minZ;
+      if (w > 30 || d > 30) { ng.big.push(b); continue; }       // 巨型盒（地面 / 长桥）单独列，每次查询都测
+      const cx0 = Math.floor(b.minX / CELL), cx1 = Math.floor(b.maxX / CELL);
+      const cz0 = Math.floor(b.minZ / CELL), cz1 = Math.floor(b.maxZ / CELL);
+      for (let cx = cx0; cx <= cx1; cx++) for (let cz = cz0; cz <= cz1; cz++) {
+        const k = (cx + 512) * 1024 + (cz + 512); let a = ng.cells.get(k);
+        if (!a) { a = []; ng.cells.set(k, a); }
+        a.push(b);
+      }
+    }
+    this._colGrid = ng; this._colDirty = false;
+    return ng;
+  }
+  _pushXZ(pos, radius, height, stepUp, b) {       // 单个碰撞盒的水平推出（原 collideXZ 内循环）
+    if (b.maxY <= pos.y + stepUp) return;         // 可踩上去的矮台阶
+    if (b.minY >= pos.y + height) return;         // 头顶上方
+    if (pos.x < b.minX - radius || pos.x > b.maxX + radius || pos.z < b.minZ - radius || pos.z > b.maxZ + radius) return;
+    const cx = pos.x < b.minX ? b.minX : (pos.x > b.maxX ? b.maxX : pos.x);
+    const cz = pos.z < b.minZ ? b.minZ : (pos.z > b.maxZ ? b.maxZ : pos.z);
+    const dx = pos.x - cx, dz = pos.z - cz;
+    const d2 = dx * dx + dz * dz;
+    if (d2 >= radius * radius) return;
+    if (d2 > 1e-8) {
+      const d = Math.sqrt(d2), push = radius - d;
+      pos.x += dx / d * push; pos.z += dz / d * push;
+    } else {
+      const pxl = pos.x - b.minX, pxr = b.maxX - pos.x, pzl = pos.z - b.minZ, pzr = b.maxZ - pos.z;
+      const m = Math.min(pxl, pxr, pzl, pzr);
+      if (m === pxl) pos.x = b.minX - radius; else if (m === pxr) pos.x = b.maxX + radius;
+      else if (m === pzl) pos.z = b.minZ - radius; else pos.z = b.maxZ + radius;
+    }
+  }
+  // v4.49：镜头防穿墙 —— 把镜头（眼睛）从附近静态碰撞盒中沿最短方向推出（含上下），留出半径余量
+  cameraPushOut(x, y, z, radius = 0.42) {
+    const g = this._ensureColGrid(), CELL = g.cell;
+    for (let iter = 0; iter < 2; iter++) {
+      const st = ++g.stamp;
+      const cx0 = Math.floor((x - radius) / CELL), cx1 = Math.floor((x + radius) / CELL);
+      const cz0 = Math.floor((z - radius) / CELL), cz1 = Math.floor((z + radius) / CELL);
+      const apply = (b) => {
+        if (b._qs === st) return; b._qs = st;
+        if (x < b.minX - radius || x > b.maxX + radius || z < b.minZ - radius || z > b.maxZ + radius) return;
+        if (y < b.minY - radius || y > b.maxY + radius) return;
+        const pxl = x - (b.minX - radius), pxr = (b.maxX + radius) - x;
+        const pzl = z - (b.minZ - radius), pzr = (b.maxZ + radius) - z;
+        const pyu = (b.maxY + radius) - y, pyd = y - (b.minY - radius);
+        const m = Math.min(pxl, pxr, pzl, pzr, pyu, pyd);
+        if (m === pxl) x = b.minX - radius; else if (m === pxr) x = b.maxX + radius;
+        else if (m === pzl) z = b.minZ - radius; else if (m === pzr) z = b.maxZ + radius;
+        else if (m === pyu) y = b.maxY + radius; else y = b.minY - radius;
+      };
+      for (let cx = cx0; cx <= cx1; cx++) for (let cz = cz0; cz <= cz1; cz++) {
+        const cell = g.cells.get((cx + 512) * 1024 + (cz + 512)); if (!cell) continue;
+        for (let j = 0; j < cell.length; j++) apply(cell[j]);
+      }
+      for (let j = 0; j < g.big.length; j++) apply(g.big[j]);
+    }
+    return { x, y, z };
   }
 
   // v2.0：登记一个可破坏模块（box 碰撞盒、mesh 视觉、mat 材质、hp 生命）
@@ -1958,10 +2034,11 @@ export class GameMap {
     const idx = dir.x !== 0 ? 1 / dir.x : 1e30;
     const idy = dir.y !== 0 ? 1 / dir.y : 1e30;
     const idz = dir.z !== 0 ? 1 / dir.z : 1e30;
-    const cols = this.colliders;
-    for (let i = 0; i < cols.length; i++) {
-      const b = cols[i];
-      if (b.dyn) continue;                                 // 动态道具由 Rapier 物理世界负责射线
+    // v4.49：空间网格 DDA 遍历 —— 25k+ 碰撞盒只测射线经过的格子（+ 巨型盒），LOS / 子弹检测 CPU 大幅下降
+    const g = this._ensureColGrid(), CELL = g.cell;
+    const st = ++g.stamp;
+    const test = (b) => {
+      if (b.dyn || b._qs === st) return; b._qs = st;
       let t1 = (b.minX - ox) * idx, t2 = (b.maxX - ox) * idx;
       let tmin = t1 < t2 ? t1 : t2, tmax = t1 < t2 ? t2 : t1;
       let axis = 0;
@@ -1973,7 +2050,7 @@ export class GameMap {
       a = t1 < t2 ? t1 : t2; c = t1 < t2 ? t2 : t1;
       if (a > tmin) { tmin = a; axis = 2; }
       if (c < tmax) tmax = c;
-      if (tmax < tmin || tmin < 0.0005) continue;     // 不相交，或起点在盒内（忽略自身所在盒）
+      if (tmax < tmin || tmin < 0.0005) return;       // 不相交，或起点在盒内（忽略自身所在盒）
       if (tmin < best && tmin < maxDist) {
         best = tmin;
         const n = [0, 0, 0];
@@ -1983,6 +2060,25 @@ export class GameMap {
           mat: b.mat, thickness: Math.max(0.05, tmax - tmin), resist: b.resist, box: b,
         };
       }
+    };
+    for (let i = 0; i < g.big.length; i++) test(g.big[i]);
+    let cx = Math.floor(ox / CELL), cz = Math.floor(oz / CELL);
+    const stepX = dir.x > 0 ? 1 : (dir.x < 0 ? -1 : 0), stepZ = dir.z > 0 ? 1 : (dir.z < 0 ? -1 : 0);
+    const tDeltaX = dir.x !== 0 ? Math.abs(CELL * idx) : Infinity;
+    const tDeltaZ = dir.z !== 0 ? Math.abs(CELL * idz) : Infinity;
+    // 到下一格边界的射线参数（浮点误差 +1e-9 防止重复访问同一格）
+    let tMaxX = dir.x !== 0 ? ((dir.x > 0 ? (cx + 1) * CELL - ox : ox - cx * CELL) / Math.abs(dir.x)) : Infinity;
+    let tMaxZ = dir.z !== 0 ? ((dir.z > 0 ? (cz + 1) * CELL - oz : oz - cz * CELL) / Math.abs(dir.z)) : Infinity;
+    let tCur = 0, guard = 0;
+    const tStop = Math.min(maxDist, best);
+    while (tCur <= tStop && guard++ < 600) {
+      const cell = g.cells.get((cx + 512) * 1024 + (cz + 512));
+      if (cell) for (let j = 0; j < cell.length; j++) test(cell[j]);
+      if (best <= tCur + 1e-6) break;
+      if (tMaxX < tMaxZ) { tCur = tMaxX; tMaxX += tDeltaX; cx += stepX; }
+      else if (tMaxZ < Infinity) { tCur = tMaxZ; tMaxZ += tDeltaZ; cz += stepZ; }
+      else break;
+      if (stepX === 0 && stepZ === 0) break;
     }
     return hit;
   }
@@ -2017,26 +2113,21 @@ export class GameMap {
     s.closePath(); return s;
   }
   collideXZ(pos, radius, height, stepUp = 0.42) {
-    const cols = this.colliders;
+    const g = this._ensureColGrid(), CELL = g.cell;
     for (let iter = 0; iter < 2; iter++) {
-      for (let i = 0; i < cols.length; i++) {
-        const b = cols[i];
-        if (b.maxY <= pos.y + stepUp) continue;      // 可踩上去的矮台阶
-        if (b.minY >= pos.y + height) continue;      // 头顶上方
-        if (pos.x < b.minX - radius || pos.x > b.maxX + radius || pos.z < b.minZ - radius || pos.z > b.maxZ + radius) continue;
-        const cx = clamp(pos.x, b.minX, b.maxX), cz = clamp(pos.z, b.minZ, b.maxZ);
-        let dx = pos.x - cx, dz = pos.z - cz;
-        const d2 = dx * dx + dz * dz;
-        if (d2 >= radius * radius) continue;
-        if (d2 > 1e-8) {
-          const d = Math.sqrt(d2), push = radius - d;
-          pos.x += dx / d * push; pos.z += dz / d * push;
-        } else {
-          const pxl = pos.x - b.minX, pxr = b.maxX - pos.x, pzl = pos.z - b.minZ, pzr = b.maxZ - pos.z;
-          const m = Math.min(pxl, pxr, pzl, pzr);
-          if (m === pxl) pos.x = b.minX - radius; else if (m === pxr) pos.x = b.maxX + radius;
-          else if (m === pzl) pos.z = b.minZ - radius; else pos.z = b.maxZ + radius;
+      const st = ++g.stamp;
+      const cx0 = Math.floor((pos.x - radius) / CELL), cx1 = Math.floor((pos.x + radius) / CELL);
+      const cz0 = Math.floor((pos.z - radius) / CELL), cz1 = Math.floor((pos.z + radius) / CELL);
+      for (let cx = cx0; cx <= cx1; cx++) for (let cz = cz0; cz <= cz1; cz++) {
+        const cell = g.cells.get((cx + 512) * 1024 + (cz + 512)); if (!cell) continue;
+        for (let j = 0; j < cell.length; j++) {
+          const b = cell[j]; if (b._qs === st) continue; b._qs = st;
+          this._pushXZ(pos, radius, height, stepUp, b);
         }
+      }
+      for (let j = 0; j < g.big.length; j++) {
+        const b = g.big[j]; if (b._qs === st) continue; b._qs = st;
+        this._pushXZ(pos, radius, height, stepUp, b);
       }
     }
     if (this.island) this.constrainIsland(pos, 0.8);   // v2.2：岛屿边界（SDF 推回岛内），取代 v2.1 的 ±cityHalf 方形 clamp
@@ -2047,15 +2138,24 @@ export class GameMap {
   floorHeight(x, z, radius, feetY, step = 0.45) {
     // v2.5：地上（脚底 y ≥ -1.5）以地面 y=0 为底；地下（B1 及更深）以 -1e4 为底，只取碰撞盒顶面（地下楼板 / 台阶 / 平台都是碰撞盒）
     let floor = feetY > -1.5 ? 0 : -1e4;
-    const cols = this.colliders;
     const limit = feetY + step;
-    for (let i = 0; i < cols.length; i++) {
-      const b = cols[i];
-      if (b.maxY > limit || b.maxY <= floor) continue;
-      const cx = clamp(x, b.minX, b.maxX), cz = clamp(z, b.minZ, b.maxZ);
+    const g = this._ensureColGrid(), CELL = g.cell;
+    const st = ++g.stamp;
+    const cx0 = Math.floor((x - radius) / CELL), cx1 = Math.floor((x + radius) / CELL);
+    const cz0 = Math.floor((z - radius) / CELL), cz1 = Math.floor((z + radius) / CELL);
+    const test = (b) => {
+      if (b._qs === st) return; b._qs = st;
+      if (b.maxY > limit || b.maxY <= floor) return;
+      const cx = x < b.minX ? b.minX : (x > b.maxX ? b.maxX : x);
+      const cz = z < b.minZ ? b.minZ : (z > b.maxZ ? b.maxZ : z);
       const dx = x - cx, dz = z - cz;
       if (dx * dx + dz * dz < radius * radius) floor = b.maxY;
+    };
+    for (let cx = cx0; cx <= cx1; cx++) for (let cz = cz0; cz <= cz1; cz++) {
+      const cell = g.cells.get((cx + 512) * 1024 + (cz + 512)); if (!cell) continue;
+      for (let j = 0; j < cell.length; j++) test(cell[j]);
     }
+    for (let j = 0; j < g.big.length; j++) test(g.big[j]);
     return floor;
   }
 

@@ -2103,6 +2103,8 @@ export class Player {
     if (this.sit) maxSpeed = 0;
     if (this.charmUse && CHARM_MAP[this.charmUse.id]) maxSpeed *= (CHARM_MAP[this.charmUse.id].chargeSlow || 0.75);   // 蓄力时减速
     if (this.dash) maxSpeed = 0;                                                        // 冲刺期间由冲刺速度接管
+    // v4.49：NPC 不再硬挡 —— 挤过 NPC 时只施加软阻力（越贴近越慢，最低约 0.42×），行走 NPC 会让路
+    if (this.npcs && this.npcs.resistMul) maxSpeed *= this.npcs.resistMul(this);
 
     let f = 0, r = 0;
     if (canMove) {
@@ -2330,10 +2332,16 @@ export class Player {
     } else this.heartT = 0.2;
     const shake = this.effects.shake;
     const bobY = Math.sin(this.bobPhase * 2) * 0.028 * this.bobAmp - (legHurt ? Math.abs(Math.sin(this.bobPhase)) * 0.03 : 0);
+    // v4.49：贴墙防穿墙看 —— 镜头（眼睛）对静态碰撞盒做 0.42m 半径推出（盖住外墙空调机 / 窗台 / 腰线等无碰撞装饰件），配合近裁剪 0.03
+    let camX = this.pos.x, camY = this.pos.y + this.eyeH + bobY, camZ = this.pos.z;
+    if (this.map && this.map.cameraPushOut && this.alive && !this.sit && !this.inVehicle && !this.elevator && !this.ride && !this.aaman && this.pose !== 'prone' && this.pose !== 'supine') {
+      const cp = this.map.cameraPushOut(camX, camY, camZ, 0.42);
+      camX = cp.x; camY = cp.y; camZ = cp.z;
+    }
     this.camera.position.set(
-      this.pos.x + (Math.random() - 0.5) * shake * 0.05,
-      this.pos.y + this.eyeH + bobY + (Math.random() - 0.5) * shake * 0.05,
-      this.pos.z + (Math.random() - 0.5) * shake * 0.05
+      camX + (Math.random() - 0.5) * shake * 0.05,
+      camY + (Math.random() - 0.5) * shake * 0.05,
+      camZ + (Math.random() - 0.5) * shake * 0.05
     );
     const poseRoll = this.pose === 'prone' ? 0.10 : this.pose === 'supine' ? -0.16 : this.sit ? (this.sit.type === 'lounge' ? -0.08 : -0.025) : 0;   // v4.6：趴/仰躺/坐躺的镜头倾角
     this.camera.rotation.set(this.pitch + (Math.random() - 0.5) * shake * 0.02 + stPitch + kdPitch + (this.sit && this.sit.type === 'lounge' ? -0.10 : 0), this.yaw + (Math.random() - 0.5) * shake * 0.02 + stYaw, Math.sin(this.bobPhase) * 0.004 * this.bobAmp + (Math.random() - 0.5) * shake * 0.03 + (this.painRoll || 0) * this.painFx + limpRoll + stRoll + kdRoll + poseRoll);

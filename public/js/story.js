@@ -695,6 +695,18 @@ export class StorySystem {
     const mp = [en.rec.x, en.rec.y + 1.35 * (e.boss ? 1.2 : 1), en.rec.z];
     if (G.effects && G.effects.muzzleFlash) G.effects.muzzleFlash(mp, null, { size: e.boss ? 0.6 : 0.36, light: 9 });
     if (G.sfx && G.sfx.spatial) G.sfx.spatial(e.boss ? 'sniper' : (e.id % 2 ? 'rifle' : 'smg'), mp[0], mp[1], mp[2], { vol: 0.9, maxDist: 90 });
+    // v4.49：开火瞬间再验一次视线 —— 玩家躲到墙/掩体后，子弹打在墙上（有弹着点与曳光），不再隔墙穿人
+    if (G.map && G.map.raycast) {
+      const tx = p.pos.x, ty = p.pos.y + 1.25, tz = p.pos.z;
+      const ddx = tx - mp[0], ddy = ty - mp[1], ddz = tz - mp[2];
+      const len = Math.hypot(ddx, ddy, ddz) || 1;
+      const wh = G.map.raycast({ x: mp[0], y: mp[1], z: mp[2] }, { x: ddx / len, y: ddy / len, z: ddz / len }, len - 0.3);
+      if (wh) {
+        if (G.effects && G.effects.tracer) { try { G.effects.tracer(mp, wh.point); } catch (err) {} }
+        if (G.effects && G.effects.impact) { try { G.effects.impact(wh.point, wh.normal, wh.mat, 'bullet'); } catch (err) {} }
+        return;
+      }
+    }
     if (Math.random() < e.acc) {
       const p2 = G.player;
       if (!p2.alive) return;
@@ -799,6 +811,11 @@ export class StorySystem {
       const dx = p.pos.x - rec.x, dz = p.pos.z - rec.z, d = Math.hypot(dx, dz);
       const dy = Math.abs(p.pos.y - rec.y);
       if (d > e.range || dy > 3.0) { en.cool = Math.max(en.cool, 0.5); en.burst = 0; continue; }
+      // v4.49：视线被墙挡住 → 不隔墙发现玩家，不转身也不开火（等玩家露出墙体再反应）
+      if (G.map && G.map.hasLOS && !G.map.hasLOS(rec.x, rec.y + 1.35 * (e.boss ? 1.2 : 1), rec.z, p.pos.x, p.pos.y + 1.25, p.pos.z)) {
+        en.cool = Math.max(en.cool, 0.5); en.burst = 0; en.noLos = true; continue;
+      }
+      en.noLos = false;
       // 面向玩家
       const targetYaw = Math.atan2(-dx, -dz);
       let dyaw = targetYaw - rec.yaw; while (dyaw > Math.PI) dyaw -= Math.PI * 2; while (dyaw < -Math.PI) dyaw += Math.PI * 2;

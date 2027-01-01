@@ -722,6 +722,16 @@ export class PoliceSystem {
     const mx = ex + fx * 0.55, my = ey - 0.04, mz = ez + fz * 0.55;
     this.effects.muzzleFlash([mx, my, mz], { x: fx, y: 0.02, z: fz }, { size: 0.26, light: 10 });
     this.sfx.spatial('pistol', mx, my, mz, { vol: 0.95, maxDist: 90 });
+    // v4.49：开火瞬间校验视线 —— 目标躲到掩体后子弹打在墙上（不再隔墙命中玩家）
+    if (this.map && this.map.raycast) {
+      const ddx = tx - mx, ddy = ty - my, ddz = tz - mz; const flen = Math.hypot(ddx, ddy, ddz) || 1;
+      const wh = this.map.raycast({ x: mx, y: my, z: mz }, { x: ddx / flen, y: ddy / flen, z: ddz / flen }, flen - 0.3);
+      if (wh) {
+        this.effects.tracer([mx, my, mz], wh.point, 0xffd27a);
+        if (this.effects.impact) { try { this.effects.impact(wh.point, wh.normal, wh.mat, 'bullet'); } catch (err) {} }
+        return;
+      }
+    }
     const pspeed = s.vel ? Math.hypot(s.vel.x, s.vel.z) : 0;
     let chance = 0.64 - d * 0.011 - Math.min(0.24, pspeed * 0.035);
     if (s.inVehicle) chance *= 0.55;

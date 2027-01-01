@@ -12,6 +12,7 @@
  *  - v4.22：CPU 极速渲染 —— engine.js detectGPU() 自动识别软件渲染并默认切到 cpu 画质档；新建 public/js/cpufast.js（Standard/Phong → Lambert 降级、点光限流 3 盏、扫描跳过不可见子树）；新建 public/js/fastworld.js（静态合批按 40m 格子烘成顶点色大网格 + 大地图三角按格拆块 + 角色远近 LOD 替身（远景单网格、原模型移出场景图）+ 动态刚体道具融成单网格 + 可破坏墙件碎后重烘 + 小物件组/可破坏件/上层楼体距离与视锥剔除）；main.js 主循环在 cpu 档对重逻辑分频（2/3 帧一次，累加 dt）；culling.js cpu 档关闭自适应分辨率**
  *  - v4.23：毒品 / 戒断系统 + 掺毒假药 + CT 补偿 —— status.js 新增 high_coke / high_meth / high_heroin / withdraw / nausea 与 DRUGS 表；items.js 新增可卡因 / 冰毒 / 海洛因 / 纳洛酮 / 掺毒止痛药（按阵营显示：T 识破 ⚠，CT 伪装成普通止痛药），T 产业楼室内加黑帮补给柜；player.js 毒瘾窗口 / 戒断到期（恶心 · 眩晕 · 掉血）· 复吸缓解 · CT 制式火力（伤害 +15% / 射速 +10% / 备弹 +40%）；copbuddy.js CT 城内警力支援（按 J 呼叫巡警跟班，最多 4 名）
  *  - v4.35：换弹动作与人物动作大升级 —— 第一人称新增 reloadanim.js（双臂持枪 + 按枪型分阶段换弹：步枪/狙击/冲锋枪/手枪抽匣→取新匣→推入→拍匣底→拉栓/套筒；霰弹逐发装填 + 泵动；RPG 装火箭弹；M79 折管装 40mm 榴弹；双持手枪下压交替；弹匣为真独立模型并从枪身弹出掉落；切枪旋转、冲刺倾枪、横移侧倾、蹲姿内收、落地缓冲）· 第三人称人物动作 2.0（remote.js _animateChar：基于位移速度的步态步频/摆腿/髋部起伏/躯干反向扭转/冲刺腾空摆臂，冲刺前倾、蹲姿、腾空/落地缓冲、换弹（flags bit5 左手摸匣→装匣→拉栓 + 枪身倾斜下压）、瞄准（bit6 双臂收拢）、开枪后坐 onShot()、转向侧倾、待机呼吸、头部随俯仰；server.js flags 掩码 0x3f→0x7f）
+ *  - v4.49：碰撞与视线 2.0 —— NPC 不再当路障：玩家 ↔ 行走 NPC 改为软阻力（1.1m 内线性降到 0.42× 移速，可侧身挤过）；NPC 运动逻辑重写（玩家挡路自动侧绕 / 让行、遇阻 0.16s 探测左右绕行、累计卡死 1.8s 跳路点 / 4.2s 重定位，navStats 统计）；碰撞查询空间网格化（collideXZ/floorHeight/raycast 6m 网格，实测 collideXZ 68×、LOS 39× 提速）；镜头防穿墙（cameraPushOut 0.42m + 近裁剪 0.03，贴外墙不再钻进空调机/窗台/腰线网格看穿）；AI 隔墙不打人（story/quest/police/terror/copbuddy 全部加 raycast 遮挡校验）；修复 citylayout 两处碰撞盒参数错位（金属立柱 z 边界变 NaN 字符串）
  *  - v4.48：城市逻辑 2.0 · NPC 职业交互 —— 新建 public/js/npcinteract.js（NpcInteractSystem：29 种职业原型 / 70+ 专属交互：煎饼烤串奶茶水果摊点餐加料、摊贩闻花香翻旧书、乞丐施舍打听消息回赠旧铜板、街头艺人点歌打赏、擦鞋匠擦鞋、卖报人买报看动态头条、算命先生算卦赠幸运护符、画师画像、摄影师拍照、交通协管问路发水讲路况、快递员问路饮料、遛狗人撸狗问路、交警自首缴罚/查通缉/呼叫 CT 警力支援/治安情报、军人领口粮敬礼、保安调看监控扫武装目标、医生急救体检、药师咨询解毒剂止痛药、学者情报分析/风物讲解、机修师按耐久修车/查车况、厨师热汤套餐、店员/银行柜员/驿站志愿者分身份互动、邮局寄明信片包裹、健身教练体能训练拉伸、学生零食八卦、司机路况闲聊、工人问路歇脚、彩票站刮彩票、网吧歇脚、市民问候带路；问路/地铁到站/空投/产业/通缉/监控/头条/卦象全部读取真实城市状态；面板复用交易样式并保留货摊交易与招呼上车入口；街头职业 NPC 环境反应（协管对超速喊话、警察通缉喊话、摊主吆喝、乞丐讨钱）
  *  - v4.47：地铁站与地下建筑 2.0 —— 修复地铁入口阶梯被整岛地面挤出体 / 误摆电话亭遮挡（map.js land 挖洞 + inUgHole 拦截 + _clearHoleObstacles 清理）；地下楼层改为「楼梯 + 电梯」并行：新建 public/js/elevators.js（10 台玻璃井道电梯：6 座地面入口无障碍电梯、B1⇄B2 换乘电梯、B2⇄B3 实验电梯、B1 东地下街⇄B3 深井电梯、B3 泵房⇄B4 拆降机，呼梯/开门/进轿厢/关门/升降/到站/出梯状态机 + InstancedMesh 门扇 + Canvas 楼层显示器 + 合成叮咚/电机音）；underground.js 挖井道洞/楼板洞/天花板洞 + B1 连廊 + B3→B4 通廊；玻璃亭入口模型升级（门廊横梁 / 盲道警示带 / 踏步防滑条与踏步灯 / 立式线路图导览屏）；B2 中央换乘站与 4 座中途站候车厅升级（售票/售货吊牌 / 行李寄存柜 / 天花格栅灯阵 / 站台引导地灯）并全交互化：新建 public/js/stationlife.js 接管 76 处站内设备（售票机购票→闸机检票、售货机回血、垃圾桶、消火栓箱、候车长椅、问询处、发车信息屏、广告灯箱、站台大钟、线路图、寄存柜）；player.js 支持地下多层座椅高度。
  *  - v4.46：枪声引擎 & 枪械专属音色 —— audio.js 新增 GUN_PROFILES（42 把枪各一套独立音色：锐度瞬态 / 爆裂噪声 / 中频枪身 / 低频冲击 / 超低频 / 低频+空气双余响 / 金属泛音 / 机械回弹，消音器专用低闷「噗」声），_gun() 逐发随机 ±1.5% 音高 + 立体声抖动；weapons.js 42 把枪 sound 改为唯一 gs_<id>，远端开火（main.js）同步走专属音色；保留 GUN_ALIAS 兼容旧分类名并修复 smg_sd 缺失（原来落入 default）。
@@ -89,7 +90,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { LanDiscovery, lanIPs, lanInfos, lanBroadcasts } = require('./lan-discovery');
 
-const VERSION = '4.48';
+const VERSION = '4.49';
 const PORT = parseInt(process.env.PORT || '8090', 10);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const TICK_MS = 50;               // 20Hz 逻辑帧

@@ -1,7 +1,7 @@
 {
   "name": "cs3d-lan",
-  "version": "4.48.0",
-    "description": "CS3D · 局域网 3D 反恐精英 v4.48 城市逻辑 2.0 · NPC 职业交互（29 类职业原型 · 70+ 专属互动 · 城市动态情报）",
+  "version": "4.49.0",
+    "description": "CS3D · 局域网 3D 反恐精英 v4.49 碰撞与视线 2.0 · NPC 软阻力 + 镜头防穿墙 + AI 视野遮挡",
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",

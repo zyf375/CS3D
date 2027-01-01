@@ -58,7 +58,7 @@ export class Engine {
     this.scene.fog = new THREE.FogExp2(0xc9b48e, 0.0017);   // v2.1：指数雾；v2.7 世界扩到 960m，雾密度 0.0021 → 0.0017（仍能看清 300~420m，远处自然淡出）
     this._fogDensity = 0.0017;
 
-    this.camera = new THREE.PerspectiveCamera(75, this.width / this.height, 0.06, 1500);   // v2.1：远裁剪拉到 1500m（远景天际线）
+    this.camera = new THREE.PerspectiveCamera(75, this.width / this.height, 0.03, 1500);   // v4.49：近裁剪 0.06 → 0.03（贴墙时不再近裁穿墙）  // v2.1：远裁剪拉到 1500m（远景天际线）
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);   // 第一人称武器模型挂在相机下面
 

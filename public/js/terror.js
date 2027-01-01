@@ -315,6 +315,16 @@ export class TerrorIndustry {
     const mx = fromX + fx * 0.55, my = fromY + fy * 0.55, mz = fromZ + fz * 0.55;
     if (this.effects && this.effects.muzzleFlash) this.effects.muzzleFlash([mx, my, mz], { x: fx, y: fy, z: fz }, { size: 0.28, light: 9 });
     if (this.sfx && this.sfx.spatial) this.sfx.spatial(opts.sound || 'rifle', mx, my, mz, { vol: opts.vol || 0.85, maxDist: 95 });
+    // v4.49：隔墙不打人 —— 射线先打中墙就只留弹着点与曳光，不结算伤害
+    if (this.map && this.map.raycast) {
+      const ddx = tx - mx, ddy = ty - my, ddz = tz - mz; const len2 = Math.hypot(ddx, ddy, ddz) || 1;
+      const wh = this.map.raycast({ x: mx, y: my, z: mz }, { x: ddx / len2, y: ddy / len2, z: ddz / len2 }, len2 - 0.3);
+      if (wh) {
+        if (this.effects && this.effects.tracer) { try { this.effects.tracer([mx, my, mz], wh.point, 0xffd27a); } catch (err) {} }
+        if (this.effects && this.effects.impact) { try { this.effects.impact(wh.point, wh.normal, wh.mat, 'bullet'); } catch (err) {} }
+        return false;
+      }
+    }
     const hit = Math.random() < opts.chance;
     let hx, hy, hz;
     if (hit) { hx = tx; hy = ty; hz = tz; }

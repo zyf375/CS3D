@@ -532,6 +532,16 @@ export class CopBuddySystem {
     if (this.effects && this.effects.muzzleFlash) this.effects.muzzleFlash([mx, my, mz], { x: fx, y: 0.02, z: fz }, { size: 0.26, light: 9 });
     if (this.sfx && this.sfx.spatial) this.sfx.spatial('pistol', mx, my, mz, { vol: 0.9, maxDist: 90 });
     this.stats.shots++;
+    // v4.49：隔墙不打人 —— 开火瞬间验一次视线，被墙挡住就只留弹着点
+    if (this.map && this.map.raycast) {
+      const ddx = tx - mx, ddy = ty - my, ddz = tz - mz; const flen = Math.hypot(ddx, ddy, ddz) || 1;
+      const wh = this.map.raycast({ x: mx, y: my, z: mz }, { x: ddx / flen, y: ddy / flen, z: ddz / flen }, flen - 0.3);
+      if (wh) {
+        if (this.effects && this.effects.tracer) this.effects.tracer([mx, my, mz], wh.point, 0x8fd0ff);
+        if (this.effects && this.effects.impact) { try { this.effects.impact(wh.point, wh.normal, wh.mat, 'bullet'); } catch (err) {} }
+        return;
+      }
+    }
     const chance = clamp(0.46 - d * 0.008, 0.14, 0.46);
     const hit = Math.random() < chance;
     let hx, hy, hz;

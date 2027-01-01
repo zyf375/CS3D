@@ -408,6 +408,7 @@ async function boot() {
   G.npcs = new NpcSystem(G.remote, G.player, G.police, G.hud, G.sfx, G.map);
   G.npcs.items = G.items;   // v2.2：击杀 NPC → 生成可搜刮尸体
   G.npcs.folk = G.streetfolk;   // v4.32：街头职业点位（init 时生成对应 NPC）
+  G.player.npcs = G.npcs;   // v4.49：玩家移动时向 NPC 系统查软阻力（不硬挡，挤过只减速）
   // —— v4.13：NPC 交易系统 + NPC 上车（乘员）——
   G.trade = new TradeSystem(G.player, G.hud, G.items, G.sfx);
   G.npcs.vehicles = G.vehicles; G.npcs.trade = G.trade;

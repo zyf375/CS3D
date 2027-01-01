@@ -33,6 +33,7 @@ export class NpcSystem {
     this._hailT = 0;
     this.folk = null;      // v4.32：streetfolk.js（main.js 注入）
     this.far2 = 72 * 72; this.farEvery = 3;   // v4.36：远处行人 LOD 半径平方 / 步进分频（main.applyRender 按画质覆盖）
+    this.navStats = { detours: 0, skips: 0, relocs: 0, yields: 0 };   // v4.49：NPC 绕障 / 脱困 / 让路 统计（测试与调试）
   }
 
   /* 清掉旧 NPC，按地图点位（map.npcSpots）+ 街头路线重新生成 */
@@ -105,6 +106,7 @@ export class NpcSystem {
     }
     for (const n of this.npcs) { n.ride = null; n.board = null; n.rideCd = 0; n._nearVeh = null; }   // v4.13：乘员 / 上车状态
     this.nearNpc = null; this.nearDist = 99; this._hailT = 0;
+    this.navStats = { detours: 0, skips: 0, relocs: 0, yields: 0 };   // v4.49
   }
 
   _add(id, name, x, y, z, yaw, styleIdx, styleStr) {
@@ -138,6 +140,7 @@ export class NpcSystem {
     const px = playerPos ? playerPos.x : 0, py = playerPos ? playerPos.y : 0, pz = playerPos ? playerPos.z : 0;
     const farR2 = this.far2 || 72 * 72, fe = this.farEvery || 3;   // v4.36：远处行人半径 / 步进分频随画质（CPU 档 30m · 1/5 频）
     const lodEvery = (this._lodTick % fe) === 0;
+    this._softPush(dt, t, px, py, pz);   // v4.49：玩家挤到行走 NPC 身上 → NPC 让路（软碰撞，不硬挡玩家）
     for (const n of this.npcs) {
       const r = n.r;
       if (n.ride) { if (r.alive) this._rideFrame(n, dt, t); else this._leaveRide(n, false); continue; }   // v4.13：乘员跟随载具（不受距离 LOD）
@@ -396,34 +399,156 @@ export class NpcSystem {
     for (const p of v.passengers.slice()) if (p.n) this._leaveRide(p.n, true);
   }
 
+  /* ══════════════ v4.49：玩家 ↔ NPC 软碰撞（只给阻力，不硬挡；行走 NPC 主动让路） ══════════════ */
+  // 玩家侧：与 NPC 重叠越多移速越低（1 → 0.42×），永不阻挡（player.update 每帧乘到 maxSpeed 上）
+  resistMul(p) {
+    if (!p || !p.alive || p.inVehicle || !this.npcs || !this.npcs.length) return 1;
+    const px = p.pos.x, py = p.pos.y, pz = p.pos.z;
+    let mul = 1;
+    for (let i = 0; i < this.npcs.length; i++) {
+      const n = this.npcs[i], r = n.r;
+      if (!r.alive || n.ride || n.board) continue;
+      if (Math.abs((r.y || 0) - py) > 1.8) continue;
+      const dx = n.x - px, dz = n.z - pz; const d2 = dx * dx + dz * dz;
+      if (d2 > 1.1 * 1.1) continue;
+      const d = Math.sqrt(d2);
+      let k = 1 - Math.min(1, Math.max(0, (d - 0.40) / 0.70));   // 0.40m 内满阻力，1.10m 外无阻力
+      k = k * k * (3 - 2 * k);
+      const m = 1 - 0.58 * k;                                    // 最低 0.42×
+      if (m < mul) mul = m;
+    }
+    return mul;
+  }
+  // NPC 侧：玩家贴上来时，行走 NPC 被轻轻挤开 / 沿墙侧滑让路；静止职业 NPC 原地不动（玩家只受阻力，可擦身而过）
+  _softPush(dt, t, px, py, pz) {
+    const p = this.player; if (!p || !p.alive || p.inVehicle) return;
+    const psp = p.vel ? Math.hypot(p.vel.x, p.vel.z) : 0;
+    for (let i = 0; i < this.npcs.length; i++) {
+      const n = this.npcs[i];
+      if (n.kind !== 'walk' || n.ride || n.board) continue;
+      const r = n.r; if (!r.alive) continue;
+      if (Math.abs((r.y || 0) - py) > 1.8) continue;
+      let dx = n.x - px, dz = n.z - pz; const d = Math.hypot(dx, dz);
+      if (d > 0.95) continue;
+      if (!(n.yieldT > 0)) { n.yieldT = 0.65; this.navStats.yields++; }
+      n.yieldT = Math.max(n.yieldT, 0.5);
+      if (d < 1e-4) { dx = Math.cos(n.phase || 0); dz = Math.sin(n.phase || 0); } else { dx /= d; dz /= d; }
+      const sp = 0.6 + Math.min(1.5, psp * 0.18);   // 玩家越快，NPC 让得越快
+      const step = sp * dt;
+      const pos = { x: n.x + dx * step, y: r.y, z: n.z + dz * step };
+      if (this.map.collideXZ) this.map.collideXZ(pos, 0.34, 1.75, 0.42);
+      let mx = pos.x - n.x, mz = pos.z - n.z;
+      if (mx * mx + mz * mz < (step * 0.35) * (step * 0.35)) {   // 背后是墙 → 沿墙侧滑让开
+        const sx = -dz, sz = dx;
+        let bx = 0, bz = 0, bd = 0;
+        for (const s of [1, -1]) {
+          const q = { x: n.x + sx * s * step * 1.6, y: r.y, z: n.z + sz * s * step * 1.6 };
+          if (this.map.collideXZ) this.map.collideXZ(q, 0.34, 1.75, 0.42);
+          const mv = Math.hypot(q.x - n.x, q.z - n.z);
+          if (mv > bd) { bd = mv; bx = q.x - n.x; bz = q.z - n.z; }
+        }
+        if (bd > 0.001) { mx = bx; mz = bz; }
+      }
+      if (mx === 0 && mz === 0) continue;
+      n.x += mx; n.z += mz; r.x = n.x; r.z = n.z;
+      r.group.position.x = n.x; r.group.position.z = n.z;
+    }
+  }
+
   _walkNpc(n, dt, t) {
-    const r = n.r;
+    const r = n.r, map = this.map;
+    if (n.yieldT > 0) n.yieldT = Math.max(0, n.yieldT - dt);
     if (n.pause > 0) { n.pause -= dt; r.flags = 0; r.yaw += Math.sin(t * 0.7 + n.phase) * 0.006; r.group.rotation.y = r.yaw; return; }
     const [tx, tz] = n.path[n.pi];
     let dx = tx - n.x, dz = tz - n.z; const d = Math.hypot(dx, dz);
     if (d < 0.4) {
-      n.pi = (n.pi + 1) % n.path.length;
+      n.pi = (n.pi + 1) % n.path.length; n.stuck = 0; n.detour = null; n.navT = 0;
       if (Math.random() < 0.2) n.pause = 1.2 + Math.random() * 2.8;
       return;
     }
     dx /= d; dz /= d;
+
+    /* v4.49：NPC 运动逻辑 2.0 —— ① 主动避让玩家 ② 撞墙后侧向探测绕障 ③ 长时间卡死跳过路点 / 就近脱困 */
+    // ① 玩家在前方 1.7m 内：向远离玩家的一侧绕行；几乎贴上时停半步让玩家先过
+    const p = this.player;
+    if (p && p.alive && !p.inVehicle && Math.abs((p.pos.y || 0) - (r.y || 0)) < 1.8) {
+      const pdx = p.pos.x - n.x, pdz = p.pos.z - n.z, pd = Math.hypot(pdx, pdz);
+      if (pd < 1.7) {
+        const ahead = pdx * dx + pdz * dz;
+        if (ahead > -0.1) {
+          const cross = dx * pdz - dz * pdx;          // >0 玩家在左 → 往右让
+          const side = cross >= 0 ? -1 : 1;
+          const k = 1 - pd / 1.7;                     // 越近让得越多
+          const sx = -dz * side, sz = dx * side;
+          dx = dx * (1 - 0.5 * k) + sx * (0.95 * k); dz = dz * (1 - 0.5 * k) + sz * (0.95 * k);
+          const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+          if (pd < 0.6) n.pause = Math.max(n.pause, 0.12);
+        }
+      }
+    }
+    // ② 已查出的绕障方向：沿侧向滑一小段再回路线
+    if (n.detour && n.detour.t > 0) {
+      n.detour.t -= dt;
+      dx = dx * 0.3 + n.detour.dx * 0.7; dz = dz * 0.3 + n.detour.dz * 0.7;
+      const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+    }
     const step = Math.min(n.speed * dt, d);
     const pos = { x: n.x + dx * step, y: r.y, z: n.z + dz * step };
-    this.map.collideXZ(pos, 0.36, 1.75, 0.42);
+    map.collideXZ(pos, 0.36, 1.75, 0.42);
     const moved = Math.hypot(pos.x - n.x, pos.z - n.z);
+    const frac = step > 1e-6 ? moved / step : 0;
     n.x = pos.x; n.z = pos.z; r.x = pos.x; r.z = pos.z;
     const wantYaw = Math.atan2(-dx, -dz);
-    let dy = wantYaw - r.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
-    r.yaw += dy * Math.min(1, dt * 6);
-    if (this.map.floorHeight) {
+    let dyaw = wantYaw - r.yaw; while (dyaw > Math.PI) dyaw -= Math.PI * 2; while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    r.yaw += dyaw * Math.min(1, dt * 6);
+    if (map.floorHeight) {
       // v2.5：不能用 `|| 0` —— 地下楼层是负值（B1 -4 / B2 -10 / B3 -16 / B4 -22）；找不到楼板（-1e4）时保持原高度
-      const fy = this.map.floorHeight(n.x, n.z, 0.3, r.y + 0.45);
+      const fy = map.floorHeight(n.x, n.z, 0.3, r.y + 0.45);
       if (fy > -1000) { r.y = fy; n.y = fy; }
     }
     r.group.position.set(r.x, r.y, r.z); r.group.rotation.y = r.yaw;
-    const frac = step > 1e-6 ? moved / step : 0;
+    // ③ 卡住 → 左右探测绕障 / 后退；持续卡死 → 跳过路点 / 环上找可行走点脱困
+    if (frac < 0.35) {
+      n.stuck = (n.stuck || 0) + dt;
+      if (!(n.detour && n.detour.t > 0)) {
+        n.navT = (n.navT || 0) + dt;
+        if (n.navT > 0.16) {
+          n.navT = 0;
+          const probe = (ux, uz, dist) => { const q = { x: n.x + ux * dist, y: r.y, z: n.z + uz * dist }; map.collideXZ(q, 0.36, 1.75, 0.42); return Math.hypot(q.x - n.x, q.z - n.z); };
+          const lx = -dz, lz = dx;                    // 前进方向左侧
+          const L = probe(lx, lz, 1.3), Rr = probe(-lx, -lz, 1.3), B = probe(-dx, -dz, 1.1);
+          if (Math.max(L, Rr) > 0.5) {
+            const s = L >= Rr ? 1 : -1;
+            n.detour = { dx: lx * s, dz: lz * s, t: 0.85 };
+            this.navStats.detours++;
+          } else if (B > 0.35) {
+            n.detour = { dx: -dx, dz: -dz, t: 0.5 };
+            this.navStats.detours++;
+          }
+        }
+      }
+      if (n.stuck > 1.8 && !(n.detour && n.detour.t > 0)) {
+        n.pi = (n.pi + 1) % n.path.length; n.stuck = 0; n.pause = 0.35; n.detour = null;
+        this.navStats.skips++;
+      } else if (n.stuck > 4.2) {
+        // 顽固卡死（死角 / 路点被挡在墙里）：在 0.8~2.2m 环上找一个完全可行的落点挪出来
+        let best = null, bd = 0;
+        for (let a = 0; a < 12; a++) {
+          const ang = a / 12 * Math.PI * 2, ux = Math.cos(ang), uz = Math.sin(ang);
+          for (const rr of [0.8, 1.4, 2.2]) {
+            if (rr <= bd) continue;
+            const q = { x: n.x + ux * rr, y: r.y, z: n.z + uz * rr };
+            const ox = q.x, oz = q.z;
+            map.collideXZ(q, 0.36, 1.75, 0.42);
+            if (Math.hypot(q.x - ox, q.z - oz) < 0.06) { bd = rr; best = { x: q.x, z: q.z }; }
+          }
+        }
+        if (best) { n.x = best.x; n.z = best.z; }
+        n.stuck = 0; n.pause = 0.3; n.detour = null; n.navT = 0;
+        this.navStats.relocs++;
+      }
+    } else { n.stuck = Math.max(0, n.stuck - dt * 2); n.navT = 0; }
     r.flags = frac > 0.25 ? 8 : 0;
-    if (frac < 0.3) { n.stuck += dt; if (n.stuck > 0.7) { n.pi = (n.pi + 1) % n.path.length; n.stuck = 0; n.pause = 0.5; } } else n.stuck = 0;
   }
 
   // 姿态修正（在 remote.update 之后调用，覆盖其写入的腿 / 手臂角度）
