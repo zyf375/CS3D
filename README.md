@@ -4117,4 +4117,4 @@ v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 Capsu
 
 ### 5. 版本号（5 处）
 
-`server.js` 顶注释 + `VERSION = '4.31'` → `package.json` `"version": "4.31.0"` + description → `start.js` 头注释 + 兜底 `'4.31'` → `public/index.html` 第 37 行 tagline 与 footer → 本 README 第五十九章（上版 4.30 第六……第五十八章）。
+`server.js` 顶注释 + `VERSION = '4.31'` → `package.json` `"version": "4.31.0"` + description → `start.js` 头注释 + 兜底 `'4.31'` → `public/index.html` 第 37 行 tagline 与 footer → 本 README 第五十九章（上一版 v4.30 为第五十八章）。
