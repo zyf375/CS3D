@@ -7,7 +7,7 @@
 //   · K 键面板呼叫支援（消耗支援点 + 冷却）：
 //       弹药补给 / 战地医疗 / 武装援军 ×3（跟随玩家·自动对警开火）/ 军火空投箱（F 拾取 AK-47 + 防弹板）/ 火力覆盖（迫击炮砸警）
 //   · 据点守卫会保护己方：玩家是 T 且被通缉时，据点 60m 内的守卫自动向靠近的警察/警车开火（不涨通缉）
-//   · 玩家选 CT 阵营时可突袭据点：守卫敌对射击玩家，走近核心按 F 破坏（产业瘫痪 → 停产停支援，15 秒后自修复）
+//   · 玩家选 CT 阵营时可突袭据点：守卫敌对射击玩家，走近核心按 F 破坏（产业瘫痪 → 停产停支援 → 5 分钟后抢修恢复，DOWN_RECOVER = 300s）
 // 接口：main.js → G.terror = new TerrorIndustry({...});  init() / stop() / update(dt,t) / tryUse() / promptText() / callSupport(id) / addRep(kind)
 // ═══════════════════════════════════════════════════════════
 import * as THREE from 'three';
@@ -16,6 +16,7 @@ import { buildIndustryBuilding, IND_CORE_L } from './indbuilding.js';
 
 const FONT = '"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",system-ui,sans-serif';
 const TAU = Math.PI * 2;
+const DOWN_RECOVER = 300;   // v4.27：T 产业核心被打瘫后的抢修恢复时间（秒）= 5 分钟（期间停产停支援，到点自动恢复满血）
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
@@ -377,7 +378,7 @@ export class TerrorIndustry {
     const heatMul = wanted ? 1.25 : 1.0;           // 被通缉期间全城混乱：支援点 +25%
     let inc = 0, sup = 0;
     for (const ind of this.industries) {
-      if (ind.down) { ind.downT += span; if (ind.downT >= 15) { ind.down = false; ind.downT = 0; ind.hp = ind.hpMax; this._setIndustryLook(ind, true); if (this.hud && this.hud.notify) this.hud.notify(`🏭 「${ind.name}」已抢修恢复运转`, 'info'); } continue; }
+      if (ind.down) { ind.downT += span; if (ind.downT >= DOWN_RECOVER) { ind.down = false; ind.downT = 0; ind.hp = ind.hpMax; this._setIndustryLook(ind, true); if (this.hud && this.hud.notify) this.hud.notify(`🏭 「${ind.name}」已抢修恢复运转（停产 5 分钟结束）`, 'info'); } continue; }
       ind.downT = 0;
       if (ind.hp < ind.hpMax && this.t - ind.lastHit > 8) ind.hp = Math.min(ind.hpMax, ind.hp + 7 * span);
       inc += ind.tpl.funds / 60 * mul * span;
@@ -752,7 +753,7 @@ export class TerrorIndustry {
     if (ind.hp <= 0) {
       ind.down = true; ind.downT = 0; this.stats.raids++;
       this._setIndustryLook(ind, false);
-      this.hud.notify(`💥 「${ind.name}」产业核心被摧毁 → 瘫痪！停产停支援（15 秒后抢修恢复）`, 'kill');
+      this.hud.notify(`💥 「${ind.name}」产业核心被摧毁 → 瘫痪！停产停支援（5 分钟后抢修恢复）`, 'kill');
       const _cl = ind.coreL || IND_CORE_L; const _ex = this._loc(ind.x, ind.z, ind.yaw, _cl[0], _cl[1] + 0.5);
       if (this.effects && this.effects.explosion) this.effects.explosion([_ex[0], ind.y + 1.1, _ex[1]], 5);
       return { ok: true, down: true };
@@ -780,12 +781,14 @@ export class TerrorIndustry {
     }
     return best;
   }
+  // v4.27：瘫痪剩余抢修时间（m:ss）
+  _downLeft(ind) { const s = Math.max(0, Math.ceil(DOWN_RECOVER - (ind.downT || 0))); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
   promptText() {
     if (!this.enabled) return '';
     const p = this.player; if (!p || !p.alive) return '';
     const d = this._nearDrop(p.pos); if (d) return '🧨 拾取军火空投（F：AK-47 · 防弹插板 · 弹药）';
     const ind = this._nearCore(p.pos);
-    if (ind) return ind.down ? `🏭 「${ind.name}」已瘫痪 · 等待组织抢修` : `💣 突袭「${ind.name}」产业核心（F：破坏 150 HP）`;
+    if (ind) return ind.down ? `🏭 「${ind.name}」已瘫痪 · 组织抢修中（剩 ${this._downLeft(ind)}）` : `💣 突袭「${ind.name}」产业核心（F：破坏 150 HP）`;
     return '';
   }
   tryUse() {
@@ -804,7 +807,7 @@ export class TerrorIndustry {
     }
     const ind = this._nearCore(p.pos);
     if (ind) {
-      if (ind.down) { this.hud.notify(`「${ind.name}」已瘫痪，等待抢修`, 'info'); this.sfx.play('deny', { vol: 0.5 }); return true; }
+      if (ind.down) { this.hud.notify(`「${ind.name}」已瘫痪，抢修中（剩 ${this._downLeft(ind)}）`, 'info'); this.sfx.play('deny', { vol: 0.5 }); return true; }
       this.damageIndustry(ind, 150);
       if (this.isOpen) this._livePanel();
       return true;
@@ -907,10 +910,10 @@ export class TerrorIndustry {
     E.sup.textContent = `⚡ 支援点 ${Math.floor(this.support)} / ${this.supportMax}`;
     E.desc.textContent = allied
       ? `T 组织在全岛经营 8 处产业：兵工厂、药厂、走私码头、地下钱庄、暗网网吧、改装车行、私兵营、伪造工坊。产业每分钟产出「产业资金」与「支援点」，被通缉时支援点产出 +25%。击杀警察（+6⚡/$120）和市民（+2⚡/$40）、或让援军 / 守卫 / 炮火击毙警察（+3⚡/$90）都能立功。按 K 关闭后继续行动。`
-      : `你现在是 CT 阵营：这些产业属于 T 组织（敌对）。靠近据点守卫会被攻击；走到据点正前方的核心终端按 F 破坏（150 HP/次），打瘫后该产业停产停支援，15 秒后抢修恢复。`;
+      : `你现在是 CT 阵营：这些产业属于 T 组织（敌对）。靠近据点守卫会被攻击；走到据点正前方的核心终端按 F 破坏（150 HP/次），打瘫后该产业停产停支援，需经组织抢修 5 分钟（300 秒）才会恢复运转。`;
     E.grid.innerHTML = this.industries.map((ind) => {
       const hpPct = Math.max(0, Math.min(100, ind.hp / ind.hpMax * 100));
-      const st = ind.down ? '<span class="tg-state down">瘫痪</span>' : (ind.hp < ind.hpMax ? '<span class="tg-state hurt">遇袭</span>' : '<span class="tg-state ok">运营中</span>');
+      const st = ind.down ? `<span class="tg-state down">瘫痪 · ${this._downLeft(ind)}</span>` : (ind.hp < ind.hpMax ? '<span class="tg-state hurt">遇袭</span>' : '<span class="tg-state ok">运营中</span>');
       const mul = T.mul;
       return `<div class="tg-ind${ind.down ? ' down' : ''}" style="--c:${ind.color}">
         <div class="tg-ind-top"><span class="tg-ind-ico">${ind.icon}</span><div class="tg-ind-name"><b>${esc(ind.name)}</b><em>${esc(ind.en)}</em></div>${st}</div>
@@ -953,7 +956,7 @@ export class TerrorIndustry {
       const ind = this.industries[k++]; if (!ind) continue;
       const bar = card.querySelector('.tg-hp i'); if (bar) bar.style.width = Math.max(0, Math.min(100, ind.hp / ind.hpMax * 100)) + '%';
       const st = card.querySelector('.tg-state');
-      if (st) { st.className = 'tg-state ' + (ind.down ? 'down' : (ind.hp < ind.hpMax ? 'hurt' : 'ok')); st.textContent = ind.down ? '瘫痪' : (ind.hp < ind.hpMax ? '遇袭' : '运营中'); }
+      if (st) { st.className = 'tg-state ' + (ind.down ? 'down' : (ind.hp < ind.hpMax ? 'hurt' : 'ok')); st.textContent = ind.down ? `瘫痪 · ${this._downLeft(ind)}` : (ind.hp < ind.hpMax ? '遇袭' : '运营中'); }
     }
   }
 }

@@ -3138,7 +3138,7 @@ v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 Capsu
   - 玩家亲手击毙警察（`remote.onCopKilled`）→ **支援点 +6 · 产业资金 +$120**；
   - 玩家击毙市民（`remote.onKilled` 的 NPC 分支）→ **支援点 +2 · 产业资金 +$40**；
   - 援军 / 守卫 / 炮火击毙警察（`_allyKillCheck`）→ **支援点 +3 · 产业资金 +$90**。
-- **瘫痪与抢修**：CT 把核心打到 0 → 该产业 `down=true`（招牌变暗、光环/信标熄灭、终端歪倒，HUD 「运营 n/8」标红），**停产停支援**；`downT` 累计 15 秒后自动抢修恢复满血。未瘫痪但受损时，8 秒没挨打后按 7 HP/秒自修复。
+- **瘫痪与抢修**：CT 把核心打到 0 → 该产业 `down=true`（招牌变暗、光环/信标熄灭、终端歪倒，HUD 「运营 n/8」标红），**停产停支援**；`downT` 累计到 `DOWN_RECOVER` 后自动抢修恢复满血（v4.27 起 `DOWN_RECOVER = 300` 秒 / 5 分钟；v4.14~v4.26 为 15 秒）。未瘫痪但受损时，8 秒没挨打后按 7 HP/秒自修复。
 
 ### 3. 呼叫支援（K 键面板；`SUPPORT_LIST` / `callSupport(id)`）
 
@@ -3156,7 +3156,7 @@ v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 Capsu
 
 ### 4. CT 突袭产业（逆向玩法）
 - 玩家选 CT 阵营时：据点守卫变成敌人 —— 26m 内且视线可见即 `target='player'`，向玩家点射（命中 0.38，4~8 伤害，`_hurtPlayer` 走护甲吸收 50%；联机下不结算本地伤害）。
-- 走到据点正前核心终端 4.6m 内，提示条显示「💣 突袭「黑火兵工厂」产业核心（F：破坏 150 HP）」，按 **F** 每次 −150 HP（`damageIndustry`）；打空后提示「🏭 「黑火兵工厂」已瘫痪 · 等待组织抢修」、面板状态变「瘫痪」、15 秒后抢修恢复。
+- 走到据点正前核心终端 4.6m 内，提示条显示「💣 突袭「黑火兵工厂」产业核心（F：破坏 150 HP）」，按 **F** 每次 −150 HP（`damageIndustry`）；打空后提示「🏭 「黑火兵工厂」已瘫痪 · 等待组织抢修」、面板状态变「瘫痪」、抢修 5 分钟后恢复（v4.27 起；旧版 15 秒）。
 - 联机 / 单机同图：`init()` 在单机开始与联机 welcome 都调用（8 处据点位置只取决于地图，所以每个客户端一致）；观战 / 故事模式 `stop()` 关闭。
 
 ### 5. UI
@@ -3179,7 +3179,7 @@ v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 Capsu
 - **火力覆盖**：警察 21m 处呼叫 → 生成 6 发炮弹并全部落地（`strikes=0`）→ 警察死亡、`allyKills=2`、`wanted` 保持 0、21m 外玩家 HP 100。
 - **记功 / 升级**：`addRep('cop')` → ⚡+6 / $+120 / lifetime+6；`addRep('npc')` → ⚡+2 / $+40；`lifetime=270` → 组织升到「武装集团」×1.30。
 - **守卫掩护**：`points=260`（★★）→ 守卫 `target='cop'` / `state='fight'`，8.5m 外警察 100 → **35 HP**，`wanted` 保持 2，玩家 HP 100；`pause=0` 后 3 秒内 16 名守卫中 3 名巡逻位移 >0.05m。
-- **CT 突袭**：`player.team='CT'` → 守卫 `target='player'`；`callSupport('ammo')` 被拒；核心旁提示「💣 突袭「黑火兵工厂」产业核心（F：破坏 150 HP）」→ 按 F 一次 500→350 → 4 次打空 → `down=true`、提示变「已瘫痪 · 等待组织抢修」、面板状态「瘫痪」、`raids=1`；把 `downT` 推到 14.6 再推 12 帧 → 自动恢复 `down=false`、`hp=500`。
+- **CT 突袭**：`player.team='CT'` → 守卫 `target='player'`；`callSupport('ammo')` 被拒；核心旁提示「💣 突袭「黑火兵工厂」产业核心（F：破坏 150 HP）」→ 按 F 一次 500→350 → 4 次打空 → `down=true`、提示变「已瘫痪 · 等待组织抢修」、面板状态「瘫痪」、`raids=1`；把 `downT` 推到 `DOWN_RECOVER − 0.4` 再推 2 帧 → 自动恢复 `down=false`、`hp=500`（v4.27：`DOWN_RECOVER = 300`）。
 - **整机 0 pageerror**。
 - **实拍**：`v414-screenshots/`（用轻量视图页 `_v414view.html` —— 引入同一套 `terror.js` 的 `_buildIndustryGroup` / `_sup_arms` 空投箱、`remote.js buildCharacter` 人物、`effects.js Effects.explosion` 爆炸、真实 `style.css` 与真实 `TerrorIndustry` HUD / K 面板 DOM/逻辑，配黄昏广场 + 霓虹楼群背景，截完即删）：`01_industry_arms` 黑火兵工厂正门（招牌 / 双旗 / 货箱 / 双守卫 / 光柱 / 右上 HUD）· `02_industry_bank` 黑金地下钱庄 3/4 侧视 · `03_guard_closeup` 铁血守卫近景（名牌 + AK）· `04_squad_and_airdrop` 3 名援军 + 发光军火空投箱 · `05_fire_mission` 火力覆盖炮击据点前的警察 · `06_industry_panel` K 面板（8 张产业卡 + 5 个支援按钮 + 武装集团 ×1.30）。
 
@@ -3842,3 +3842,32 @@ v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 Capsu
 ### 4. 版本号（5 处）
 
 `server.js` 顶注释 + `VERSION = '4.26'` → `package.json` `"version": "4.26.0"` + description → `start.js` 头注释 + 兜底 `'4.26'` → `public/index.html` tagline + footer → 本章 README。
+
+---
+
+## 五十五、v4.27 T 产业瘫痪抢修时间改为 5 分钟（`public/js/terror.js`）
+
+> 用户要求：T 的产业瘫痪恢复时间改为 5 分钟。
+
+### 1. 改动（`public/js/terror.js`）
+
+| 项目 | 旧版（v4.14~v4.26） | v4.27 |
+|---|---|---|
+| 抢修恢复时间 | `ind.downT >= 15`（15 秒） | 新增常量 **`const DOWN_RECOVER = 300;`**（5 分钟），`_eco()` 里 `ind.downT >= DOWN_RECOVER` 才恢复；计时按真实时间累计（`_ecoAcc` 每 0.25s 结算一次） |
+| 瘫痪期间 | 停产停支援 + 光环 / 信标熄灭 + 招牌变暗 + 终端歪倒 | 不变；整整 5 分钟内该产业 **不产产业资金、不产支援点**，也不回复核心 HP |
+| 恢复时 | HUD 通知「🏭 「xxx」已抢修恢复运转」 | 通知改为「🏭 「xxx」已抢修恢复运转（停产 5 分钟结束）」，同时 `hp = hpMax`、外观 / 灯光恢复 |
+| 打瘫提示 | 「…瘫痪！停产停支援（15 秒后抢修恢复）」 | 「…瘫痪！停产停支援（5 分钟后抢修恢复）」 |
+| 剩余时间显示（新增） | 无 | 新增 `_downLeft(ind)` → `m:ss`。走到核心旁提示条：「🏭 「xxx」已瘫痪 · 组织抢修中（剩 4:37）」；按 F 提示「已瘫痪，抢修中（剩 4:37）」；K 面板卡片状态徽标「瘫痪 · 4:37」（`_livePanel()` 每 0.25s 刷新倒计时） |
+| K 面板 CT 说明 | 「…15 秒后抢修恢复」 | 「…需经组织抢修 5 分钟（300 秒）才会恢复运转」 |
+| 文件头注释 | 15 秒后自修复 | 5 分钟后抢修恢复（DOWN_RECOVER = 300s） |
+
+> 说明：存档 `save.js` 读回时把 `ind.downT` 归零，即读档后已瘫痪的产业重新从 5:00 开始倒计时。
+
+### 2. 实测（无头 Chromium · 单机训练场）
+
+- 进入单机后对 `G.terror` 做逻辑验证：`damageIndustry(ind, 99999)` → `down=true`；`_eco(0.25, 10)` 累计到 290s 仍 `down=true`、资金 / 支援点不增长；再推 10s 到 300s → `down=false`、`hp=hpMax`、通知弹出；`_downLeft` 在 `downT` = 0/61/250/290/300 秒分别返回 `5:00 / 3:59 / 0:50 / 0:10 / 0:00`（即剩余 300−downT 秒，`m:ss`）。
+- 主菜单 / 进场 0 `pageerror`。
+
+### 3. 版本号（5 处）
+
+`server.js` 顶注释 + `VERSION = '4.27'` → `package.json` `"version": "4.27.0"` + description → `start.js` 头注释 + 兜底 `'4.27'` → `public/index.html` tagline + footer → 本章 README。
