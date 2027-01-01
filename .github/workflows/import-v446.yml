@@ -1,23 +1,22 @@
 name: import-v446
-on:
-  push:
-    branches: [main]
+on: push
+permissions:
+  contents: write
 jobs:
   import:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Fetch and sync v4.46 snapshot
+      - name: fetch and sync v4.46
         run: |
-          curl -fsSL -o /tmp/src.zip https://aka.doubaocdn.com/s/PzBcHPieAh
+          set -e
+          curl -sSL -o /tmp/src.zip "https://aka.doubaocdn.com/s/PzBcHPieAh"
           rm -rf /tmp/src && mkdir -p /tmp/src
           unzip -q /tmp/src.zip -d /tmp/src
           grep -q '"version": "4.46.0"' /tmp/src/package.json
           rsync -a --exclude node_modules --exclude dist-client --exclude .git --exclude 'v4*-screenshots' --exclude 'docs' /tmp/src/ ./
-          git config user.email "934818913@qq.com"
-          git config user.name "zyf375"
+          git config user.name zyf375
+          git config user.email 934818913@qq.com
           git add -A
-          git commit -m "v4.46: per-gun sound engine (42 unique gunshot profiles)" || echo "no changes"
+          git commit -m "v4.46 枪声引擎 & 42 把枪专属音色" || echo "no changes"
           git push origin HEAD:main
