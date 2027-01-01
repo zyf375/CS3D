@@ -104,15 +104,24 @@ export class Player {
   /* ── v4.6：姿态系统（点按 C 循环：站 → 蹲 → 趴 → 仰躺）与就座 ── */
   cyclePose() {
     if (this.sit) { this.standUp(); return; }
+    // v4.38：双腿全断 → 站不起来，只能趴着爬
+    if (this._legSevered && this._legSevered().both) {
+      if (this.pose !== 'prone') this.setPose('prone');
+      if (this.hud && this.hud.notify) this.hud.notify('🦵 双腿已断：站不起来，只能匍匐爬行', 'warn');
+      return;
+    }
     const seq = ['stand', 'crouch', 'prone', 'supine'];
     const cur = seq.indexOf(this.pose || 'stand');
     this.setPose(seq[(cur + 1) % seq.length]);
   }
   setPose(p) {
     if (!this.alive) return;
+    // v4.38：双腿全断时任何「站 / 蹲」请求都强制变回匍匐（断一条腿仍可蹲，但站不起来时不再弹提示）
+    let forced = false;
+    if (this._legSevered && this._legSevered().both && p !== 'prone' && p !== 'supine') { if (this.pose !== 'prone') forced = true; p = 'prone'; }
     if (p !== 'stand' && p !== 'crouch' && this.sit) this.standUp();
     this.pose = p;
-    const label = p === 'crouch' ? '🧎 蹲下（再按 C 趴下）' : p === 'prone' ? '🫃 趴下（匍匐前进 · 再按 C 仰躺）' : p === 'supine' ? '😴 仰躺在地（几乎不能移动 · 再按 C 起身）' : '🧍 站立';
+    const label = forced ? '🫃 双腿已断 —— 只能匍匐爬行' : p === 'crouch' ? '🧎 蹲下（再按 C 趴下）' : p === 'prone' ? '🫃 趴下（匍匐前进 · 再按 C 仰躺）' : p === 'supine' ? '😴 仰躺在地（几乎不能移动 · 再按 C 起身）' : '🧍 站立';
     if (this.hud && this.hud.notify) this.hud.notify(label, '');
     if (this.sfx && this.sfx.play && p !== 'stand') this.sfx.play('step', { vol: 0.25 });
   }
@@ -183,6 +192,11 @@ export class Player {
     if (def.scope) {
       const st = this.wstate;
       if (st.reloading > 0 || st.drawing > 0) return;
+      // v4.38：断臂无法举枪贴腮瞄准
+      if (this._limbBlocksScope()) {
+        if (this.hud && this.hud.notify && performance.now() > (this._limbTipT || 0)) { this._limbTipT = performance.now() + 1800; this.hud.notify('💪 手臂已断，无法举枪瞄准（右键开镜失效）', 'warn'); this.sfx.play('click', { vol: 0.5 }); }
+        return;
+      }
       this.scopeLevel = (this.scopeLevel + 1) % (def.scope.length + 1);
       this.scopeZoom = this.scopeLevel ? def.scope[this.scopeLevel - 1] : 1;
       this.sfx.play('scope', { vol: 0.8 });
@@ -646,7 +660,7 @@ export class Player {
     this.lastWeapon = this.current;
     this.current = key;
     this.wstate = {
-      id, key, ammo, reloading: 0, reloadingTotal: Math.max(0.3, def.reload || 1), drawing: (def.draw || 0.5) * ((this.role === 'assault' && this.skillT > 0) ? 0.65 : 1) * (this.chPass.draw || 1), drawTotal: (def.draw || 0.5) * ((this.role === 'assault' && this.skillT > 0) ? 0.65 : 1) * (this.chPass.draw || 1),
+      id, key, ammo, reloading: 0, reloadingTotal: Math.max(0.3, def.reload || 1) * this._limbReloadMul(), drawing: (def.draw || 0.5) * ((this.role === 'assault' && this.skillT > 0) ? 0.65 : 1) * (this.chPass.draw || 1) * this._limbDrawMul(), drawTotal: (def.draw || 0.5) * ((this.role === 'assault' && this.skillT > 0) ? 0.65 : 1) * (this.chPass.draw || 1) * this._limbDrawMul(),
       nextShot: 0, cycleUntil: 0, spray: 0, lastShot: -10, spreadGrow: 0, snd1: false, snd2: false, snd3: false, boltSnd: false,
     };
     this.scopeLevel = 0; this.scopeZoom = 1; this.fov = this.baseFov || 75; this.camera.fov = this.fov; this.camera.updateProjectionMatrix();
@@ -690,6 +704,7 @@ export class Player {
     if (st.ammo.mag >= def.mag || st.ammo.reserve <= 0) return;
     let rlMul = (this.role === 'assault' && this.skillT > 0) ? 0.65 : 1;    // v1.9 疾风冲刺：换弹 +35%
     rlMul *= (this.chPass.reload || 1) * (this.furyT > 0 ? 0.7 : 1);        // v3.5 猎手徽章 / 血怒
+    rlMul *= this._limbReloadMul();   // v4.38：断臂 / 双臂全断 → 换弹明显变慢（单手压弹匣 / 单手装弹）
     st.reloading = def.reload * rlMul; st.reloadingTotal = st.reloading;
     st.snd1 = st.snd2 = st.snd3 = false;
     // v4.35：记下本次要装的弹数（霰弹逐发循环 / 动作编排用），换弹中途不因 ammo 变化而抖动
@@ -915,7 +930,19 @@ export class Player {
     this.severedLocal[part] = true; this.wounds[part] = true;
     this.addStatus('bleed', 20, { pow: /^leg/.test(part) ? 1.6 : 1.2, silent: true });   // v4.0：断肢大出血 —— 持续掉血，直到用绷带 / 急救包止血或重生
     const nm = part === 'armL' ? '左臂' : part === 'armR' ? '右臂' : part === 'legL' ? '左腿' : '右腿';
-    this.hud.notify(`💀 你的${nm}被打断了！` + (/^arm/.test(part) ? ' 后坐力 / 扩散大幅增加' : ' 移动速度大幅下降'), 'warn');
+    // v4.38：断肢真正改变动作 —— 断臂退镜 / 换弹变慢 / 扩散后坐力更大；断腿不能跳、冲刺与二段跳，双腿全断只能爬
+    let fxTxt;
+    if (/^arm/.test(part)) {
+      if (this.scopeLevel) { this.scopeLevel = 0; this.scopeZoom = 1; this.hud.setScope(0, WEAPONS[this.wstate.id]); }
+      const a = this._armSevered();
+      fxTxt = a.both ? ' 双臂全断：无法开镜，换弹 ×3.3、后坐力 / 扩散暴涨，长枪射速下降' : (part === 'armR' ? ' 持枪手断了：无法开镜，换弹 ×1.85、后坐力 +55%、长枪射速 -15%' : ' 托枪手断了：无法稳定开镜，换弹 ×1.55、后坐力 +35%');
+      { const dT = Math.max(0.35, (this.wstate.drawTotal || 0.5)); this.wstate.drawTotal = dT * this._limbDrawMul(); this.wstate.drawing = Math.max(this.wstate.drawing || 0, this.wstate.drawTotal * 0.9); }   // 断臂瞬间枪身下沉，需要重新端稳
+    } else {
+      const l = this._legSevered();
+      fxTxt = l.both ? ' 双腿全断：站不起来，只能匍匐爬行（不能跳 / 冲刺）' : ' 断腿：不能起跳 / 冲刺 / 二段跳，移速只剩 42%，走路一瘸一拐';
+      if (l.both) this.setPose('prone');
+    }
+    this.hud.notify(`💀 你的${nm}被打断了！` + fxTxt, 'warn');
     this.sfx.play('limb_tear', { vol: 0.5 }); this.sfx.play('pain_self', { vol: 0.95, rate: 0.85 });
     this.painFx = 1.0; this.painRoll = (Math.random() < 0.5 ? -1 : 1) * 0.13;
     this.effects.shake = Math.max(this.effects.shake, 0.75);
@@ -1026,6 +1053,26 @@ export class Player {
   _stBlocksDash() { for (const id in this.st) { const s = this.st[id], d = STATUS[id]; if (s && s.t > 0 && d && d.blocksDash) return true; } return false; }
   _stBlocksShoot() { for (const id in this.st) { const s = this.st[id], d = STATUS[id]; if (s && s.t > 0 && d && d.blocksShoot) return true; } return false; }
   _stBlocksJump() { for (const id in this.st) { const s = this.st[id], d = STATUS[id]; if (s && s.t > 0 && d && d.blocksJump) return true; } return false; }
+
+  /* ══════════════ v4.38：断肢 / 重伤动作影响（断手断脚不再只是数值，而是真正改变动作与操作） ══════════════ */
+  _armSevered() { const s = this.severedLocal || {}; return { l: !!s.armL, r: !!s.armR, any: !!(s.armL || s.armR), both: !!(s.armL && s.armR) }; }
+  _legSevered() { const s = this.severedLocal || {}; return { l: !!s.legL, r: !!s.legR, any: !!(s.legL || s.legR), both: !!(s.legL && s.legR) }; }
+  // 换弹：断左臂（托枪手）慢 1.55×，断右臂（持枪手）慢 1.85×，双臂全断再 ×1.15（≈3.3×）
+  _limbReloadMul() { const a = this._armSevered(); let m = 1; if (a.l) m *= 1.55; if (a.r) m *= 1.85; if (a.both) m *= 1.15; return m; }
+  // 扩散：伤臂 1.22×；断左臂 1.30×；断右臂 1.45×；双臂全断再 ×1.15
+  _limbSpreadMul() { const a = this._armSevered(), w = this.wounds || {}; let m = 1; if (a.l) m *= 1.30; else if (w.armL) m *= 1.22; if (a.r) m *= 1.45; else if (w.armR) m *= 1.22; if (a.both) m *= 1.15; return m; }
+  // 后坐力：伤臂 1.30×；断左臂 1.35×；断右臂 1.55×；双臂全断再 ×1.15
+  _limbRecoilMul() { const a = this._armSevered(), w = this.wounds || {}; let m = 1; if (a.l) m *= 1.35; else if (w.armL) m *= 1.30; if (a.r) m *= 1.55; else if (w.armR) m *= 1.30; if (a.both) m *= 1.15; return m; }
+  // 切枪 / 举枪：断臂后动作明显变慢
+  _limbDrawMul() { const a = this._armSevered(); return a.both ? 1.65 : a.r ? 1.40 : a.l ? 1.28 : 1; }
+  // 断任何一条手臂 → 无法把枪托稳在肩上 → 不能开镜（右键瞄准直接提示失败）
+  _limbBlocksScope() { return this._armSevered().any; }
+  // 断腿 → 不能起跳（单腿断也不行；双腿断另见匍匐限制）
+  _limbBlocksJump() { return this._legSevered().any; }
+  // 断腿 → 不能二段跳 / 影步冲刺
+  _limbBlocksDash() { return this._legSevered().any; }
+  // 移速：单腿伤 0.8×；断一条腿 0.42×；双腿全断只能爬（0.70× 再乘匍匐 0.38 ≈ 1.3m/s）
+  _limbMoveMul() { const l = this._legSevered(), w = this.wounds || {}; if (l.both) return 0.70; if (l.any) return 0.42; if (w.legL || w.legR) return 0.80; return 1; }
   _stJumpMul() { let m = 1; for (const id in this.st) { const s = this.st[id], d = STATUS[id]; if (s && s.t > 0 && d && d.jump) m *= d.jump; } return m; }
   _stSwayAmp(time) {
     let a = 0, k;
@@ -1191,7 +1238,10 @@ export class Player {
     st.ammo.mag -= 1;
     if (time - st.lastShot > 0.45) { st.spray = 0; this.recoilDir = Math.random() < 0.5 ? 1 : -1; }
     st.spray += 1; st.lastShot = time;
-    st.nextShot = time + 60 / (def.rpm * (this.furyT > 0 ? 1.3 : 1) * this._stFireMul() * this._teamFireMul());       // v3.5 血怒 +30%；v4.23 毒品上头 / 戒断；CT 制式射速 +10%
+    // v4.38：断右臂持长枪单手射击 → 射速略降（手枪不受影响）
+    const _armS = this._armSevered();
+    const _armFireMul = (_armS.r && def.type !== 'pistol') ? (_armS.both ? 0.72 : 0.85) : 1;
+    st.nextShot = time + 60 / (def.rpm * (this.furyT > 0 ? 1.3 : 1) * this._stFireMul() * this._teamFireMul() * _armFireMul);       // v3.5 血怒 +30%；v4.23 毒品上头 / 戒断；CT 制式射速 +10%
 
     const camPos = this.camera.position;
     const origin = new THREE.Vector3(camPos.x, camPos.y, camPos.z);
@@ -1209,7 +1259,7 @@ export class Player {
     if (this.crouch) spread *= 0.8;
     if (this.role === 'sniper' && this.skillT > 0) spread *= 0.3;    // v1.9 屏息凝神：扩散 -70%
     spread *= (this.chPass.spread || 1);                              // v3.5 鹰眼徽章：扩散 -25%
-    if (this.wounds.armL || this.wounds.armR) spread *= this.severedLocal.armL || this.severedLocal.armR ? 1.55 : 1.22;   // v3.9：手臂受伤 / 断臂 → 扩散变大
+    spread *= this._limbSpreadMul();   // v4.38：手臂受伤 / 断左臂 / 断右臂 / 双臂全断 → 扩散逐级变大
     spread *= this._stSpreadMul();   // v4.23：状态扩散倍率（含毒品 / 戒断）与准星一致
     st.spreadGrow = Math.min(4.2, st.spreadGrow + (def.shotSpread || 0));
 
@@ -1306,7 +1356,7 @@ export class Player {
     }
 
     let kickMul = (this.crouch ? 0.82 : 1) * (this.role === 'sniper' && this.skillT > 0 ? 0.3 : 1) * this._stRecoilMul();   // v4.23：毒品后坐力倍率   // v1.9 屏息凝神：后坐力 -70%
-    if (this.wounds.armL || this.wounds.armR) kickMul *= this.severedLocal.armL || this.severedLocal.armR ? 1.65 : 1.3;   // v3.9：手臂受伤 / 断臂 → 后坐力更大
+    kickMul *= this._limbRecoilMul();   // v4.38：手臂受伤 / 断臂 → 后坐力逐级变大
     const kickV = def.recoilV * (0.82 + Math.random() * 0.36) * kickMul;
     const hp = H_PATTERN[Math.min(st.spray, H_PATTERN.length - 1)] * this.recoilDir;
     const kickH = def.recoilH * (hp + (Math.random() - 0.5) * 0.6) * kickMul;
@@ -1560,9 +1610,12 @@ export class Player {
   }
 
   melee(def, time) {
-    const heavy = this.mouse.right;
+    // v4.38：断臂 → 挥刀变慢、伤害下降；断右臂无法重击；双臂全断只剩 45% 伤害
+    const _aSevM = this._armSevered();
+    const heavy = this.mouse.right && !_aSevM.r;
+    const _meleeMul = _aSevM.both ? 0.45 : _aSevM.any ? 0.72 : 1;
     this.fireLatch = true;
-    this.wstate.nextShot = time + 0.42;
+    this.wstate.nextShot = time + (_aSevM.any ? 0.62 : 0.42);
     this.meleeAnim = 1; this.kick = 1;
     this.sfx.play('knife', { vol: 0.9 });
     const origin = this.getEyePos(new THREE.Vector3());
@@ -1572,7 +1625,7 @@ export class Player {
     const maxT = mh ? mh.t : reach;
     const ph = this.remote.raycast(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, maxT);
     if (ph) {
-      const dmg = heavy ? def.heavyDamage : def.damage;
+      const dmg = (heavy ? def.heavyDamage : def.damage) * _meleeMul;
       this.effects.bloodSpray(ph.point, dir, { part: ph.part, hs: ph.part === 'head', heavy, ground: ph.remote ? [ph.remote.x, ph.remote.y + 0.012, ph.remote.z] : null });
       this.sfx.play('knife_hit', { vol: 0.9 });
       this._reportHit(ph.id, dmg, ph.part, def, ph.point, ph.remote, dmg, ph.part === 'head');
@@ -2016,7 +2069,7 @@ export class Player {
     maxSpeed *= (this.chPass.move || 1);                                                // v3.5 疾风徽章：移速 +8%
     if (this.furyT > 0) maxSpeed *= 1.22;                                               // v3.5 血怒：移速 +22%
     maxSpeed *= this._stMoveMul();                                                      // v4.0：状态移速倍率（眩晕 0.5 / 倒地 0.28 / 冻伤 0.65 / 燃烧 0.9 / 中毒 0.85 / 呛烟 0.88 / 致盲 0.8）
-    if (this.wounds.legL || this.wounds.legR) maxSpeed *= (this.severedLocal.legL || this.severedLocal.legR) ? 0.58 : 0.8;   // v3.9：腿部受伤 / 断腿 → 瘸腿减速
+    maxSpeed *= this._limbMoveMul();   // v4.38：腿伤 0.8× / 断一条腿 0.42× / 双腿全断只能爬
     if (this.pose === 'prone') maxSpeed *= 0.38; else if (this.pose === 'supine') maxSpeed *= 0.14;   // v4.6：匍匐 / 仰躺蠕行
     if (this.sit) maxSpeed = 0;
     if (this.charmUse && CHARM_MAP[this.charmUse.id]) maxSpeed *= (CHARM_MAP[this.charmUse.id].chargeSlow || 0.75);   // 蓄力时减速
@@ -2041,7 +2094,7 @@ export class Player {
       const k = Math.min(1, dt * 11);
       this.vel.x += (wish.x - this.vel.x) * k;
       this.vel.z += (wish.z - this.vel.z) * k;
-      if (canMove && K.has('Space') && !this.jumpHeld && !this._stBlocksJump() && this.pose === 'stand' && !this.sit) {   // v4.0：眩晕 / 倒地禁止起跳；v4.6 蹲/趴/仰躺/就座不许跳
+      if (canMove && K.has('Space') && !this.jumpHeld && !this._stBlocksJump() && !this._limbBlocksJump() && this.pose === 'stand' && !this.sit) {   // v4.0：眩晕 / 倒地禁止起跳；v4.6 蹲/趴/仰躺/就座不许跳；v4.38：断腿禁止起跳
         this.vel.y = 5.75 * (this.bootsT > 0 ? 1.45 : 1) * this._stJumpMul(); this.onGround = false; this.jumpHeld = true;   // v3.1 弹簧战靴 +45%；v4.0 冻伤跳跃变矮
         this.sfx.play('jump', { vol: 0.6 });
       }
@@ -2049,7 +2102,7 @@ export class Player {
     if (!K.has('Space')) this.jumpHeld = false;
     // v4.18 「鸦羽」二段跳：空中再按一次空格（需剧情解锁 abil.dbl）
     if (this.onGround) this.abJumps = 0;
-    if (!this.onGround && this.abil.dbl && this.abJumps < 1 && canMove && K.has('Space') && !this.jumpHeld && !this.dash && this.pose === 'stand' && !this.sit && !this._stBlocksJump() && this.vel.y < 5.4) {
+    if (!this.onGround && this.abil.dbl && this.abJumps < 1 && canMove && K.has('Space') && !this.jumpHeld && !this.dash && this.pose === 'stand' && !this.sit && !this._stBlocksJump() && !this._limbBlocksJump() && this.vel.y < 5.4) {
       this.abJumps++; this.jumpHeld = true;
       this.vel.y = 5.65 * (this.bootsT > 0 ? 1.25 : 1) * this._stJumpMul();
       this.sfx.play('jump', { vol: 0.7 });
@@ -2057,7 +2110,7 @@ export class Player {
       if (ef && ef.ringBurst) try { ef.ringBurst(this.pos, 0xbfe9ff, 1.4); } catch (e) {}
     }
     // v4.18 「影步」冲刺（E 键 · 0.9s 冷却 · 0.26s 无敌位移 4.4m，可越过断桥缺口）
-    if (canMove && this.abil.dash && !this.dash && K.has('KeyE') && !this.abDashHeld && time > this.abDashCd && !this._stBlocksDash() && this.pose === 'stand' && !this.sit && !this.scopeLevel) {
+    if (canMove && this.abil.dash && !this.dash && K.has('KeyE') && !this.abDashHeld && time > this.abDashCd && !this._stBlocksDash() && !this._limbBlocksDash() && this.pose === 'stand' && !this.sit && !this.scopeLevel) {
       this.abDashHeld = true; this.abDashCd = time + 0.9;
       let dx, dz;
       if (f || r) { const v = new THREE.Vector3().addScaledVector(fwdH, f).addScaledVector(rightH, r).normalize(); dx = v.x; dz = v.z; }
@@ -2223,8 +2276,9 @@ export class Player {
     /* ---------- 相机 ---------- */
     // v3.9：疼痛镜头歪斜衰减 + 濒死心跳 / 屏幕泵血
     if (this.painFx > 0) { this.painFx = Math.max(0, this.painFx - dt * 2.1); if (this.painFx <= 0) this.painRoll = 0; }
-    const legHurt = (this.wounds.legL || this.wounds.legR) && this.onGround && this.speedH > 1.2;
-    const limpRoll = legHurt ? Math.sin(this.bobPhase) * 0.035 : 0;   // 瘸腿走路身体左右晃
+    const legSev = !!(this.severedLocal && (this.severedLocal.legL || this.severedLocal.legR));
+    const legHurt = (this.wounds.legL || this.wounds.legR) && this.onGround && this.speedH > 0.8;
+    const limpRoll = legHurt ? Math.sin(this.bobPhase) * (legSev ? 0.085 : 0.035) : 0;   // v4.38：断腿走路身体大幅左右摇晃
     // v4.0：状态镜头（眩晕剧烈晃动 / 脑震荡慢摆 / 中毒摇晃 / 冻伤发抖 / 燃烧抖动 / 倒地贴地倾斜）
     const stK = (id) => { const s = this.st[id]; return s ? clamp(s.t / Math.max(0.2, s.max || 1), 0, 1) : 0; };
     this.kdK = (this.kdK || 0) + (((this.st.knockdown && this.st.knockdown.t > 0) ? 1 : 0) - (this.kdK || 0)) * Math.min(1, dt * 9);
@@ -2326,7 +2380,7 @@ export class Player {
     if (this.crouch) spread *= 0.8;
     if (this.role === 'sniper' && this.skillT > 0) spread *= 0.3;    // v1.9 屏息凝神
     spread *= (this.chPass.spread || 1);                              // v3.5 鹰眼徽章
-    if (this.wounds.armL || this.wounds.armR) spread *= this.severedLocal.armL || this.severedLocal.armR ? 1.55 : 1.22;   // v3.9：手臂伤 / 断臂 → 扩散变大
+    spread *= this._limbSpreadMul();   // v4.38：与开火扩散保持一致
     spread *= this._stSpreadMul();   // v4.0：眩晕 / 脑震荡 / 冻伤 / 中毒 / 呛烟 → 扩散变大
     return spread;
   }
@@ -2468,6 +2522,14 @@ export class Player {
       if (off) { px += off.px; py += off.py; pz += off.pz; rx += off.rx; ry += off.ry; rz += off.rz; }
     } else {
       resetRig(vm);
+    }
+    /* ---------- v4.38：断臂持枪 —— 单手操枪：枪身歪斜、随呼吸晃动加剧；断左臂 = 没有托枪手 ---------- */
+    const _aSev = this._armSevered();
+    if (_aSev.any) {
+      const breathW = Math.sin(time * 2.1) * 0.028 + Math.sin(time * 0.9) * 0.016;
+      if (_aSev.r) { rx += 0.26 + breathW; rz -= 0.34 + Math.sin(this.bobPhase) * 0.04; px += 0.055; py -= 0.035; ry += 0.36; }
+      else { rz += 0.19 + breathW * 0.8; ry -= 0.26; px -= 0.03; py -= 0.018; }
+      if (_aSev.both) { rx += 0.16; py -= 0.035; rz += _aSev.r ? 0.12 : -0.10; }
     }
     // 后坐
     const kick = this.kick;

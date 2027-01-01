@@ -1901,7 +1901,12 @@ export class RemoteManager {
     // —— 步态相位 ——
     const s = crouch ? 0.72 : 1;
     const spdK = Math.min(1.25, spd / 5.4);                        // 0 站 · 0.55 走 · 0.9 跑 · 1.15 冲刺
-    const freq = (3.1 + spd * 1.28) * (crouch ? 0.86 : 1);
+    // v4.38：断腿 → 步频变慢、落地蹦跳更高、身体大幅左右晃（跛行）；双腿全断 → 侧倒在地只能挪
+    const sevL = !!(r.severed && r.severed.legL), sevR = !!(r.severed && r.severed.legR);
+    const oneLeg = sevL || sevR, noLegs = sevL && sevR;
+    an.downK = (an.downK || 0) + ((noLegs ? 1 : 0) - (an.downK || 0)) * Math.min(1, dt * 3.5);
+    const downK = an.downK;
+    const freq = (3.1 + spd * 1.28) * (crouch ? 0.86 : 1) * (oneLeg ? 0.72 : 1);
     if (gait > 0.02) an.stride = (an.stride || 0) + dt * freq;
     const sw = Math.sin(an.stride || 0);
     r.walkPhase = an.stride || 0;
@@ -1909,7 +1914,7 @@ export class RemoteManager {
     an.sprintK = (an.sprintK || 0) + (((sprintF || spd > 5.6) && moving ? 1 : 0) - (an.sprintK || 0)) * Math.min(1, dt * 5);
     const spr = an.sprintK;
     // 髋部抬升补偿（无膝关节，用整体起伏避免摆动腿穿地）
-    const lift = Math.min(0.075, 0.42 * 0.84 * s * (1 - Math.cos(amp * Math.abs(sw))));
+    const lift = Math.min(0.075, 0.42 * 0.84 * s * (1 - Math.cos(amp * Math.abs(sw)))) * (oneLeg ? 1.65 : 1);   // v4.38：单腿蹦跳幅度更大
     let legLx = sw * amp * (1 + 0.22 * spr), legRx = -sw * amp * (1 + 0.22 * spr);
     legLx += airK * (0.42 - 0.16 * Math.cos(time * 2.0)) + landK * 0.34;
     legRx += airK * (-0.30 + 0.12 * Math.cos(time * 2.0)) - landK * 0.24;
@@ -1918,7 +1923,7 @@ export class RemoteManager {
     // —— 上身 / 呼吸 / 换弹 / 瞄准 / 后坐 / 转向 ——
     if (r.animSeed === undefined) r.animSeed = Math.random() * 6.283;
     const breath = Math.sin(time * 1.55 + r.animSeed) * (1 - gait * 0.7);
-    let torsoRx = spdK * 0.12 * gait + spr * 0.20 + crouch * 0.30 - landK * 0.26 - airK * 0.06 + breath * 0.012 + 0.02;
+    let torsoRx = spdK * 0.12 * gait + spr * 0.20 + crouch * 0.30 - landK * 0.26 - airK * 0.06 + breath * 0.012 + 0.02 + (oneLeg ? 0.15 * gait : 0);   // v4.38：断腿前倾代偿
 
     const wdef = WEAPONS[WEAPON_IDS[r.weapon | 0]];
     let hold = 0, grab = 0, insert = 0, charge = 0, relK = 0;
@@ -1970,8 +1975,11 @@ export class RemoteManager {
     if (!r.severed.legR) r.legR.rotation.x = legRx;
     r.torso.rotation.set(torsoRx, torsoRy, torsoRz);
     r.headG.rotation.set(headRx, headRy, 0);
-    r.group.rotation.z = 0;
-    r.basePose = { torsoRx, torsoRz, headRx, groupRz: 0 };   // 供 applyPainPose 复位时基准
+    // v4.38：断腿跛行左右歪身；双腿全断侧倒贴地
+    let groupRz = (oneLeg && gait > 0.02) ? sw * 0.13 * gait * (sevL ? 1 : -0.9) : 0;
+    if (downK > 0.01) groupRz += (sevL ? 1 : -1) * 1.28 * downK;
+    r.group.rotation.z = groupRz;
+    r.basePose = { torsoRx, torsoRz, headRx, groupRz };   // 供 applyPainPose 复位时基准
 
     // 持枪手臂（仅联机真人，NPC 手臂姿态由 npc.js 管理）
     if (!isNpc && r.armL) {

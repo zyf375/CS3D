@@ -211,6 +211,26 @@ export class Hud {
     this.stFxT = 0.055;                                  // ~18Hz 刷新，足够顺滑又省性能
     const list = p.getActiveStatuses ? p.getActiveStatuses() : [];
     const has = {}; for (const s of list) has[s.id] = s;
+    // v4.38：断肢 / 重伤状态（常驻显示，直到重生）—— 与功能效果一一对应
+    const _wnd = p.wounds || {}, _sev = p.severedLocal || {};
+    const _limbDefs = [
+      ['armL', '左臂', '💪', '托枪手：换弹 ×1.55 · 后坐力 +35% · 扩散 +30% · 无法开镜', '托枪手断了：换弹 ×1.55 · 后坐力 +35% · 扩散 +30% · 无法开镜'],
+      ['armR', '右臂', '💪', '持枪手：换弹 ×1.85 · 后坐力 +55% · 扩散 +45% · 无法开镜 · 长枪射速 -15%', '持枪手断了：换弹 ×1.85 · 后坐力 +55% · 扩散 +45% · 无法开镜 · 长枪射速 -15%'],
+      ['legL', '左腿', '🦵', '不能跳 / 冲刺 / 二段跳 · 移速 42% · 走路瘸行', '左腿断了：不能跳 / 冲刺 / 二段跳 · 移速 42% · 跛行'],
+      ['legR', '右腿', '🦵', '不能跳 / 冲刺 / 二段跳 · 移速 42% · 走路瘸行', '右腿断了：不能跳 / 冲刺 / 二段跳 · 移速 42% · 跛行'],
+    ];
+    const _limbChips = [];
+    let _limbSig = '';
+    const _bothLegs = !!(_sev.legL && _sev.legR);
+    for (const [k, nm, ico, hurtTip, sevTip] of _limbDefs) {
+      if (!_wnd[k]) continue;
+      const sv = !!_sev[k];
+      _limbSig += k + (sv ? 'S' : 'W') + '|';
+      const label = (sv ? '断' : '伤') + nm + (k === 'legL' && _bothLegs ? '·爬行' : '');
+      const tip = sv ? sevTip : nm + '受伤：' + (k[0] === 'a' ? '后坐力 +30% · 扩散 +22%' : '移速 -20% · 跛行');
+      _limbChips.push(`<div class="st-chip limb ${sv ? 'sev' : 'hurt'}" title="${tip}"><span class="st-ico">${ico}</span><span class="st-name">${label}</span><span class="st-t">${sv ? '断' : '伤'}</span></div>`);
+    }
+    if (_limbChips.length) _limbSig = '+' + _limbSig;
     const a = (id) => { const s = has[id]; return s ? Math.min(1, s.t / Math.max(0.5, s.max || 1)) : 0; };
     const t = performance.now() / 1000;
     const set = (id, k) => { const e = this.el['fx_' + id]; if (e) { const v = Math.max(0, Math.min(1, k)); e.style.opacity = v.toFixed(3); } };
@@ -251,10 +271,10 @@ export class Hud {
     // 顶部状态栏 chips（签名变化才重建 DOM）
     const bar = this.el.statusBar;
     if (bar) {
-      const sig = list.map(s => s.id + ':' + Math.ceil(s.t)).join('|');
+      const sig = list.map(s => s.id + ':' + Math.ceil(s.t)).join('|') + _limbSig;
       if (sig !== (this._stSig || '')) {
         this._stSig = sig;
-        bar.innerHTML = list.map(s => {
+        bar.innerHTML = _limbChips.join('') + list.map(s => {
           const d = s.def || STATUS[s.id] || { name: s.id, ico: '●', desc: '', buff: false };
           const left = Math.max(0, s.t);
           const pct = Math.max(0, Math.min(100, left / Math.max(0.1, s.max || 1) * 100)).toFixed(0);

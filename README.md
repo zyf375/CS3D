@@ -4560,3 +4560,66 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 - `CS3D-Client-Windows-x64-v4.37.zip`：解压后双击 `CS3D.exe`（遇防火墙运行 `allow-firewall.bat`，排查先跑 `doctor.bat`）。
 - `CS3D-Client-Linux-x64-v4.37.zip`：解压后 `./start.sh`（或 `./CS3D`）；自检 `./doctor.sh`，放行防火墙 `./allow-firewall.sh`。
 - `CS3D-LAN-v4.37.zip`：源码包（不含 `node_modules` / `dist-client`），`npm install` 后 `npm start` 为源码模式自研终端，`npm run pack:win` / `npm run pack:linux` 重新打包。
+
+---
+
+## 六十六、v4.38 断肢影响动作 2.0（断手断脚真正改变操作与动作）
+
+> v3.9 已有断肢系统（服务器权威广播、本地 `severedLocal` / 断肢大出血、断臂枪械隐藏），但只是扩散 / 后坐力 / 移速的数值惩罚。v4.38 把这些惩罚做成**真正能感受到的动作与操作限制**：断手拿不稳枪、断脚站不起来。
+
+### 1. 断臂（持枪手 / 托枪手）
+
+| 状态 | 开镜 | 换弹 | 切枪读条 | 扩散 | 后坐力 | 枪械射速 | 近战 |
+|---|---|---|---|---|---|---|---|
+| 手臂受伤（未断） | 可 | ×1 | ×1 | ×1.22 | ×1.30 | — | — |
+| 断左臂（托枪手） | **无法开镜** | ×1.55 | ×1.28 | ×1.30 | ×1.35 | — | ×0.72，可重击 |
+| 断右臂（持枪手） | **无法开镜** | ×1.85 | ×1.40 | ×1.45 | ×1.55 | 长枪 ×0.85（手枪不受影响） | ×0.72，**不能重击** |
+| 双臂全断 | **无法开镜** | **×3.30** | ×1.65 | ×2.17 | ×2.41 | 长枪 ×0.72 | ×0.45，不能重击 |
+
+- `player.js` 新增 `_armSevered()` / `_limbReloadMul()` / `_limbSpreadMul()` / `_limbRecoilMul()` / `_limbDrawMul()` / `_limbBlocksScope()`。
+- 右键开镜被拦截并提示「💪 手臂已断，无法举枪瞄准」；断臂瞬间强制退镜、枪身下沉需要重新端稳（`drawing` 重置）。
+- 第一人称 `_animateViewModel`：断右臂枪身大幅外歪 + 上抬、断左臂枪身内倾、随呼吸（2.1Hz + 0.9Hz 双频）晃动加剧；双臂全断歪斜叠加 —— 第一人称肉眼可见「单手持枪」。
+- 注释：`tryShoot` / `getSpreadForHud` 的扩散、后坐力、射速统一改走上述倍率函数，保证准星预览与实际开火一致；换弹 `reload()` 与切枪 `switchTo()` 都乘断肢倍率。
+
+### 2. 断腿（站不起来）
+
+| 状态 | 移速 | 跳跃 / 二段跳 | 影步冲刺 | 姿态 | 镜头 | 第三人称 |
+|---|---|---|---|---|---|---|
+| 腿伤 | ×0.80 | 正常 | 正常 | 正常 | 轻晃 roll 0.035 | 正常 |
+| 断一条腿 | **×0.42** | **全部禁止** | **禁止** | 可站 / 蹲 / 趴 | 瘸腿摇晃 roll **0.085**（2.4 倍） | 步频 ×0.72、蹦跳抬腿 ×1.65、前倾 +0.15、身体左右歪身 ±0.13 rad |
+| 双腿全断 | **×0.70 再叠加匍匐 ≈ 1.3 m/s** | 禁止 | 禁止 | **强制匍匐（prone）** | 大幅跛行 | 侧倒贴地（groupRz ±1.28 rad，平滑 3.5/s 过渡） |
+
+- `player.js` 新增 `_legSevered()` / `_limbMoveMul()` / `_limbBlocksJump()` / `_limbBlocksDash()`：移速、起跳、二段跳、影步冲刺全部改走断肢判定。
+- 双腿全断：`setPose()` 拦截所有站立 / 蹲下请求并强制回 `prone`，`cyclePose()` 按 C 不再起身、只提示「只能匍匐爬行」；`onLimbSevered` 断第二条腿时立即趴下。
+- 断肢提示文案全部改写为具体效果（如「持枪手断了：无法开镜，换弹 ×1.85、后坐力 +55%、长枪射速 -15%」）。
+- `remote.js` `_animateChar`：新增 `sevL/sevR/oneLeg/noLegs/downK`，联机与 NPC 断腿同样一瘸一拐 / 侧倒，`basePose.groupRz` 写入跛行侧倾供疼痛复位沿用。
+
+### 3. HUD 断肢状态角标
+
+- `hud.js` `_updateStatusFx`：顶部 `#status-bar` 在状态药丸之外新增 `.st-chip.limb`（`.sev` 断肢脉动红框 / `.hurt` 重伤橙框），逐条显示「💪 断左臂 · 断」「🦵 断右腿」等，悬停 `title` 写明该项全部倍率；双腿全断时左腿显示「断左腿·爬行」。
+- `style.css` 末尾追加 `.st-chip.limb` / `.sev` / `@keyframes limbPulse`（CPU 档关闭动画省性能）。
+- 重生时 `wounds` / `severedLocal` 清空，角标自动消失、所有动作限制自动恢复。
+
+### 4. 测试（无头 Chromium + Playwright · SwiftShader · CPU 档）
+
+`/tmp/v438/limb.py` 全过，**0 pageerror / 0 console error**：
+
+| 检查 | 实测 |
+|---|---|
+| 正常手臂 AWP 右键开镜 | `scopeLevel 0 → 1` |
+| 断右臂后右键开镜 | `scopeLevel` 保持 `0`（拦截生效） |
+| 换弹耗时 | 基准 3.700s → 断右臂 **6.845s**（×1.85 精确） |
+| 切枪读条 | 基准 1.200s → 断右臂 1.680s（×1.40） |
+| 倍率函数 | 双臂 ×3.3 / 扩散 2.17 / 后坐 2.41 / 切枪 1.65；断右臂 1.85 / 1.45 / 1.55 / 1.40 |
+| 断右腿 | 禁跳 ✓ 禁冲刺 ✓ 移速 0.42 ✓ |
+| 双腿全断 | 自动 `prone`，`setPose('stand')` / `setPose('crouch')` / `cyclePose()` 后仍为 `prone` |
+| HUD 角标 | 4 条 `.st-chip.limb.sev`：断左臂 / 断右臂 / 断左腿·爬行 / 断右腿 |
+| 清空断肢后 | 可开镜、可跳、移速 1.0、姿态可站立、角标 0 条 |
+
+实拍截图：`v438-screenshots/01_single_limbs.png`（断左臂 + 断右腿，HUD 角标可见）、`02_all_limbs_prone.png`（四肢全断强制匍匐，4 条角标）。
+
+### 5. 兼容性与说明
+
+- 断肢判定仍由服务器权威广播（`server.js` arm 65 / leg 90 阈值未改），客户端只按 `severedLocal` 改变动作表现与操作，联机双方 v4.37 / v4.38 可混用（旧版客户端只看到旧的小数值惩罚）。
+- 存档 / 设置 / 网络协议格式均未变。
+- 版本号 6 处升 4.38：`server.js`（顶注释 + `VERSION='4.38'`）、`package.json` / `package-lock.json`（4.38.0）、`start.js`（头注释 + 兜底）、`public/index.html`（tagline / footer / 关于）、`electron/main.js`（`CLIENT_VER`）、`electron/preload.js`（`version`）。

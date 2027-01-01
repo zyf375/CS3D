@@ -1050,3 +1050,10 @@ html.cs3d-desktop #menu .menu-head .logo em { color: #00e5ff; }
 #fps-chip.low { color: #ffc23d; border-color: rgba(255, 194, 61, .55); }
 #fps-chip.bad { color: #ff7a6b; border-color: rgba(255, 122, 107, .6); }
 body.cpu-mode #fps-chip { backdrop-filter: none; text-shadow: none; }
+
+/* ═══════════════ v4.38 断肢 / 重伤状态角标（HUD 顶部状态栏常驻，直到重生） ═══════════════ */
+.st-chip.limb { border-color: rgba(255, 120, 90, .55); background: rgba(40, 8, 8, .82); color: #ffd6cc; padding: 2px 8px 4px; }
+.st-chip.limb .st-t { font-weight: 800; color: #ff7a66; }
+.st-chip.limb.sev { border-color: #ff3b3b; background: linear-gradient(180deg, rgba(96, 10, 10, .92), rgba(40, 4, 4, .86)); color: #ffc2b8; box-shadow: 0 0 10px rgba(255, 50, 40, .35) inset; animation: limbPulse 1.6s infinite; }
+@keyframes limbPulse { 0%, 100% { box-shadow: 0 0 6px rgba(255, 60, 40, .25) inset; } 50% { box-shadow: 0 0 16px rgba(255, 60, 40, .6) inset; } }
+body.cpu-mode .st-chip.limb.sev { animation: none; }
