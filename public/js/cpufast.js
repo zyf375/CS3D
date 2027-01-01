@@ -16,8 +16,9 @@ export class CpuFast {
     this.pairs = [];                 // { s 原材质, d 降级材质, k 变化缓存 }
     this.map = new WeakMap();        // src → dst
     this.rev = new WeakMap();        // dst → src
-    this.lightCap = 3;               // CPU 模式下保留的点光数量
+    this.lightCap = 1;               // CPU 模式下保留的点光数量（v4.36：3 → 1，软件渲染里每盏点光都要逐片元计算）
     this._lights = [];               // { l, was }
+    this._glassMats = [];            // v4.36：CPU 档隐藏的玻璃窗材质（大片半透明窗格在软件渲染里纯浪费填充率）
     this._scanN = 0; this._frameN = 0;
     this.stats = { on: false, mats: 0, lights: 0, lightsOff: 0, tris: 0, calls: 0 };
     this._v = new THREE.Vector3();
@@ -73,15 +74,37 @@ export class CpuFast {
     // v4.22：跳过整枝不可见的子树（远处 NPC / 小物件 / 被剔除的块）—— 数十万物体时每 45 帧的全量 traverse 太贵
     const walk = (o) => {
       if (!o.visible) return;
+      // v4.36：窗玻璃（windowGlass* 分块）在 CPU 档直接不画（材质级隐藏，不影响剔除系统的 visible 开关）
+      if (o.name && o.name.indexOf('windowGlass') === 0) {
+        const gm = o.material;
+        if (gm && !Array.isArray(gm) && gm.visible) { gm.visible = false; this._glassMats.push(gm); }
+        return;
+      }
       if (o.material) { this._swap(o); n++; }
       const ch = o.children;
       for (let i = 0; i < ch.length; i++) walk(ch[i]);
     };
     const sc = this.scene.children;
+    this._hideGlass();
     for (let i = 0; i < sc.length; i++) walk(sc[i]);
     // 相机下的第一人称武器（viewmodel）
     if (this.engine.camera) this.engine.camera.traverse((o) => { if (o.material) this._swap(o); });
     this.stats.mats = this.pairs.length; this.stats.scanObjs = n;
+  }
+  // v4.36：窗玻璃整树隐藏（按对象名 windowGlass*；含剔除系统分块后晚生成的 windowGlass#x,y,z 分块）
+  _hideGlass() {
+    const sc = this.scene.children;
+    for (let i = 0; i < sc.length; i++) {
+      const c = sc[i]; if (!c) continue;
+      try {
+        c.traverse((o) => {
+          if (o.name && o.name.indexOf('windowGlass') === 0) {
+            const gm = o.material;
+            if (gm && !Array.isArray(gm) && gm.visible) { gm.visible = false; this._glassMats.push(gm); }
+          }
+        });
+      } catch (e) {}
+    }
   }
   restore() {
     this.scene.traverse((o) => {
@@ -91,6 +114,8 @@ export class CpuFast {
     });
     for (const it of this._lights) { if (it.was) it.l.visible = true; }
     this._lights = [];
+    for (const m of this._glassMats) m.visible = true;
+    this._glassMats.length = 0;
     this.stats.lightsOff = 0; this.stats.lights = 0;
   }
 
@@ -119,6 +144,8 @@ export class CpuFast {
     if (!this.on) return;
     for (const it of this._lights) { if (it.was) it.l.visible = true; }
     this._lights = [];
+    for (const m of this._glassMats) m.visible = true;
+    this._glassMats.length = 0;
     const cam = this.engine.camera; const cp = cam.position;
     const cands = [];
     const wl = (o) => {
@@ -137,11 +164,13 @@ export class CpuFast {
   frame() {
     if (!this.on) return;
     this._frameN++;
-    this.sync();
+    // v4.36：材质同步分频（1 万+ 材质对，每 3 帧同步一次；透明度淡入淡出在 6FPS 下延迟 1 帧内，肉眼无感）
+    if ((this._frameN % 3) === 1) this.sync();
+    if ((this._frameN % 30) === 2) this._hideGlass();   // 分块是开局后才生成的 → 每 30 帧补一遍玻璃隐藏
     if (this._frameN - this._scanN >= 240) {
       this._scanN = this._frameN; this.scan(); this.limitLights();
       // 浓雾遮远景（cyberpunk.js 会重设雾密度 → CPU 档定期拉回，避免 230m 外物体「跳出来」）
-      const f = this.scene.fog; if (f && f.isFogExp2 && f.density < 0.004) f.density = 0.0046;
+      const f = this.scene.fog; if (f && f.isFogExp2 && f.density < 0.004) f.density = 0.0052;
     }
   }
 }

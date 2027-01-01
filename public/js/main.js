@@ -80,6 +80,13 @@ function applyRender(key, opts = {}) {
   document.body.classList.toggle('cpu-mode', k === 'cpu');
   if (G.cpu) G.cpu.setEnabled(k === 'cpu');   // v4.22：材质降级 / 点光限流随画质档位开关
   if (G.fast) G.fast.refresh();               // v4.22：极速世界参数随画质档位切换
+  // v4.36：渲染加速 2.0 —— 角色 / 行人距离 LOD 档位（与 fastworld 的 charFar 对齐：超出后模型已停放/替身化，不再逐帧做动画）
+  const _lodFar = { cpu: 18, low: 102, medium: 132, high: 162, ultra: 182 }[k] || 160;
+  if (G.remote) G.remote.lodNear2 = _lodFar * _lodFar;
+  if (G.npcs) { G.npcs.far2 = (k === 'cpu' ? 30 : 60) ** 2; G.npcs.farEvery = k === 'cpu' ? 5 : 3; }
+  // v4.36：CPU 档关闭全屏雨丝 / 浮尘粒子（每帧 2 个全屏透明叠加层在软件渲染里很贵）
+  if (G.cyber && G.cyber.setLite) G.cyber.setLite(k === 'cpu');
+  if (G.effects && G.effects.setLite) G.effects.setLite(k === 'cpu');
   syncGpuBar();
   if (!opts.silent && G.active && G.hud) G.hud.notify(k === 'cpu' ? '⚡ 已切到 CPU 极速档（软件渲染 · 5~10+ FPS）' : `🖥 已切到 GPU 渲染 · 画质：${QUALITY_LABEL[k]}`, 'info');
 }
@@ -328,6 +335,7 @@ async function boot() {
   if (quality === 'cpu') document.body.classList.add('cpu-mode');
   G.cpu = new CpuFast(G); G.cpu.setEnabled(quality === 'cpu');   // v4.22：CPU 极速档自动降级材质 / 限流点光
   G.fast = new FastWorld(G);   // v4.22：极速世界（首帧 applyStatic：静态合批 / 角色 LOD / 视距剔除）
+  applyRender(G.quality, { silent: true });   // v4.36：把角色/行人距离 LOD、雨丝/浮尘精简开关按当前画质档同步到 remote / npcs / cyber / effects
   G.hud.c4 = G.c4;
   G.vehicles.police = G.police;      // 撞人 → reportCrime('runover')
   // v1.6：联机时本地通缉等级变化 → 上报服务器（服务器再广播给全房间，所有客户端的警察都会追捕被通缉的玩家）
@@ -1623,7 +1631,7 @@ function frame(now) {
       stateSent += dt;
       if (stateSent >= 0.05) { stateSent = 0; sendState(); }
     }
-    if (G.police && cad2) G.police.update(dt2, t);   // 警力：寻路 / 巡逻 / 追捕 / 枪战 / 通缉衰减（先于 remote.update 应用坐标）
+    if (G.police && (cpuQ ? cad3 : cad2)) G.police.update(cpuQ ? dt3 : dt2, t);   // 警力：寻路 / 巡逻 / 追捕 / 枪战 / 通缉衰减（先于 remote.update 应用坐标）；v4.36 CPU 档 1/3 频
     G.remote.update(dt, now, G.player.pos, G.player.yaw, t);
     if (G.npcs && cad2) G.npcs.update(dt2, t, G.player.pos);   // v1.7：NPC（职员坐姿打字 / 行人绕街区步行 / 被击杀后布娃娃 + 重生）；v2.5 传入玩家坐标做距离 LOD
     if (G.terror && cad2) G.terror.update(dt2, t);   // v4.14：T 组织产业经济 / 守卫 / 援军 / 空投 / 炮火覆盖
@@ -1631,7 +1639,7 @@ function frame(now) {
     if (G.vehdmg && cad2) G.vehdmg.update(dt2, t);       // v4.16：载具耐久 / 起火 / 残骸 / 尾迹浪花 / 载具 HUD
     if (cad2 && G.projectiles) G.projectiles.update(dt2, t);   // v4.30：弹射物引擎（火箭弹 / 榴弹 推进 · 重力 · 跳弹 · 引信 · 命中起爆）
     if (cad2 && G.hazard) G.hazard.update(dt2, t);   // v4.31：燃烧（火格蔓延 / 燃料 / 可燃物 / 油桶殉爆）+ 爆炸连锁队列
-    if (cad2) G.physics.update(dt2);          // Rapier 固定步长 1/60 求解：动态道具 / 投掷物 / 弹壳 / 碎屑 / 布娃娃 / 载具
+    if (cpuQ ? cad3 : cad2) G.physics.update(cpuQ ? dt3 : dt2);   // Rapier 固定步长 1/60 求解（v4.36：CPU 档 1/3 频，单次 41ms 是剩余 JS 最大头）
     if (cad2) G.items.update(dt2, t);         // 搜刮容器标记旋转 + 最近容器检测 + 单人容器刷新
     if (G.trade && cad3) G.trade.update(dt3);   // v4.13：NPC 货摊补货 + 交易面板按钮状态刷新
     if (G.services && cad3) G.services.update(dt3);   // v2.8：功能区最近柜台检测
@@ -1653,7 +1661,7 @@ function frame(now) {
     if (G.c4 && cad2) G.c4.update(dt2, t);       // v3.7：C4 倒计时 / 蜂鸣 / 拆弹进度 / 爆炸
     if (!G.spec && cad3) updatePrompt();
     if (cad2) G.effects.update(dt2, t, G.engine.camera.position);   // v3.9：浮尘粒子跟随镜头
-    if (cad2) G.hud.update(dt2, t);
+    if (cpuQ ? cad3 : cad2) G.hud.update(cpuQ ? dt3 : dt2, t);   // v4.36：CPU 档 HUD / 雷达 1/3 频刷新
     if (G.p2p) G.p2p.tick(now);   // v3.2：P2P 保活 / 对等端 RTT / 失败重试
     if (now - G.netHudT > 250) { G.netHudT = now; updateNetHud(now); }   // v3.2：网络 HUD 4Hz 刷新
     if (G.spec && G.spectator) {

@@ -545,6 +545,22 @@ export class Hud {
 
   /* ------------------------------ 雷达 ------------------------------ */
 
+  // v4.36：雷达静态城区底图（道路 + 建筑 + accent 色）离屏烘焙，仅首次调用时生成
+  _radarBase() {
+    if (this._rbase) return this._rbase;
+    const rects = this.map.radarRects; if (!rects || !rects.length) return null;
+    const half = this.map.cityHalf || 82;
+    const span = half * 2 + 60;          // 米：覆盖整座城 + 外圈
+    const S = 768, ppm = S / span;        // 0.77 px/m（雷达本体约 1px/m，够用且放大不糊）
+    const cv = document.createElement('canvas'); cv.width = S; cv.height = S;
+    const c = cv.getContext('2d');
+    const X = (x) => (x + span / 2) * ppm, Z = (z) => (z + span / 2) * ppm;
+    for (const r of rects) { if (r.type !== 'road') continue; c.fillStyle = 'rgba(28,44,62,0.9)'; c.fillRect(X(r.x0), Z(r.z0), (r.x1 - r.x0) * ppm, (r.z1 - r.z0) * ppm); }
+    for (const r of rects) { if (r.type === 'road') continue; c.fillStyle = r.accent || 'rgba(86,150,196,0.46)'; c.fillRect(X(r.x0), Z(r.z0), (r.x1 - r.x0) * ppm, (r.z1 - r.z0) * ppm); }
+    this._rbase = { cv, span, ppm };
+    return this._rbase;
+  }
+
   _drawRadar(time) {
     const ctx = this.radarCtx, W = this.cw, H = this.ch;
     const half = this.map.cityHalf || 82;
@@ -559,16 +575,14 @@ export class Hud {
     ctx.save(); ctx.beginPath(); ctx.rect(5, 5, W - 10, H - 10); ctx.clip();
     const rects = this.map.radarRects;
     if (rects) {
-      // 城市地图：先画道路（深色），再画建筑（蓝色）
-      for (const r of rects) {
-        if (r.type !== 'road') continue;
-        ctx.fillStyle = 'rgba(28,44,62,0.9)';
-        ctx.fillRect(tx(r.x0), tz(r.z0), (r.x1 - r.x0) * scale, (r.z1 - r.z0) * scale);
-      }
-      for (const r of rects) {
-        if (r.type === 'road') continue;
-        ctx.fillStyle = r.accent || 'rgba(86,150,196,0.46)';
-        ctx.fillRect(tx(r.x0), tz(r.z0), (r.x1 - r.x0) * scale, (r.z1 - r.z0) * scale);
+      // v4.36：渲染加速 2.0 —— 静态城区底图一次性烘焙到离屏画布（原先每次刷新都遍历上千条道路/建筑 rect 填色，
+      //        雷达单次 15ms；现在只需 1 次按玩家位置的 drawImage 裁切）
+      const rb = this._radarBase();
+      if (rb) {
+        const R2 = R * 2, sw = R2 * rb.ppm;
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(rb.cv, (p0.x - R + rb.span / 2) * rb.ppm, (p0.z - R + rb.span / 2) * rb.ppm, sw, sw,
+          W / 2 - R * scale, H / 2 - R * scale, R2 * scale, R2 * scale);
       }
       // v2.2：岛屿海岸线（圆角矩形）；岛外即海
       const isl = this.map.island;
@@ -759,6 +773,7 @@ export class Hud {
       if (!r.alive || r.inVehicle) continue;   // v1.8：坐在车里的人不显示旧位置的步行点（车在雷达上是黄点）
       if (r.cop) {
         const cx = tx(r.x), cz = tz(r.z);
+        if (cx < 6 || cx > W - 6 || cz < 6 || cz > H - 6) continue;   // v4.36：雷达框外的警员不画（原先 900+ 警员逐个 arc+fill+stroke → 雷达刷新 14ms）
         ctx.fillStyle = copBlink ? '#4d9bff' : '#ff5252';
         ctx.beginPath(); ctx.arc(cx, cz, 3.6, 0, 6.3); ctx.fill();
         ctx.strokeStyle = 'rgba(120,180,255,0.75)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(cx, cz, 6, 0, 6.3); ctx.stroke();

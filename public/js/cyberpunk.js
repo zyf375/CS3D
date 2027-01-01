@@ -636,7 +636,7 @@ export function buildCyberpunk(m, scene, engine) {
   }
 
   /* ─────────────── 运行更新 ─────────────── */
-  let acc = 0, scrAcc = 0, colAcc = 0;
+  let acc = 0, scrAcc = 0, colAcc = 0, lite = false;   // v4.36：lite = CPU 档不画雨丝
   const _c = new THREE.Color();
   function update(dt, t, camera) {
     dt = Math.min(dt || 0.016, 0.1);
@@ -651,15 +651,17 @@ export function buildCyberpunk(m, scene, engine) {
     const cam = camera || (engine && engine.camera);
     if (skyDome && cam) skyDome.position.copy(cam.position);
     const cx = cam ? cam.position.x : 0, cy = cam ? cam.position.y : 1.7, cz = cam ? cam.position.z : 0;
-    for (let i = 0; i < RN; i++) {
-      const d = drops[i];
-      d.y -= d.sp * dt; if (d.y < 0) d.y += 20;
-      const wx = cx + d.x + d.y * 0.12, wy = cy - 3 + (d.y - 7), wz = cz + d.z;
-      const o = i * 6;
-      rainPos[o] = wx; rainPos[o + 1] = wy; rainPos[o + 2] = wz;
-      rainPos[o + 3] = wx + 0.04; rainPos[o + 4] = wy + d.len; rainPos[o + 5] = wz;
+    if (!lite) {   // v4.36：CPU 档（lite）不画雨丝 —— 700 条全屏叠加线段在软件渲染里是纯粹的填充率浪费
+      for (let i = 0; i < RN; i++) {
+        const d = drops[i];
+        d.y -= d.sp * dt; if (d.y < 0) d.y += 20;
+        const wx = cx + d.x + d.y * 0.12, wy = cy - 3 + (d.y - 7), wz = cz + d.z;
+        const o = i * 6;
+        rainPos[o] = wx; rainPos[o + 1] = wy; rainPos[o + 2] = wz;
+        rainPos[o + 3] = wx + 0.04; rainPos[o + 4] = wy + d.len; rainPos[o + 5] = wz;
+      }
+      rainGeo.attributes.position.needsUpdate = true;
     }
-    rainGeo.attributes.position.needsUpdate = true;
     // ③ LED 巨幕（~7fps 重绘）
     scrAcc += dt;
     if (scrAcc > 0.14) { scrAcc = 0; for (const sc of screens) drawScreen(sc, t); }
@@ -673,5 +675,7 @@ export function buildCyberpunk(m, scene, engine) {
       for (const o of crownObjs) { if (o.bld && o.bld.collapsed && o.group.visible) o.group.visible = false; }
     }
   }
-  return { root, update, stats, screens, cars, drops, strips, group: g2 };
+  // v4.36：CPU 档精简开关（隐藏雨丝并停止逐帧更新雨滴几何）
+  function setLite(on) { lite = !!on; rain.visible = !lite; }
+  return { root, update, stats, screens, cars, drops, strips, group: g2, setLite };
 }

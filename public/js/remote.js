@@ -1357,6 +1357,7 @@ export class RemoteManager {
     this.players = new Map();
     this.localTeam = 'T';
     this.solo = false;
+    this.lodNear2 = 0; this._farSkip = 0;   // v4.36：距离 LOD 阈值平方（超过后跳过远处角色逐帧动画；0 = 关）
     this._tmp = new THREE.Vector3();
     this.onLimbSever = null;    // v3.9：断肢回调（main.js 用来播放提示 / 联机同步）
     this._stumpGeo = null; this._boneGeo = null; this._woundGeo = null;
@@ -1511,6 +1512,7 @@ export class RemoteManager {
   update(dt, now, localPos, localYaw, time) {
     this.localPos = localPos || this.localPos;
     const renderT = now - 110;
+    const _lpx = localPos ? localPos.x : 0, _lpz = localPos ? localPos.z : 0;
     for (const r of this.players.values()) {
       if (!r.fixed) {
         const buf = r.buf;
@@ -1568,9 +1570,15 @@ export class RemoteManager {
       r.inVehicle = !r.fixed && !!(r.flags & 16);
       r.group.position.set(r.x, r.y, r.z);
       r.group.rotation.y = r.yaw;
-      r.group.visible = r.alive && !r.inVehicle && !this.isCloaked(r, now);   // v3.1：光学迷彩 → 敌方看不到模型
-      if (this.physics && r.body) this.physics.syncRemoteBody(r.body, r.x, r.y, r.z, r.alive && !r.inVehicle);
-      if (!r.alive || r.inVehicle) continue;
+      r.group.visible = r.alive && !r.inVehicle && (r.cloakUntil ? now < r.cloakUntil : true);   // v3.1：光学迷彩 → 敌方看不到模型（v4.36：无隐身时不做函数调用）
+      if (!r.alive || r.inVehicle) { if (this.physics && r.body) this.physics.syncRemoteBody(r.body, r.x, r.y, r.z, false); continue; }
+      // v4.36：渲染加速 2.0 —— 距离 LOD：远处固定角色（NPC/警员/假人）的模型已被 fastworld 停放或替身化，
+      //        跳过逐帧动画 / 疼痛姿态 / 状态粒子 / 物理碰撞体同步（上面的计时器与位置同步照常跑），近处再自动恢复。
+      if (this.lodNear2 && r.fixed && r.alive) {
+        const ldx = r.x - _lpx, ldz = r.z - _lpz;
+        if (ldx * ldx + ldz * ldz > this.lodNear2) { this._farSkip = (this._farSkip | 0) + 1; continue; }
+      }
+      if (this.physics && r.body) this.physics.syncRemoteBody(r.body, r.x, r.y, r.z, true);
       // v4.35：第三人称人物动作 2.0（步态/冲刺/蹲/腾空落地/换弹/瞄准/后坐/转向侧倾/呼吸/头部俯仰）
       this._animateChar(r, dt, time);
 

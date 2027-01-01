@@ -177,7 +177,7 @@ export class CullSystem {
   /* ═══════════════ ③ 画质档位 ═══════════════ */
   setQuality(key) {
     const q = this.engine.constructor && this.engine.qualityKey;
-    const s = { cpu: 0.30, low: 0.55, medium: 0.75, high: 1.0, ultra: 1.25 }[q] || 1.0;   // v4.22：CPU 档视距 0.30×（≈170m 内）
+    const s = { cpu: 0.22, low: 0.55, medium: 0.75, high: 1.0, ultra: 1.25 }[q] || 1.0;   // v4.22：CPU 档视距；v4.36：0.30 → 0.22（配合更浓的雾，远景不再画）
     this.distScale = s;
     this.stats.distScale = s;
   }
@@ -232,8 +232,8 @@ export class CullSystem {
   }
   _applyRes() {
     const eng = this.engine, q = eng.constructor;
-    const targetDpr = Math.min(window.devicePixelRatio || 1, { cpu: 0.5, low: 1, medium: 1, high: 1.5, ultra: 2 }[eng.qualityKey] || 1);
-    const dpr = Math.max(eng.qualityKey === 'cpu' ? 0.34 : 0.5, targetDpr * this._resScale);
+    const targetDpr = Math.min(window.devicePixelRatio || 1, { cpu: 0.4, low: 1, medium: 1, high: 1.5, ultra: 2 }[eng.qualityKey] || 1);
+    const dpr = Math.max(eng.qualityKey === 'cpu' ? 0.3 : 0.5, targetDpr * this._resScale);
     eng.renderer.setPixelRatio(dpr);
     if (eng.composer) { eng.composer.setPixelRatio(dpr); eng.composer.setSize(eng.width, eng.height); }
     this.stats.resScale = Math.round(this._resScale * 100) / 100;

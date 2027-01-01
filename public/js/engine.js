@@ -10,9 +10,10 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { probeGPU } from './gpu.js';   // v4.28：GPU 渲染探测（硬加速探针 / 显卡分级）
 
 export const QUALITY_PRESETS = {
-  // v4.22：CPU 极速档 —— 内部 0.5× 分辨率 · 关阴影/后期/泛光/AA · 远裁剪 230m · 浓雾遮远景 · Lambert 材质（cpufast.js）
+  // v4.22：CPU 极速档 —— 内部低分辨率 · 关阴影/后期/泛光/AA · 浓雾遮远景 · Lambert 材质（cpufast.js）
+  // v4.36：渲染加速 2.0 —— CPU 档 dpr 0.5 → 0.4（550×310 → 440×248，像素 -36%）、far 230 → 200、fog 0.0046 → 0.0052
   // v4.28：GPU 渲染档（low/medium/high/ultra）—— shadowEvery = 阴影贴图刷新间隔（2 = 隔帧更新，阴影 pass 开销减半）
-  cpu:    { label: 'CPU 极速（软件渲染 · 5~10+ FPS）', gpu: false, dpr: 0.5, shadows: false, post: false, ao: false, bloom: 0,    smaa: false, shadowSize: 512,  shadowEvery: 0, far: 230,  fog: 0.0046, tone: false },
+  cpu:    { label: 'CPU 极速（软件渲染 · 5~10+ FPS）', gpu: false, dpr: 0.4, shadows: false, post: false, ao: false, bloom: 0,    smaa: false, shadowSize: 512,  shadowEvery: 0, far: 200,  fog: 0.0052, tone: false },
   low:    { label: 'GPU · 低（流畅）',     gpu: true,  dpr: 1.0, shadows: false, post: false, ao: false, bloom: 0,    smaa: false, shadowSize: 1024, shadowEvery: 0, far: 520,  fog: 0.0019, tone: true },
   medium: { label: 'GPU · 中（均衡）',     gpu: true,  dpr: 1.0, shadows: true,  post: true,  ao: false, bloom: 0.16, smaa: true,  shadowSize: 1024, shadowEvery: 2, far: 800,  fog: 0.0017, tone: true },
   high:   { label: 'GPU · 高（推荐）',     gpu: true,  dpr: 1.5, shadows: true,  post: true,  ao: true,  bloom: 0.20, smaa: true,  shadowSize: 2048, shadowEvery: 2, far: 1500, fog: 0.0017, tone: true },

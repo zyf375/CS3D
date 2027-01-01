@@ -4439,3 +4439,64 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 - `CS3D-LAN-v4.35.zip`：源码包（不含 `node_modules` / `dist-client`），`npm install` 后 `npm start` 为源码模式自研终端，`npm run pack:win` / `npm run pack:linux` 重新打包。
 
 本次只改游戏表现层（`reloadanim.js`、`gunmodels.js`、`weapons.js`、`player.js`、`remote.js`、`main.js` 的 flags / shot 回调、`server.js` flags 掩码、版本号、README），不改玩法规则与网络协议结构；老版本客户端仍可同房（bit5/bit6 仅新客户端识别）。
+
+## 六十四、v4.36 渲染加速 2.0（`remote.js` / `npc.js` / `hud.js` / `cpufast.js` / `culling.js` / `fastworld.js` / `engine.js` / `cyberpunk.js` / `effects.js` / `main.js`）
+
+> 目标：在 v4.35 基础上继续压低每帧耗时，CPU 极速档（软件渲染）往 5~10+ FPS 走。先用无头浏览器 + CDP 剖析（`/tmp/mv36/diag*.py`，手动 `G._tick()` + `readPixels` 同步 GPU 计时）把每帧耗时拆开，再按数据逐项优化。
+
+### 1. 瓶颈定位（v4.35，CPU 档，软件 WebGL / SwiftShader）
+
+| 项 | v4.35 实测 | 说明 |
+|---|---|---|
+| 每帧 JS | **≈ 208 ms** | `remote.update` 70.7ms（927 个角色全量做动画 / 疼痛 / 状态粒子 / 碰撞同步）· `engine.render` 提交 55ms · `npcs.update` 51ms/次 · `physics.update` 38ms/次 · `hud._drawRadar` 15ms/次 · `police.update` 12ms/次 · `cpu.sync` 10ms |
+| 每帧 GPU（SwiftShader） | ≈ 290~370 ms | 与分辨率、draw call、透明度相关：点光 3→0 省 ~30ms、dpr 0.5→0.3 省 ~60ms、去掉透明叠加省 ~50ms；首帧着色器编译 15~18s |
+| 视口 | draw 1437 · 三角 574k | |
+
+> 关键发现：`fastworld` 早就把 22m 外的角色整棵模型停放 / 换成 3 网格替身（`charOff 904`），但 `remote.update` 仍对全部 927 个角色逐帧做完整骨骼动作；`npcs.update`、物理、HUD 雷达、材质同步也是全量跑。
+
+### 2. 改动清单
+
+| 文件 | 改动 |
+|---|---|
+| `public/js/remote.js` | **角色距离 LOD**：`lodNear2`（由 `applyRender` 按画质设置，CPU 档 18m）之外的固定角色（NPC / 警员 / 假人）跳过逐帧 `_animateChar`、疼痛姿态、状态粒子与碰撞体同步，计时器 / 位置照常；`group.visible` 改内联判断（无隐身时不调函数）；`syncRemoteBody` 仅在存活且近处调用 |
+| `public/js/npc.js` | 远处行人半径 `far2`（CPU 档 72m→30m）、步进分频 `farEvery`（CPU 档 1/3→1/5），由 `applyRender` 按画质下发 |
+| `public/js/main.js` | `applyRender` 统一下发 LOD 档位（角色 18/102/132/162/182m、行人 30/60m）与雨丝 / 浮尘开关，boot 末尾调用一次；CPU 档物理 1/3 频（单次 41ms 是剩余 JS 最大头）、警力 1/3 频、HUD 1/3 频 |
+| `public/js/cpufast.js` | 点光上限 3→1；材质同步 1/3 频（1 万+ 材质对）；**窗玻璃（`windowGlass*` 分块）材质级隐藏**（每 30 帧补扫一次，兼容开局后才生成的分块）；雾密度 0.0046→0.0052 |
+| `public/js/culling.js` | CPU 档视距系数 0.30→0.22；CPU 档 dpr 0.5→0.4、下限 0.30 |
+| `public/js/fastworld.js` | CPU 档 `cellDist 58→42 · smallDist 16→10 · protDist 34→22 · charNear 7→5 · charFar 22→16` |
+| `public/js/engine.js` | CPU 画质预设：dpr 0.5→0.4、far 230→200、fog 0.0046→0.0052 |
+| `public/js/cyberpunk.js` | 新增 `setLite(on)`：CPU 档隐藏霓虹雨丝并停止逐帧更新雨滴几何 |
+| `public/js/effects.js` | 新增 `setLite(on)`：CPU 档关闭浮尘 Points 与逐帧漂浮计算 |
+| `public/js/hud.js` | **雷达静态底图离屏烘焙**（道路 / 建筑 / accent 色一次性画进 768² 画布，每帧 1 次 `drawImage` 裁切）；雷达框外的警员点不再逐个 `arc+fill+stroke` |
+
+### 3. 复测对比（同一剖析脚本，CPU 档，solo 出生点，手动 tick + `readPixels` 同步）
+
+| 指标 | v4.35 | v4.36 | 变化 |
+|---|---|---|---|
+| 每帧 JS（平均） | ≈ 208 ms | **≈ 88 ms**（perf 测试 55~144ms） | **-58%** |
+| `remote.update` | 70.7 ms | **2~3 ms** | -96%（`farSkip` 每帧跳过 ~900 人） |
+| `npcs.update` | 51 ms/次 | **9~10 ms/次** | -82% |
+| `physics.update` | 38 ms/次（1/2 频） | 42 ms/次（**1/3 频**） | 每帧 -33% |
+| `hud._drawRadar` / `hud.update` | 15 ms / 15 ms（1/2 频） | 14 ms（首帧烘焙）/ 14 ms（**1/3 频**） | 每帧 -60% |
+| `cpu.sync` | 10 ms/帧 | 10.4 ms × 1/3 频 | 每帧 -67% |
+| 每帧 GPU（SwiftShader，波动大） | ≈ 370 ms | **≈ 210~310 ms** | -20~40% |
+| draw call / 三角面 | 1437 / 574k | **1220 / 500k** | -15% / -13% |
+| 视口分辨率 | 550×310 (0.5×) | **440×248 (0.4×)** | 像素 -36% |
+
+> 本机为 4 核共享云主机 + SwiftShader（CPU 软件光栅），绝对值远慢于真实机器；上表是相对改善。0 pageerror / 0 console error。GPU 档（low/medium/high/ultra）同样吃到角色 LOD、雷达底图与 HUD 降频，其余 CPU 专属开关（分辨率 / 单点光 / 关雨丝·浮尘·窗玻璃 / 收紧视距）只在 CPU 极速档生效。
+
+### 4. 兼容性
+
+- 只改客户端渲染与更新节流，不改网络协议、存档格式与游戏规则；联机双方可混用 v4.35 / v4.36。
+- 远处角色 / 行人的动作、死亡计时、交易判定、通缉逻辑不受影响（LOD 只跳过「已经看不见的模型的逐帧动画」）。
+- 玻璃在 CPU 档不画（材质级隐藏），切回 GPU 档立刻恢复。
+
+### 5. 版本号（6 处）
+
+`server.js` 顶注释 + `VERSION = '4.36'` → `package.json` `"version": "4.36.0"` + description → `start.js` 头注释 + 兜底 `'4.36'` → `public/index.html` tagline 与 footer → `electron/main.js` `CLIENT_VER = '4.36'` / `electron/preload.js` `version: '4.36'` → 本 README 第六十四章（上一版 v4.35 为第六十三章）。`package-lock.json` 同步 `4.36.0`。
+
+### 6. 分发
+
+- `CS3D-Client-Windows-x64-v4.36.zip`：解压后双击 `CS3D.exe`（遇防火墙运行 `allow-firewall.bat`，排查先跑 `doctor.bat`）。
+- `CS3D-Client-Linux-x64-v4.36.zip`：解压后 `./start.sh`（或 `./CS3D`）；自检 `./doctor.sh`，放行防火墙 `./allow-firewall.sh`。
+- `CS3D-LAN-v4.36.zip`：源码包（不含 `node_modules` / `dist-client`），`npm install` 后 `npm start` 为源码模式自研终端，`npm run pack:win` / `npm run pack:linux` 重新打包。

@@ -177,6 +177,7 @@ export class Effects {
     mg.setAttribute('position', new THREE.BufferAttribute(this.motePos, 3));
     const mm = new THREE.PointsMaterial({ size: 0.045, map: this.tex.soft, color: 0xfff1d6, transparent: true, opacity: 0.38, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true });
     this.motePoints = new THREE.Points(mg, mm); this.motePoints.frustumCulled = false; scene.add(this.motePoints);
+    this._lite = false;   // v4.36：CPU 档轻量模式（关浮尘，见 setLite）
     this._moteInit = false;
   }
   _addFx(fn, life, onEnd) { const o = { t: 0, life, fn, onEnd }; this.fxExtra.push(o); return o; }
@@ -640,6 +641,8 @@ export class Effects {
     this._puff([pos.x, pos.y + 1.1, pos.z], [0, 1, 0], 0x6cf59a, 2, 0.8, 0.4);
   }
 
+  // v4.36：CPU 档轻量模式 —— 关闭浮尘 Points（全屏叠加的透明粒子在软件渲染里很贵）
+  setLite(on) { this._lite = !!on; if (this.motePoints) { this.motePoints.visible = !this._lite; } }
   update(dt, time, camPos) {
     // 曳光
     for (const t of this.tracers) {
@@ -705,7 +708,7 @@ export class Effects {
     this.bitPoints.geometry.attributes.color.needsUpdate = true;
 
     // v3.9：空气中的浮尘（围绕镜头循环漂浮）
-    if (camPos) {
+    if (camPos && !this._lite) {   // v4.36：CPU 档关闭浮尘（全屏叠加 Points）
       const B = this.moteBox, mp = this.motePos, ms = this.moteSeed;
       if (!this._moteInit) { this._moteInit = true; for (let i = 0; i < this.moteCount; i++) { mp[i * 3] += camPos.x; mp[i * 3 + 1] += camPos.y - 1.2; mp[i * 3 + 2] += camPos.z; } }
       for (let i = 0; i < this.moteCount; i++) {

@@ -15,7 +15,7 @@ const _v3 = new THREE.Vector3(), _n3 = new THREE.Vector3(), _nm = new THREE.Matr
 const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s3 = new THREE.Vector3();
 
 const CFG = {
-  cpu:    { cell: 40, cellDist: 58, smallDist: 16, protDist: 34, charNear: 7,  charFar: 22 },
+  cpu:    { cell: 40, cellDist: 42, smallDist: 10, protDist: 22, charNear: 5,  charFar: 16 },   // v4.36：视距收紧（8~58m → 5~42m）
   low:    { cell: 96, cellDist: 300, smallDist: 120, protDist: 190, charNear: 22, charFar: 100 },
   medium: { cell: 96, cellDist: 360, smallDist: 150, protDist: 240, charNear: 30, charFar: 130 },
   high:   { cell: 96, cellDist: 420, smallDist: 180, protDist: 300, charNear: 36, charFar: 160 },

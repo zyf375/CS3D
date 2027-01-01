@@ -32,6 +32,7 @@ export class NpcSystem {
     this.nearNpc = null; this.nearDist = 99;
     this._hailT = 0;
     this.folk = null;      // v4.32：streetfolk.js（main.js 注入）
+    this.far2 = 72 * 72; this.farEvery = 3;   // v4.36：远处行人 LOD 半径平方 / 步进分频（main.applyRender 按画质覆盖）
   }
 
   /* 清掉旧 NPC，按地图点位（map.npcSpots）+ 街头路线重新生成 */
@@ -135,11 +136,12 @@ export class NpcSystem {
     // v2.5：NPC 多了（373 个，含地下 171 个）→ 距离 LOD：远处 NPC 只做低频走路、不摆姿势（省下大量骨骼/四肢矩阵计算）
     this._lodTick = (this._lodTick || 0) + 1;
     const px = playerPos ? playerPos.x : 0, py = playerPos ? playerPos.y : 0, pz = playerPos ? playerPos.z : 0;
-    const lodEvery = (this._lodTick % 3) === 0;
+    const farR2 = this.far2 || 72 * 72, fe = this.farEvery || 3;   // v4.36：远处行人半径 / 步进分频随画质（CPU 档 30m · 1/5 频）
+    const lodEvery = (this._lodTick % fe) === 0;
     for (const n of this.npcs) {
       const r = n.r;
       if (n.ride) { if (r.alive) this._rideFrame(n, dt, t); else this._leaveRide(n, false); continue; }   // v4.13：乘员跟随载具（不受距离 LOD）
-      const far = ((n.x - px) * (n.x - px) + ((n.y || 0) - py) * ((n.y || 0) - py) + (n.z - pz) * (n.z - pz)) > 72 * 72;
+      const far = ((n.x - px) * (n.x - px) + ((n.y || 0) - py) * ((n.y || 0) - py) + (n.z - pz) * (n.z - pz)) > farR2;
       if (far) {
         if (!r.alive) {
           if (n.respawnT && t >= n.respawnT) {        // 远处的尸体也要按时重生，不能等玩家走近
@@ -153,7 +155,7 @@ export class NpcSystem {
           continue;
         }
         if (!lodEvery) continue;
-        if (n.kind === 'walk') this._walkNpc(n, dt * 3, t);
+        if (n.kind === 'walk') this._walkNpc(n, dt * fe, t);
         continue;
       }
       if (!r.alive) {
