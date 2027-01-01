@@ -33,6 +33,8 @@ export class DestructSystem {
     this.onTbDamage = null;         // v2.6：阵地建筑受击 → 转发服务端权威结算（TrenchSystem 注入）
     this.onTbDestroyed = null;      // v2.6：阵地建筑被毁回调
     this._fxT = 0;
+    // v4.31：分阶段裂痕 + 玻璃两段碎 + 按体积碎块统计
+    this.stats = { cracked: 0, glassCracked: 0, broken: 0, occluded: 0, chips: 0 };
     for (const p of map.destructibles || []) this._add(p);
     for (const b of map.buildings || []) this.buildings.set(b.id, b);
   }
@@ -43,8 +45,8 @@ export class DestructSystem {
     return p;
   }
 
-  /* ───────────── 子弹命中 ───────────── */
-  bulletHit(piece, def) {
+  /* ───────────── 子弹命中（v4.31：传入命中点 / 法线，供裂纹贴花与玻璃裂点定位） ───────────── */
+  bulletHit(piece, def, point, normal) {
     if (!piece || piece.destroyed) return false;
     if (piece.tb) {                 // v2.6：阵地建筑（指挥所 / 野战商店 / 前线复活点）—— 伤害走服务端权威 HP
       const m = DMAT[piece.mat] || DMAT.brick;
@@ -54,15 +56,49 @@ export class DestructSystem {
       return false;
     }
     const m = DMAT[piece.mat] || DMAT.brick;
-    // v3.8：玻璃不分枪械威力 —— 命中即整扇碎裂
-    if (piece.kind === 'glass' || piece.mat === 'glass') return this.damage(piece, 999, { src: 'bullet' });
     const pen = def.pen != null ? def.pen : 0.6;
+    // v4.31：玻璃两段碎 —— 手枪/冲锋枪/步枪/霰弹第一枪只打裂（裂纹贴花 + 少量掉落玻璃碴），第二枪或重武器一枪整扇碎
+    if (piece.kind === 'glass' || piece.mat === 'glass') {
+      const heavy = def.type === 'sniper' || def.type === 'shotgun' || def.type === 'rocket' || def.type === 'gl' || pen >= 0.85 || (def.damage || 0) >= 55;
+      if (!piece.cracked && !heavy) {
+        this._crackGlass(piece, point, normal, def);
+        return false;
+      }
+      return this.damage(piece, 999, { src: 'bullet', point, normal });
+    }
     const k = clamp(pen / m.resist, 0.28, 2.4);
     const dmg = Math.max(3, (def.damage || 20) * 0.8 * k);
-    return this.damage(piece, dmg, { src: 'bullet' });
+    return this.damage(piece, dmg, { src: 'bullet', point, normal });
   }
 
-  /* ───────────── 单体伤害 ───────────── */
+  /* v4.31：玻璃首击打裂（不整扇碎） */
+  _crackGlass(piece, point, normal, def) {
+    piece.cracked = true; piece.crackHits = (piece.crackHits || 0) + 1;
+    this.stats.glassCracked++;
+    const b = piece.box;
+    const gx = (b.minX + b.maxX) / 2, gy = (b.minY + b.maxY) / 2, gz = (b.minZ + b.maxZ) / 2;
+    let pt = point, nr = normal;
+    if (!pt || !nr) { const f = this._faceOf(b, gx, gy, gz); pt = f.point; nr = f.normal; }
+    if (this.effects && this.effects.decal) { try { this.effects.decal(pt, nr, 'crack', 0.42 + Math.random() * 0.22); } catch (e) {} }
+    // 首击：少量玻璃星屑（不整扇爆光）
+    if (this.effects && this.effects._sparks) { try { this.effects._sparks(pt, nr, 8, 0xd6f3ff, 3.6, true); } catch (e) {} }
+    if (this.effects && this.effects._puff) { try { this.effects._puff(pt, [nr[0] * 0.3, 0.3, nr[2] * 0.3], 0xcfeaff, 2, 0.45, 0.35); } catch (e) {} }
+    if (this.physics && this.physics.spawnGlassShatter) { try { this.physics.spawnGlassShatter(b, piece, { small: true, chips: true }); } catch (e) {} }
+    if (this.sfx && this.sfx.spatial) { try { this.sfx.spatial('glass_hit', pt[0], pt[1], pt[2], { vol: 0.9, maxDist: 30, rate: 0.82 }); } catch (e) {} }
+    this.stats.chips++;
+  }
+
+  /* v4.31：取 AABB 某一外表面（取最薄轴作为法线轴，随机正反） */
+  _faceOf(b, x, y, z) {
+    const dx = b.maxX - b.minX, dy = b.maxY - b.minY, dz = b.maxZ - b.minZ;
+    const s = Math.random() < 0.5 ? 1 : -1;
+    // 优先水平法线（墙体外墙面）：厚度最小的水平轴；若高度最小（薄板）则用顶面
+    if (dy <= dx && dy <= dz) return { point: [x, s > 0 ? b.maxY : b.minY, z], normal: [0, s, 0] };
+    if (dx <= dz) return { point: [s > 0 ? b.maxX : b.minX, y, z], normal: [s, 0, 0] };
+    return { point: [x, y, s > 0 ? b.maxZ : b.minZ], normal: [0, 0, s] };
+  }
+
+  /* ───────────── 单体伤害（v4.31：分阶段裂纹 / 受击掉屑 / 玻璃先裂） ───────────── */
   damage(piece, dmg, opts = {}) {
     if (!piece || piece.destroyed) return false;
     if (piece.tb) {                 // v2.6：阵地建筑 —— 本地只做受击特效/预览扣血，真正 HP 由服务端 tb hit 广播同步；摧毁由服务端判定
@@ -78,20 +114,60 @@ export class DestructSystem {
       }
       return false;
     }
+    if (piece.maxHp == null) piece.maxHp = piece.hp;
+    // 玻璃：非致命伤害 → 先打裂（裂纹 + 玻璃碴），致命 → 直接碎
+    if ((piece.kind === 'glass' || piece.mat === 'glass') && piece.hp - dmg > 0) {
+      if (!piece.cracked && !opts.remote) this._crackGlass(piece, opts.point, opts.normal, null);
+      piece.hp = Math.max(1, piece.hp - dmg * 0.25);
+      return false;
+    }
     piece.hp -= dmg;
-    // 受击特效：碎屑 + 烟尘（限频，避免扫射刷屏）；玻璃 → 玻璃碎屑 + 脆响
+    const b = piece.box;
+    const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2, cz = (b.minZ + b.maxZ) / 2;
+    const m = DMAT[piece.mat] || DMAT.brick;
+    // 受击特效：碎屑 + 烟尘（限频）；玻璃碎屑
     if (!opts.remote && opts.src !== 'collapse') {
-      const b = piece.box;
-      const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2, cz = (b.minZ + b.maxZ) / 2;
-      const m = DMAT[piece.mat] || DMAT.brick;
       if (piece.mat === 'glass') {
         if (this.physics && this.physics.spawnGlassShatter && piece.hp > 0) this.physics.spawnGlassShatter(b, piece, { small: true });
         if (this.sfx && this.sfx.spatial && piece.hp > 0) this.sfx.spatial('glass_hit', cx, cy, cz, { vol: 0.6, maxDist: 28 });
       } else if (this.physics && this.physics.spawnDebris && Math.random() < 0.55) {
-        this.physics.spawnDebris(cx + (Math.random() - 0.5), cy + (Math.random() - 0.5), cz + (Math.random() - 0.5), 2, m.color, 2.2, m.debris);
+        // v4.31：命中点优先掉落碎屑（有 point 时从命中点崩落，而不是从块中心）
+        const px = opts.point ? opts.point[0] : cx + (Math.random() - 0.5);
+        const py = opts.point ? opts.point[1] : cy + (Math.random() - 0.5);
+        const pz = opts.point ? opts.point[2] : cz + (Math.random() - 0.5);
+        this.physics.spawnDebris(px, py, pz, piece.stage >= 2 ? 3 : 2, m.color, 2.2, m.debris);
+        this.stats.chips++;
       }
     }
     if (piece.hp <= 0) { this.destroy(piece, opts); return true; }
+    // v4.31：分阶段裂痕 —— 血量跌破 67% / 34% 时在受击面烙裂纹贴花 + 额外掉屑 + 音效，视觉上逐级破损
+    const ratio = piece.hp / Math.max(1, piece.maxHp);
+    const stage = ratio <= 0.34 ? 2 : ratio <= 0.67 ? 1 : 0;
+    if (!opts.remote && stage > (piece.stage || 0) && opts.src !== 'collapse' && opts.src !== 'fire') {
+      piece.stage = stage;
+      this.stats.cracked++;
+      const sizeK = clamp(Math.cbrt(Math.max(0.04, (b.maxX - b.minX) * (b.maxY - b.minY) * (b.maxZ - b.minZ))) / 1.3, 0.55, 2.2);
+      const f = (opts.point && opts.normal) ? { point: opts.point, normal: opts.normal } : this._faceOf(b, cx, cy, cz);
+      if (this.effects && this.effects.decal) {
+        try {
+          this.effects.decal(f.point, f.normal, 'crack', (0.5 + stage * 0.34) * sizeK);
+          // 二阶段再叠一条交叉裂纹
+          if (stage >= 2) {
+            this.effects._tmpO.rotation.z = Math.random() * 3.14;
+            this.effects.decal(f.point, f.normal, 'crack', (0.46 + Math.random() * 0.3) * sizeK);
+          }
+        } catch (e) {}
+      }
+      if (this.physics && this.physics.spawnDebris) {
+        try { this.physics.spawnDebris(f.point[0], f.point[1], f.point[2], 3 + stage * 2, m.color, 2.8 + stage * 0.8, m.debris); } catch (e) {}
+      }
+      if (this.effects && this.effects._puff) {
+        try { this.effects._puff([f.point[0], f.point[1], f.point[2]], [f.normal[0], f.normal[1] + 0.4, f.normal[2]], 0x9a958c, 3 + stage, 1.0 + stage * 0.35, 0.42); } catch (e) {}
+      }
+      if (this.sfx && this.sfx.spatial) {
+        try { this.sfx.spatial(m.debris === 'metal' ? 'break_metal' : m.debris === 'wood' ? 'break_wood' : 'land', f.point[0], f.point[1], f.point[2], { vol: 0.45 + stage * 0.15, maxDist: 36, rate: 1.25 - stage * 0.12 }); } catch (e) {}
+      }
+    }
     return false;
   }
 
@@ -111,9 +187,12 @@ export class DestructSystem {
       if (piece.instIdx !== undefined && this.map.hideGlassInstance) this.map.hideGlassInstance(piece.instIdx);
       const gx = (b.minX + b.maxX) / 2, gy = (b.minY + b.maxY) / 2, gz = (b.minZ + b.maxZ) / 2;
       if (!opts.remote) {
-        if (this.physics && this.physics.spawnGlassShatter) this.physics.spawnGlassShatter(b, piece);
+        // v4.31：已打裂的玻璃碎裂时碎片更多（裂纹扩展 → 整扇崩落）
+        if (this.physics && this.physics.spawnGlassShatter) this.physics.spawnGlassShatter(b, piece, { cracked: !!piece.cracked });
         if (this.effects && this.effects.glassBurst) this.effects.glassBurst([gx, gy, gz], piece);
-        if (this.sfx && this.sfx.spatial) this.sfx.spatial('glass_break', gx, gy, gz, { vol: 0.9, maxDist: 48 });
+        if (this.effects && this.effects._sparks && piece.cracked) { try { this.effects._sparks([gx, gy, gz], [0, 1, 0], 10, 0xcfeaff, 4.5, true); } catch (e) {} }
+        if (this.sfx && this.sfx.spatial) this.sfx.spatial('glass_break', gx, gy, gz, { vol: piece.cracked ? 1.0 : 0.9, maxDist: 48, rate: piece.cracked ? 0.9 : 1 });
+        this.stats.broken++;
       }
       if (!opts.remote && !opts.silentNet && this.netSend && !piece.tb) this.netSend({ t: 'destr', id: piece.id, kind: 'glass' });
       return;
@@ -129,9 +208,18 @@ export class DestructSystem {
     const m = DMAT[piece.mat] || DMAT.brick;
     const big = piece.kind === 'wall' || piece.kind === 'cover' || piece.kind === 'remnant' || (piece.tb && piece.tbKind !== 'spawn' && piece.tbKind !== 'wire');
     if (!opts.remote) {
-      if (this.physics && this.physics.spawnDebris) this.physics.spawnDebris(cx, cy, cz, big ? 12 : 8, m.color, big ? 3.6 : 2.6, m.debris);
-      if (this.effects && this.effects.smokeCloud && Math.random() < 0.7) this.effects.smokeCloud([cx, cy, cz], big ? 2.6 : 1.8, 5);
-      if (this.sfx && this.sfx.spatial) this.sfx.spatial('land', cx, cy, cz, { vol: big ? 0.8 : 0.55, maxDist: 55 });
+      // v4.31：碎块数量按体积（立方根缩放）+ 已开裂阶段加成 —— 大墙块碎得更多、小件更少，避免统一 12/8 片
+      const vol = Math.max(0.05, (b.maxX - b.minX) * (b.maxY - b.minY) * (b.maxZ - b.minZ));
+      const sizeK = clamp(Math.cbrt(vol) / 1.35, 0.55, 2.25);
+      const stageK = 1 + 0.42 * (piece.stage || 0);
+      const nChunks = clamp(Math.round((big ? 12 : 8) * sizeK * stageK), 6, 34);
+      const pw = (big ? 3.6 : 2.6) * (0.82 + 0.22 * sizeK);
+      if (this.physics && this.physics.spawnDebris) this.physics.spawnDebris(cx, cy, cz, nChunks, m.color, pw, m.debris);
+      // 已开裂的块在倒塌时额外扬起碎屑 + 两道尘烟
+      if (piece.stage >= 1 && this.physics && this.physics.spawnDebris) { try { this.physics.spawnDebris(cx + (Math.random() - 0.5), cy + (Math.random() - 0.5), cz + (Math.random() - 0.5), 4 + piece.stage * 3, m.color, pw * 0.7, m.debris); } catch (e) {} }
+      if (this.effects && this.effects.smokeCloud && Math.random() < 0.7) this.effects.smokeCloud([cx, cy, cz], (big ? 2.6 : 1.8) * (0.8 + 0.25 * sizeK), 5 + (piece.stage || 0));
+      if (this.sfx && this.sfx.spatial) this.sfx.spatial(m.debris === 'wood' ? 'break_wood' : m.debris === 'metal' ? 'break_metal' : 'land', cx, cy, cz, { vol: big ? 0.8 : 0.55, maxDist: 55 });
+      this.stats.broken++;
     }
     // 5) 联机广播（阵地建筑由服务端 tb destroy 广播，不走 destr）
     if (!opts.remote && !opts.silentNet && this.netSend && !piece.tb) this.netSend({ t: 'destr', id: piece.id, kind: piece.kind });
@@ -202,20 +290,25 @@ export class DestructSystem {
     }
   }
 
-  /* ───────────── 范围伤害（爆炸）───────────── */
-  damageArea(x, y, z, radius, dmg) {
+  /* ───────────── 范围伤害（爆炸 · v4.31：遮挡判定 + 距离衰减 + 命中点）───────────── */
+  damageArea(x, y, z, radius, dmg, opts = {}) {
     let hit = 0;
+    const occlude = opts.occlude !== false;
+    const canLOS = occlude && this.map && this.map.hasLOS;
     for (const p of this.pieces.values()) {
       if (p.destroyed) continue;
       const b = p.box;
       const cx = clamp(x, b.minX, b.maxX), cy = clamp(y, b.minY, b.maxY), cz = clamp(z, b.minZ, b.maxZ);
       const d = Math.hypot(cx - x, cy - y, cz - z);
       if (d > radius) continue;
-      const fall = 0.35 + 0.65 * clamp(1 - d / radius, 0, 1);
+      let fall = 0.35 + 0.65 * clamp(1 - d / radius, 0, 1);
+      // 遮挡：爆点与受击面之间被别的墙体挡住 → 只剩 30%（破片被挡，只剩冲击波）
+      if (canLOS && d > 1.15 && !this.map.hasLOS(x, y + 0.2, z, cx, cy, cz)) { fall *= 0.3; this.stats.occluded++; }
       // 爆炸对木/沙/砖更有效（爆炸冲量），对钢板略弱
       const m = DMAT[p.mat] || DMAT.brick;
       const mk = m.resist <= 0.6 ? 1.5 : p.mat === 'sand' ? 0.8 : m.resist >= 1.5 ? 0.75 : 1.0;   // 木 ×1.5 · 沙袋 ×0.8（耐爆）· 钢板 ×0.75
-      this.damage(p, dmg * fall * mk, { src: 'explosion' });
+      const nx = (cx - x) / (d || 1), ny = (cy - y) / (d || 1), nz = (cz - z) / (d || 1);
+      this.damage(p, dmg * fall * mk, { src: 'explosion', point: [cx, cy, cz], normal: [-nx, -ny, -nz] });
       hit++;
     }
     return hit;

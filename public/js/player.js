@@ -28,6 +28,7 @@ export class Player {
     this.enabled = false;
     this.blocked = () => false;
     this.netSend = null;          // 由 main 注入：发送网络消息
+    this.hazard = null;           // v4.31：由 main 注入 —— 燃烧 / 爆炸 / 打碎 统一危险系统
     this.frozen = false;
 
     this.pos = new THREE.Vector3(0, 0, 28.7);
@@ -1224,7 +1225,10 @@ export class Player {
       // 穿墙入口贴花（v3.8：穿透的玻璃同样整扇碎 → 打穿玻璃后窗洞可翻越）
       for (const w of res.walls) {
         this.effects.impact(w.point, w.normal, w.mat);
-        if (this.destruct && w.box && w.box.destr && w.box.destr.mat === 'glass' && !w.box.destr.destroyed) this.destruct.bulletHit(w.box.destr, def);
+        if (this.destruct && w.box && w.box.destr && !w.box.destr.destroyed) {
+          // v4.31：穿透路径上的窗玻璃 / 木板也按 玻璃两段碎 / 分阶段裂痕 处理（传命中点与法线）
+          this.destruct.bulletHit(w.box.destr, def, w.point, w.normal);
+        }
       }
       if (res.kind === 'world') {
         this.effects.impact(res.hit.point, res.hit.normal, res.hit.mat);
@@ -1239,7 +1243,7 @@ export class Player {
           }
         }
         // v2.0：子弹打在可破坏墙体 / 路障 / 掩体上 → 按穿透力扣血，打光后炸成碎块
-        if (res.hit && res.hit.box && res.hit.box.destr && this.destruct) this.destruct.bulletHit(res.hit.box.destr, def);
+        if (res.hit && res.hit.box && res.hit.box.destr && this.destruct) this.destruct.bulletHit(res.hit.box.destr, def, res.hit.point, res.hit.normal);
         // v4.16：子弹打在载具上 → 车窗玻璃（可打裂 / 打碎）/ 车内乘员 / 车身耐久
         else if (res.dyn && res.dyn.kind === 'vehicle' && this.vehdmg) this.vehdmg.bulletHit(res.dyn.ref, res.hit.point, dir, def, res.dist);
       } else if (res.kind === 'player') {
@@ -1445,6 +1449,19 @@ export class Player {
   explodeProjectile(kind, x, y, z, def, p, info = {}) {
     const time = (this.G && this.G.time) || 0;
     const px = x, py = Math.max(0.2, y), pz = z;
+    // v4.31：RPG / 榴弹 爆炸交给 HazardSystem 统一结算（预设表 / 遮挡 / 破片 / 破墙 / 载具 / 玩家自伤 / 起火 / 联网）
+    if (this.hazard) {
+      const isR = kind === 'rocket';
+      this.hazard.explode({
+        kind: isR ? 'rocket' : 'gl',
+        x: px, y: py, z: pz,
+        radius: (def && def.radius) || (isR ? 9.5 : 5.6),
+        damage: (def && def.damage) || (isR ? 320 : 140),
+        def: def || null, owner: this, team: this.team, net: true,
+        direct: (info && info.directId) ? { id: info.directId, part: info.directPart || 'body', extra: isR ? 80 : 45 } : null,
+      });
+      return;
+    }
     if (kind === 'rocket') {
       const rEff = (def && def.radius) || 9.5, dmgEff = (def && def.damage) || 320;
       this.effects.explosion([px, py, pz], rEff);
@@ -1556,7 +1573,7 @@ export class Player {
     } else if (mh) {
       this.effects.impact(mh.point, mh.normal, mh.mat);
       // v3.8：军刀可以一刀劈碎窗玻璃 / 砍坏掩体
-      if (this.destruct && mh.box && mh.box.destr) this.destruct.bulletHit(mh.box.destr, { damage: heavy ? 34 : 18, pen: heavy ? 1.1 : 0.7 });
+      if (this.destruct && mh.box && mh.box.destr) this.destruct.bulletHit(mh.box.destr, { damage: heavy ? 34 : 18, pen: heavy ? 1.1 : 0.7, type: 'melee' }, mh.point, mh.normal);
     }
     if (this.netSend) this.netSend({ t: 'shoot', w: 'knife' });
   }
@@ -1604,7 +1621,7 @@ export class Player {
       if (gr.phys) {
         // —— Rapier 刚体：位置/姿态由物理世界求解（反弹、滚动、碰撞、CCD），这里只读状态 ——
         const p = gr.pos;
-        if (gr.kind === 'molotov' && gr.phys.bounce >= 1) {
+        if ((gr.kind === 'molotov' || gr.kind === 'incendiary') && gr.phys.bounce >= 1) {
           const lv = gr.phys.rb.linvel();
           if (Math.hypot(lv.x, lv.y, lv.z) < 2.2) exploded = true;      // 砸到东西碎掉
         }
@@ -1637,6 +1654,21 @@ export class Player {
   _explodeGrenade(gr, time) {
     const def = gr.def, p = gr.pos, kind = gr.kind;
     const px = p.x, py = Math.max(0.2, p.y), pz = p.z;
+    // v4.31：高爆 / 破片手雷 → HazardSystem（预设表 / 遮挡 / 破片射线 / 连锁引爆 / 自伤 / 联网广播）
+    if (this.hazard && (kind === 'he' || kind === 'frag')) {
+      const bm = gr.boost ? 1.6 : 1, br = gr.boost ? 1.3 : 1;
+      this.hazard.explode({ kind, x: px, y: py, z: pz, radius: def.radius * br, damage: def.damage * bm, def, owner: this, team: this.team, net: true });
+      return;
+    }
+    // v4.31：燃烧瓶 / 燃烧弹 → FireSystem（火格蔓延 / 燃料 / 风向 / 持久火场 / 油桶殉爆 / 联网广播）
+    if (this.hazard && (kind === 'molotov' || kind === 'incendiary')) {
+      this.sfx.spatial('glass', px, py, pz, { vol: 0.9 });
+      this.sfx.spatial('fire', px, py, pz, { vol: 0.9 });
+      this.effects.shake = Math.max(this.effects.shake, 0.1);
+      this.hazard.fire.start(px, pz, { radius: def.radius, duration: def.duration, dps: def.dps, source: kind, owner: this, team: this.team, def });
+      if (this.netSend) this.netSend({ t: 'boom', kind, x: px, y: py, z: pz });
+      return;
+    }
     if (kind === 'he') {
       const bm = gr.boost ? 1.6 : 1, br = gr.boost ? 1.3 : 1;                      // v1.9 爆破兵高爆改装：伤害 +60% 范围 +30%
       const rEff = def.radius * br, dmgEff = def.damage * bm;
@@ -1701,6 +1733,8 @@ export class Player {
       this.effects.frostBurst([px, py, pz], rC);
       this.sfx.spatial('frost', px, py, pz, { vol: 1.0, maxDist: 60 });
       this.applyBlast(px, py, pz, rC * 0.7, 2.2);
+      // v4.31：冰霜冲击波把范围内火场压灭（降温/结霜 → 火格清零）
+      if (this.hazard && this.hazard.fire) this.hazard.fire.extinguish(px, pz, rC * 1.15);
       const dSelf = Math.hypot(this.pos.x - px, this.pos.y + 1 - py, this.pos.z - pz);
       if (dSelf <= rC) this.addStatus('frost', 5 + 2 * (1 - dSelf / rC));
       this.remote.forEach((rp) => { if (!rp.alive || rp.cop) return; const d = Math.hypot(rp.x - px, rp.z - pz); if (d <= rC) this.remote.applyStatus(rp.id, 'frost', 8); });

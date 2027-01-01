@@ -153,8 +153,20 @@ export class C4System {
     const G = this.G, p = G.player;
     this._removeMesh();
     G.hud.c4Pos = null;
+    const hz = G.hazard;
+    // v4.31：C4 爆炸交给 HazardSystem —— 15m 预设 / 室内加成 / 破片 / 破墙 / 载具连锁 / 火场；联机时服务器负责玩家伤亡（remote 模式）
+    if (hz && hz.explode) {
+      hz.explode({
+        kind: 'c4', x, y: y + 0.3, z,
+        radius: C4_DEF.radius, damage: damage ? C4_DEF.boomDmg + 80 : 140,
+        def: { id: 'c4', cn: 'C4 炸弹', killReward: 300 },
+        owner: p, team: (p && p.team) || null, net: false, remote: !damage,
+      });
+      if (!damage && G.effects) { const d = Math.hypot(p.pos.x - x, p.pos.z - z); G.effects.shake = Math.max(G.effects.shake, Math.max(0, 1.2 * (1 - d / 70))); }
+      return;
+    }
     try {
-      G.effects.explosion([x, y + 0.3, z], C4_DEF.radius);
+      G.effects.explosion([x, y + 0.3, z], C4_DEF.radius, { kind: 'c4' });
       G.effects.decal([x, 0.01, z], [0, 1, 0], 'scorch', C4_DEF.radius * 0.75);
     } catch (e) {}
     G.sfx.spatial('explosion', x, y + 0.3, z, { vol: 1.4, maxDist: 180, rate: 0.82 });
@@ -168,7 +180,6 @@ export class C4System {
     try { if (G.destruct) G.destruct.damageArea(x, y + 0.3, z, C4_DEF.radius * 1.15, 3200); } catch (e) {}
     try { p.applyBlast(x, y + 0.3, z, C4_DEF.radius * 1.35, 10.5); } catch (e) {}
     if (damage) {
-      // 单机：范围内敌人 / 替身 / 警员全部炸死（越近越致命）
       try {
         const def = { id: 'c4', cn: 'C4 炸弹', killReward: 300 };
         p._explodeDamage(x, y + 0.3, z, C4_DEF.radius, C4_DEF.boomDmg, def, false);

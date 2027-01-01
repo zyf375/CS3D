@@ -51,6 +51,7 @@ export class Physics {
     this.debris = [];       // 爆炸碎屑（v3.8：含玻璃碎片 · glass 标记）
     this.casings = [];      // 弹壳
     this.onPropBreak = null;   // v3.8：木箱 / 油桶被击碎回调（音效 / 烟尘由 main.js 注入）
+    this.onPropHurt = null;    // v4.31：道具受击阶段回调（掉屑 / 木箱裂纹 / 油桶漏油）
     this.ragdolls = [];     // 布娃娃
     this.severed = [];      // v3.9：被打断飞出去的手脚刚体
     this.onSeveredLand = null;   // v3.9：断肢落地回调（血肉落地音效）
@@ -335,9 +336,9 @@ export class Physics {
       else { sx = 0.08 + Math.random() * 0.2; sy = 0.05 + Math.random() * 0.13; sz = 0.08 + Math.random() * 0.2; }
       const px = x + (Math.random() - 0.5) * 0.7, py = Math.max(0.08, y + Math.random() * 0.5), pz = z + (Math.random() - 0.5) * 0.7;
       const a = Math.random() * Math.PI * 2, sp = power * (0.35 + Math.random() * 0.9);
-      this._spawnDebrisPiece(px, py, pz, sx, sy, sz, mat, color, Math.cos(a) * sp, power * (0.45 + Math.random() * 0.85), Math.sin(a) * sp, 5.5, false);
+      this._spawnDebrisPiece(px, py, pz, sx, sy, sz, mat, color, Math.cos(a) * sp, power * (0.45 + Math.random() * 0.85), Math.sin(a) * sp, 6.5, false);
     }
-    while (this.debris.length > 72) this._dropThing(this.debris.shift(), 'debris');
+    while (this.debris.length > 110) this._dropThing(this.debris.shift(), 'debris');
   }
 
   /* ══════════ v3.8：玻璃整扇碎裂（透明玻璃碎片刚体 · 沿冲击方向双侧散射）══════════ */
@@ -347,7 +348,10 @@ export class Physics {
     const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2, cz = (b.minZ + b.maxZ) / 2;
     const w = alongX ? (b.maxX - b.minX) : (b.maxZ - b.minZ), h = b.maxY - b.minY;
     const color = 0xbfe8ff;
-    const n = opts.small ? 6 : Math.min(34, Math.max(18, Math.round(w * h * 3.4)));
+    // v4.31：玻璃两段碎 —— 首击打裂只掉 4 片小碴；已裂的整扇碎裂碎片 +25% 且更细碎
+    let n = opts.small ? 4 : Math.min(40, Math.max(18, Math.round(w * h * 3.4)));
+    if (opts.cracked) n = Math.min(46, Math.round(n * 1.25));
+    const pk = opts.cracked ? 0.8 : 1;
     const side = Math.random() < 0.5 ? 1 : -1;
     const normOff = alongX ? 0.24 : 0.24;   // 出生在墙外表面之外，避免与砖墙穿插
     for (let i = 0; i < n; i++) {
@@ -356,8 +360,8 @@ export class Physics {
       const px = alongX ? b.minX + (b.maxX - b.minX) * u : cx + side * normOff;
       const pz = alongX ? cz + side * normOff : b.minZ + (b.maxZ - b.minZ) * u;
       const tri = Math.random() < 0.5;
-      const sx = tri ? 0.14 + Math.random() * 0.3 : 0.035 + Math.random() * 0.05;
-      const sz = tri ? 0.1 + Math.random() * 0.24 : 0.12 + Math.random() * 0.3;
+      const sx = (tri ? 0.14 + Math.random() * 0.3 : 0.035 + Math.random() * 0.05) * pk;
+      const sz = (tri ? 0.1 + Math.random() * 0.24 : 0.12 + Math.random() * 0.3) * pk;
       const vn = side * (1.0 + Math.random() * 3.0), vt = (Math.random() - 0.5) * 2.5;
       const vy = opts.small ? 0.6 + Math.random() * 1.6 : -0.5 + Math.random() * 2.4;
       this._spawnDebrisPiece(px, py, pz, sx, 0.01 + Math.random() * 0.012, sz, 'glass', color,
@@ -367,16 +371,36 @@ export class Physics {
     let gc = 0;
     for (let i = this.debris.length - 1; i >= 0; i--) {
       if (!this.debris[i].glass) continue;
-      gc++; if (gc > 48) this._dropThing(this.debris.splice(i, 1)[0], 'debris');
+      gc++; if (gc > 72) this._dropThing(this.debris.splice(i, 1)[0], 'debris');
     }
-    while (this.debris.length > 90) this._dropThing(this.debris.shift(), 'debris');
+    while (this.debris.length > 128) this._dropThing(this.debris.shift(), 'debris');
   }
 
   /* ══════════ v3.8：动态道具损坏（木箱劈裂 / 高箱散架 / 油桶压扁炸开）══════════ */
   damageProp(prop, dmg, dir = null) {
     if (!prop || prop.broken || !this.ready) return false;
     prop.hp -= dmg;
-    if (prop.hp > 0) return false;
+    if (prop.hp > 0) {
+      // v4.31：道具分阶段受击 —— 血量每跌破 67% / 34% 掉一波木屑 / 金属屑 + 铁皮凹陷烟雾，看得见“快坏了”
+      if (prop.maxHp == null) prop.maxHp = prop.hp + dmg;
+      const ratio = prop.hp / Math.max(1, prop.maxHp);
+      const stage = ratio <= 0.34 ? 2 : ratio <= 0.67 ? 1 : 0;
+      if (stage > (prop.stage || 0) && dmg >= 4) {
+        prop.stage = stage;
+        let t = prop.home; try { t = prop.rb.translation(); } catch (e) {}
+        const mat = prop.mat === 'metal' ? 'metal' : 'wood';
+        const col = mat === 'metal' ? 0x87919c : 0x9a7444;
+        const n = 2 + stage * 2;
+        for (let k = 0; k < n; k++) {
+          const a = Math.random() * 6.28, sp = 1.2 + Math.random() * 2.2;
+          this._spawnDebrisPiece(t.x + (Math.random() - 0.5) * prop.hx, Math.max(0.12, t.y + (Math.random() - 0.3) * prop.hy), t.z + (Math.random() - 0.5) * prop.hz,
+            mat === 'wood' ? 0.05 + Math.random() * 0.05 : 0.09 + Math.random() * 0.1, 0.015 + Math.random() * 0.015, mat === 'wood' ? 0.2 + Math.random() * 0.25 : 0.1 + Math.random() * 0.12,
+            mat, col, Math.cos(a) * sp + (dir ? dir.x * 1.6 : 0), 1.4 + Math.random() * 1.8, Math.sin(a) * sp + (dir ? dir.z * 1.6 : 0), 5.5, false);
+        }
+        if (this.onPropHurt) { try { this.onPropHurt(prop, stage, t); } catch (e) {} }
+      }
+      return false;
+    }
     this._breakProp(prop, dir);
     return true;
   }
@@ -392,7 +416,9 @@ export class Physics {
     const i = this.props.indexOf(prop); if (i >= 0) this.props.splice(i, 1);
     if (prop.mesh && prop.mesh.parent) prop.mesh.parent.remove(prop.mesh);
     const hx = prop.hx, hy = prop.hy, hz = prop.hz;
-    const n = mat === 'wood' ? 16 : 12;
+    // v4.31：碎块数量按道具体积（木箱 18 / 高箱 26 / 油桶 14 片金属撕片）+ 已受损阶段加成
+    const volK = clamp(Math.cbrt(Math.max(0.05, (prop.hx * 2) * (prop.hy * 2) * (prop.hz * 2))) / 0.95, 0.7, 1.8);
+    const n = Math.round((mat === 'wood' ? (prop.kind === 'tall' ? 26 : 18) : 14) * volK) + (prop.stage || 0) * 4;
     for (let k = 0; k < n; k++) {
       const a = Math.random() * Math.PI * 2, sp = 1.4 + Math.random() * 3.4;
       const sx = mat === 'wood' ? 0.05 + Math.random() * 0.06 : 0.1 + Math.random() * 0.14;

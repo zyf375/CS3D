@@ -26,6 +26,25 @@ export class Effects {
     this.tex = {
       hole: radialTex(64, [[0, 'rgba(8,8,8,1)'], [0.45, 'rgba(18,16,14,0.95)'], [0.72, 'rgba(40,36,30,0.55)'], [1, 'rgba(60,55,45,0)']], true),
       scorch: radialTex(128, [[0, 'rgba(6,5,4,0.92)'], [0.5, 'rgba(14,12,10,0.6)'], [1, 'rgba(20,18,15,0)']], true),
+      // v4.31：裂纹贴花（材质开裂阶段 / 玻璃首击裂纹）
+      crack: (() => {
+        const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+        g.translate(64, 64); g.strokeStyle = 'rgba(255,255,255,0.95)'; g.lineCap = 'round'; g.lineJoin = 'round';
+        for (let i = 0; i < 11; i++) {
+          let a = i / 11 * 6.283 + (Math.random() - 0.5) * 0.5, x = 0, y = 0;
+          g.lineWidth = 1.5 + Math.random() * 1.3; g.beginPath(); g.moveTo(0, 0);
+          const segs = 3 + ((Math.random() * 3) | 0);
+          for (let k = 0; k < segs; k++) {
+            const len = 9 + Math.random() * 15; a += (Math.random() - 0.5) * 0.9;
+            x += Math.cos(a) * len; y += Math.sin(a) * len; g.lineTo(x, y);
+            if (Math.random() < 0.45) { const b = a + (Math.random() - 0.5) * 1.6; g.lineTo(x + Math.cos(b) * len * 0.55, y + Math.sin(b) * len * 0.55); g.moveTo(x, y); }
+          }
+          g.stroke();
+        }
+        g.strokeStyle = 'rgba(255,255,255,0.5)'; g.lineWidth = 1;
+        for (let i = 0; i < 3; i++) { g.beginPath(); g.arc(0, 0, 10 + i * 13 + Math.random() * 4, Math.random() * 6.28, Math.random() * 3 + 1.2); g.stroke(); }
+        const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+      })(),
       flash: radialTex(128, [[0, 'rgba(255,255,240,1)'], [0.25, 'rgba(255,214,120,0.95)'], [0.55, 'rgba(255,150,40,0.55)'], [1, 'rgba(255,90,0,0)']]),
       glow: radialTex(64, [[0, 'rgba(255,255,255,1)'], [0.4, 'rgba(255,220,160,0.6)'], [1, 'rgba(255,160,60,0)']]),
       smoke: radialTex(128, [[0, 'rgba(225,222,215,0.95)'], [0.45, 'rgba(190,188,182,0.7)'], [0.8, 'rgba(150,148,145,0.25)'], [1, 'rgba(140,140,140,0)']], true),
@@ -165,7 +184,11 @@ export class Effects {
   /* ------------------------------ 贴花 ------------------------------ */
   decal(point, normal, type = 'hole', scale = 0.13) {
     const m = this.decals[this.decalIdx++ % this.decalMax];
-    m.material.map = type === 'scorch' ? this.tex.scorch : this.tex.hole;
+    // v4.31：贴花类型扩展 —— hole 弹孔 / scorch 焦痕 / crack 裂纹（金属砖石开裂 · 玻璃首击）
+    m.material.map = type === 'scorch' ? this.tex.scorch : type === 'crack' ? this.tex.crack : this.tex.hole;
+    // 裂纹为白色叠加（贴花材质为 normal blending），玻璃裂纹带冷蓝；焦痕保持默认深色
+    if (m.material.color) m.material.color.setHex(type === 'crack' ? 0xdfeaf5 : 0xffffff);
+    m.material.opacity = type === 'crack' ? 0.92 : 1;
     m.material.needsUpdate = true;
     this._tmpV.set(point[0] + normal[0] * 0.015, point[1] + normal[1] * 0.015, point[2] + normal[2] * 0.015);
     m.position.copy(this._tmpV);
@@ -336,16 +359,31 @@ export class Effects {
   }
 
   /* ------------------------------ 爆炸 / 烟雾 / 燃烧 ------------------------------ */
-  explosion(pos, radius = 8.5) {
+  // opts: { kind } —— v4.31：不同爆炸源有不同火球体积 / 亮度 / 余烬量（黑烟油火 / 高爆闪焰 / C4 巨球）
+  explosion(pos, radius = 8.5, opts = {}) {
+    const kind = (opts && opts.kind) || 'he';
+    const big = (kind === 'rocket' || kind === 'c4' || kind === 'vehicle' || kind === 'barrel') ? (kind === 'c4' ? 1.5 : kind === 'rocket' ? 1.32 : kind === 'barrel' ? 1.18 : 1.28) : kind === 'gl' ? 0.82 : kind === 'frag' ? 1.0 : 1.0;
+    const fireHex = kind === 'barrel' || kind === 'vehicle' ? 0xff7a22 : kind === 'c4' ? 0xffd070 : 0xffa040;
     const b = this.booms[this.boomIdx++ % this.booms.length];
     b.m.position.set(pos[0], pos[1], pos[2]);
+    b.m.material.color.setHex(0xffc070);
     b.m.scale.setScalar(0.6); b.m.material.opacity = 1; b.m.visible = true;
-    b.life = 0.38; b.max = 0.38; b.r = radius * 0.42;
+    b.life = 0.38 + (big > 1.2 ? 0.06 : 0); b.max = 0.38; b.r = radius * 0.42 * big;
     const fl = this.flashLights[this.flashLightIdx++ % this.flashLights.length];
-    fl.l.position.set(pos[0], pos[1] + 0.5, pos[2]); fl.l.color.setHex(0xffa040);
-    fl.l.intensity = 120; fl.l.visible = true; fl.life = 0.35;
-    this._sparks(pos, [0, 1, 0], 46, 0xffb050, 12, false);
-    this.embers([pos[0], pos[1] + 0.3, pos[2]], 34, 0xff9a3c, 1.2);          // v3.9：爆炸余烬
+    fl.l.position.set(pos[0], pos[1] + 0.5, pos[2]); fl.l.color.setHex(fireHex);
+    fl.l.intensity = 120 * (0.75 + 0.35 * big); fl.l.visible = true; fl.life = 0.35 + (big > 1.2 ? 0.1 : 0); fl.l.distance = radius * (7 + big * 3);
+    this._sparks(pos, [0, 1, 0], Math.round(46 * (0.7 + 0.4 * big)), 0xffb050, 12 * (0.8 + 0.3 * big), false);
+    this.embers([pos[0], pos[1] + 0.3, pos[2]], Math.round(34 * (0.7 + 0.5 * big)), kind === 'barrel' || kind === 'vehicle' ? 0xff7a28 : 0xff9a3c, 1.2 * (0.8 + 0.3 * big));          // v3.9：爆炸余烬
+    // v4.31：大当量二次火球（延迟 0.05s 的翻滚火团）
+    if (big > 1.15 && this._addFx) {
+      const bb = this.booms[this.boomIdx++ % this.booms.length];
+      bb.m.visible = false;
+      this._addFx((k) => {
+        if (k < 0.08) { bb.m.visible = false; return; }
+        const t = (k - 0.08) / 0.92;
+        if (!bb.m.visible) { bb.m.visible = true; bb.m.position.set(pos[0] + (Math.random() - 0.5) * 0.8, pos[1] + 0.4 + Math.random() * 0.5, pos[2] + (Math.random() - 0.5) * 0.8); bb.m.material.color.setHex(0xff9a40); bb.life = 0.36; bb.max = 0.36; bb.r = radius * 0.3 * big; }
+      }, 0.4, () => { bb.m.visible = false; });
+    }
     this.shockwave([pos[0], Math.max(0.03, pos[1] - 0.3), pos[2]], Math.min(radius * 0.9, 7.5), 0xffb060);   // 冲击波尘环
     for (let i = 0; i < 8; i++) {
       const a = Math.random() * 6.28, r = Math.random() * radius * 0.45;
@@ -356,7 +394,7 @@ export class Effects {
       const a = i / 14 * 6.28 + Math.random() * 0.3, rr = radius * (0.28 + Math.random() * 0.32);
       this._puff([pos[0] + Math.cos(a) * rr, pos[1] + 0.2 + Math.random() * 0.25, pos[2] + Math.sin(a) * rr], [Math.cos(a) * 1.4, 0.35, Math.sin(a) * 1.4], 0xa79c8c, 1, 1.5 + Math.random() * 1.1, 0.42);
     }
-    for (let i = 0; i < 10; i++) this._puff([pos[0] + (Math.random() - 0.5) * radius * 0.25, pos[1] + 0.6 + i * 0.35, pos[2] + (Math.random() - 0.5) * radius * 0.25], [(Math.random() - 0.5) * 0.5, 1.5, (Math.random() - 0.5) * 0.5], i < 4 ? 0x2e2b28 : 0x4a4641, 1, 2.2 + Math.random() * 1.2, 0.5);
+    for (let i = 0; i < (big > 1.15 ? 14 : 10); i++) this._puff([pos[0] + (Math.random() - 0.5) * radius * 0.25, pos[1] + 0.6 + i * 0.35, pos[2] + (Math.random() - 0.5) * radius * 0.25], [(Math.random() - 0.5) * 0.5, 1.5, (Math.random() - 0.5) * 0.5], i < 4 ? 0x2e2b28 : 0x4a4641, 1, 2.2 + Math.random() * 1.2, 0.5);
     for (let i = 0; i < 26; i++) {
       const a = Math.random() * 6.28, sp = 3 + Math.random() * 8;
       this._bit(pos[0], pos[1] + 0.15, pos[2], Math.cos(a) * sp, 2 + Math.random() * 5, Math.sin(a) * sp, 0.22, 0.19, 0.15, 0.7 + Math.random() * 0.6, 'dust', 15);

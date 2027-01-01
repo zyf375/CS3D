@@ -371,15 +371,6 @@ export class VehicleDamageSystem {
     const t = v.rb.translation(), px = t.x, py = t.y + 0.25, pz = t.z;
     // 全车玻璃震碎
     for (const pn of d.panes) if (!pn.broken) this._breakPane(v, pn, null, null, true);
-    // 爆炸表现
-    this.effects.explosion([px, py, pz], 8.2);
-    this.effects.decal([px, 0.02, pz], [0, 1, 0], 'scorch', 3.2);
-    this.sfx.spatial('explosion', px, py, pz, { vol: 1.15, maxDist: 125 });
-    if (this.physics) {
-      this.physics.applyExplosion(px, py + 0.2, pz, 8.6, v.boat ? 6.5 : 8.2);
-      this.physics.spawnDebris(px, Math.max(0.35, py), pz, 16, 0x8a8f96, 7.0, 'metal');
-      this.physics.spawnDebris(px, Math.max(0.35, py), pz, 8, 0x15181d, 5.6, 'metal');
-    }
     // 陆车被炸得掀起来（船就地爆炸后由 vehicles.js 负责沉没）
     if (v.rb && !v.boat && v.rb.applyImpulse) {
       const rnd = () => (Math.random() - 0.5) * 2;
@@ -390,10 +381,21 @@ export class VehicleDamageSystem {
     this._char(v);
     // 车内乘员全灭（炸飞）
     this._killOccupants(v, info);
-    // 爆炸半径内的玩家：气浪掀飞 + 爆炸伤害（在车里先被炸出车外）
+    // 爆炸表现 + 范围伤害：v4.31 交给 HazardSystem（油火火场 / 破片 / 遮挡 / 连锁引爆邻近车辆 / 玩家自伤与击退）
     const p = this.player;
-    if (p && p.alive) {
-      if (p.inVehicle === v && this.vehicles.exit) this.vehicles.exit(true, true);
+    const hz = p && p.hazard;
+    if (p && p.inVehicle === v && this.vehicles.exit) this.vehicles.exit(true, true);
+    if (hz && hz.explode) {
+      hz.explode({ kind: 'vehicle', x: px, y: Math.max(0.25, py), z: pz, net: false, def: { id: 'vehicle_blast', cn: v.name || '载具爆炸', killReward: 300 } });
+    } else if (p && p.alive) {
+      this.effects.explosion([px, py, pz], 8.2);
+      this.effects.decal([px, 0.02, pz], [0, 1, 0], 'scorch', 3.2);
+      this.sfx.spatial('explosion', px, py, pz, { vol: 1.15, maxDist: 125 });
+      if (this.physics) {
+        this.physics.applyExplosion(px, py + 0.2, pz, 8.6, v.boat ? 6.5 : 8.2);
+        this.physics.spawnDebris(px, Math.max(0.35, py), pz, 16, 0x8a8f96, 7.0, 'metal');
+        this.physics.spawnDebris(px, Math.max(0.35, py), pz, 8, 0x15181d, 5.6, 'metal');
+      }
       const dx = p.pos.x - px, dy = (p.pos.y + 0.9) - py, dz = p.pos.z - pz;
       const dist = Math.hypot(dx, dy, dz);
       if (dist < 9.5) {

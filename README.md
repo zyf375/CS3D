@@ -4039,3 +4039,82 @@ v4.2 的人物虽然补齐了五官与服饰分层，但身体骨架仍由 Capsu
 ### 5. 版本号（5 处）
 
 `server.js` 顶注释 + `VERSION = '4.30'` → `package.json` `"version": "4.30.0"` + description → `start.js` 头注释 + 兜底 `'4.30'` → `public/index.html` 第 37 行 tagline 与第 176 行 footer。
+
+---
+
+## 五十九、v4.31 燃烧 / 爆炸 / 打碎 逻辑 2.0
+
+> 本版目标（用户需求）：「燃烧逻辑、爆炸逻辑、打碎逻辑优化」。新建 **`public/js/hazard.js`（HazardSystem）** 把三类危险逻辑收进一个引擎；手雷 / 弹射物 / 燃烧瓶 / C4 / 载具爆炸 / 火场伤害全部从原来的「各处各写一套」改为统一走预设表与统一结算管线，同时把**分阶段破损**接进可破坏场景与道具。
+
+### 1. 燃烧逻辑（`hazard.js` → `FireSystem`）
+
+| 机制 | 说明 |
+|---|---|
+| 火格模型 | 1m 网格 `cell { ix, iz, fuel, heat, mat, cd }`；起火爆点按初始半径铺火核，单火场上限 260 格、全场最多 18 个火场（旧火场自动先熄） |
+| 蔓延 | 每 0.32s 向 8 邻格尝试引燃；概率 = `0.34 × 材质 spread × 风向系数 × 火场 spreadMul`；下风方向 1.55×、逆风 0.55×；单火场扩散上限 `maxR = radius × 1.18` |
+| 风向 | 全局风向量缓慢旋转（`wind.angle += dt × 0.05`），影响蔓延偏好 |
+| 燃料 | `FIRE_MATS`：木围挡 5.6s · 木箱 6.2s · 油桶 6.6s · 载具 5.0s · 街面 4.4s · 室内 3.8s；每格按 `0.30 + 0.26×heat` 消耗，烧完该格熄灭；火尽留焦痕贴花 |
+| 可燃实体 | ① 木箱 / 高箱：`damageProp(46/s)` → 烧毁碎成火星并留下短时小火；② **油桶**：受热 `heat ≥ 2.3s` 殉爆（`kind:'barrel'`），被击碎也会延迟 0.22s 殉爆；③ **载具**：`vehdmg._hurt(zone.dps × 0.9 /s)` → 起火 → 爆炸连锁；④ 木质可破坏件（木围挡/木掩体）：`52/s` 烧血；⑤ 火场里的 NPC / 警员 / 玩家：`burn` 状态 + 距离衰减持续伤害 |
+| 灭火 | 冰霜弹（本地 + 联机 `boom cryo`）调用 `fire.extinguish(x, z, r)` 清零范围内火格；`fire.clear()` 供重置 |
+| 视觉/HUD 兼容 | 火场仍登记在 `effects.fires`（同一份记录被 `player._tickStatuses` 玩家着火判定、`hud` 小地图橙圈读取），火格变化实时同步 `radius / life / group.scale`，烟柱随下风向漂移，余烬随机飞散 |
+| 统计 | `fire.stats { started, cellsIgnited, spread, extinguished, … }`、`fire.debug()`、`fire.count() / cells()` |
+
+### 2. 爆炸逻辑（`BLAST_PRESETS` + `HazardSystem._detonate`）
+
+| 预设 `kind` | 半径 | 伤害 | 冲量 × | 拆墙(半径× / 伤害) | 破片(条 / 伤) | 起火 |
+|---|---|---|---|---|---|---|
+| `he` 高爆手雷 | 8.5 | 115 | 7.2 ×1.45 | 1.15 × 340 | — | 小幅（可燃物附近 35% 起 2.1m 小火） |
+| `frag` 破片手雷 | 10.5 | 140 | 8.2 ×1.55 | 1.20 × 460 | 30 / 24 | — |
+| `rocket` RPG-7 | 9.5 | 320 | 11.0 ×1.75 | 1.30 × 1500 | 22 / 26 | 3.2m / 5.5s / 24dps |
+| `gl` M79 榴弹 | 5.6 | 140 | 7.4 ×1.30 | 1.05 × 420 | 10 / 18 | — |
+| `c4` | 15.0（19 可被 spec 覆盖） | 380 | 12.5 ×1.50 | 1.15 × 3200 | 28 / 28 | 可燃物附近 65% |
+| `barrel` 油桶殉爆 | 7.2 | 170 | 8.6 ×1.50 | 1.15 × 560 | 16 / 20 | 2.4m / 6s / 22dps |
+| `vehicle` 载具爆炸 | 9.0 | 190 | 8.6 ×1.30 | 1.10 × 900 | 18 / 22 | 2.8m / 7s / 22dps |
+
+统一管线（`_detonate`）：
+1. **环境判定**：爆点上方 5m 内有顶 → 室内封闭：`半径 ×0.82`、`伤害 ×1.22`；贴地（y<1.1）`半径 ×1.05`。
+2. **视听**：`effects.explosion(pos, R, { kind })` 按类型区分火球体积/亮度/余烬数（C4 1.5× / 火箭 1.32× / 载具 1.28× / 油桶 1.18× / 榴弹 0.82×），大当量追加延迟翻滚二次火球；焦痕贴花按半径；`sfx.spatial('explosion')` 按类型调音高；**震屏按玩家距离 + 遮挡衰减**。
+3. **物理/碎屑**：`physics.applyExplosion(R × impMul, power)` + 金属/木/混凝土三类碎屑（室内 ×1.15）。
+4. **拆墙**：`destruct.damageArea(R × destrMul, destrDmg, { occlude:true })` —— 与爆点之间被别的墙体挡住的块只吃 30%。
+5. **载具**：`vehdmg.areaDamage(R × vehMul, DMG × vehDmgMul)` → 邻近车辆被震伤 / 起火 / 连锁爆炸。
+6. **直击补伤**：火箭 +80 / 榴弹 +45（无视遮挡）。
+7. **对远程玩家 / NPC / 警员**：距离衰减 `(1 - d/R)^falloff`，无视线 ×`coverMul(0.25~0.30)`；状态：`concuss`（R×0.62 内）/ `knockdown`（R×0.36 内）/ `burn`（R×0.45 内且爆点离地）；**破片刻束** `frags` 条随机方向真实射线（`map.raycast + physics.raycastDynamic + remote.raycast`），可越过掩体边缘命中玩家（`fragDmg × 距离衰减`，带血雾）、打坏道具 / 车玻璃、在墙面/可破坏件上留弹孔。
+8. **玩家自身**：`applyBlast(R × push, power × 0.92)` 气浪 + 单机自伤 `DMG × 衰减 × 0.85`（隔墙 ×coverMul）+ 状态；联机远端爆炸只吃气浪（伤害由服务器裁决）。
+9. **连锁**：新爆炸若在结算中触发（油桶 / 载具 / 手雷被震爆 / 弹射物殉爆）则进入延迟队列（每帧最多处理 8 个），并引爆 `R×0.72` 内地面手雷（引信压到 ≤0.16s）。
+10. **通缉 + 联网**：`police.reportCrime('explosion')`；`netSend {t:'boom', kind}`；`server.js BOOM_KINDS` 新增 `barrel / vehicle`；联机接收 `net.on('boom')` 统一走 `hazard.explodeRemote()`（不再二次联网 / 不结算远程玩家伤害，只做表现 + 物理 + 拆墙 + 起火 + 气浪 + 震屏）。
+
+委托接入点：`player._explodeGrenade`（`he / frag / molotov / incendiary`）、`player.explodeProjectile`（`rocket / gl`）、`c4._boomVisual`（`c4`，联机 `damage=false` 时按 remote 模式）、`vehdmg._destroy`（`vehicle`，保留掀车 / 焦黑 / 乘员全灭 / 提示）、`main.js net boom`（含 `cryo` 灭火）。
+
+### 3. 打碎逻辑（分阶段破损）
+
+| 层级 | 改动 |
+|---|---|
+| 裂纹贴花 | `effects.js` 新增程序化 `crack` 贴图（11 条放射裂纹 + 分叉 + 细环纹）；`effects.decal(point, normal, 'crack', scale)` 冷白叠加色；`decal` 池通用 |
+| 墙体分级 | `destruct.damage()` 记录 `maxHp / stage`：血量跌破 67% → **一阶段裂纹**，跌破 34% → **二阶段裂纹（叠一条交叉纹）**，每次升级在受击面烙裂纹贴花（按体积缩放）+ 额外掉屑 + 尘烟 + 材质音效（金属/木/砖石分音） |
+| 玻璃两段碎 | `destruct.bulletHit(piece, def, point, normal)`：手枪/冲锋枪/步枪/霰弹**首击只打裂**（`piece.cracked=true` + 星形裂纹贴花 + 4 片玻璃碴 + 星屑 + 玻璃脆响），**第二击**或重武器（狙击 / 霰弹 / 火箭 / 榴弹 / `pen ≥ 0.85` / 伤害 ≥ 55）**一枪整扇碎**；已打裂的玻璃碎裂时碎片 ×1.25 且更细碎（`physics.spawnGlassShatter({cracked})`） |
+| 碎块按体积 | `destruct.destroy()`：碎块数 = `(12/8) × cbrt(体积)/1.35 × (1 + 0.42×stage)`（夹在 6~34 片），已开裂的块倒塌时再额外崩 4+3×stage 片；`physics._breakProp`：木箱 18 / 高箱 26 / 油桶 14 片按体积缩放 + 阶段加成 |
+| 道具分级 | `physics.damageProp()` 记录 `maxHp / stage`：跌破 67% / 34% 掉一波木屑/金属屑并触发 `onPropHurt`（`main.js` 播放尘烟 + 材质声）；`spawnDebris` 生命周期 5.5→6.5s，碎屑池 72→110、玻璃池 48→72、总池 90→128 |
+| 爆炸拆墙遮挡 | `destruct.damageArea(x,y,z,r,dmg,{occlude})`：受击面与爆点之间 `map.hasLOS` 不通 → ×0.3；子弹/弹道/近战命中都传入真实 `point / normal` |
+| 统计 | `destruct.stats { cracked, glassCracked, broken, occluded, chips }`、`physics.onPropHurt`、`hazard.stats` |
+
+### 4. 实测（无头 Chromium · SwiftShader · `low` 档）
+
+| 项目 | 结果 |
+|---|---|
+| 加载 / 运行 | **0 pageerror、0 console error**，`hazard.stats.errors = 0` |
+| 火格蔓延 | 半径 2.4 火场：0s 6 格 r=1.20 → 2.5s **14 格 r=2.83**（`spread=8`，`effects.fires` 同步半径 2.83） |
+| 灭火 / 自然熄灭 | 冰霜 `extinguish` 清除 14 格、火场 0；5s 火场到点自动熄灭（`extinguished=1`） |
+| 木箱燃烧 | 火场 12s 内木箱 `broken=true`（`_burning` 标记） |
+| 油桶殉爆 | 火烤 2.3s → `byKind.barrel = 1`，`_exploded=true`，进入连锁队列 |
+| 破片 / 自伤 / 状态 | frag 生成 **30 条破片射线**；2.4m 处 HE：HP 100 → 28（自伤 72），获得 `concuss` + `knockdown` |
+| 遮挡 | 合成 `hasLOS=false` 时拆墙命中 `occluded +14` |
+| 玻璃两段碎 | 首击 `cracked=true / destroyed=false`；次击 `destroyed=true`；狙击 80 伤 `pen .95` 一枪碎 |
+| 墙体分级 | 两段伤害后 `stage 1 → 2`（HP 60% → 30%），`cracked +2` |
+| 道具分级 | 115HP 木箱：46 伤 → stage 1；再 40 伤 → stage 2（`onPropHurt` 触发 stage 2） |
+| C4 委托 | `c4._boomVisual(false)` → `byKind.c4 = 1`，`errors = 0` |
+
+实拍截图：`v431-screenshots/`（`s1_fire_spread.png` 街面火势蔓延 · `s2_barrel_chain.png` 油桶殉爆油火 + 冲击波 · `s3_he_blast.png` 高爆闪焰 · `s4_wall_cracks.png` 墙体二阶段裂纹 · `s5_glass_two_stage.png` 玻璃打裂 vs 整扇碎 · `s6_rocket_fire_zone.png` 火箭弹火场）。
+
+### 5. 版本号（5 处）
+
+`server.js` 顶注释 + `VERSION = '4.31'` → `package.json` `"version": "4.31.0"` + description → `start.js` 头注释 + 兜底 `'4.31'` → `public/index.html` 第 37 行 tagline 与 footer → 本 README 第五十九章（上版 4.30 第六……第五十八章）。

@@ -41,6 +41,7 @@ import { InteriorLights } from './interiors.js';   // v2.9：室内灯光池（2
 import { Spectator } from './spectator.js';       // v3.3：观战系统（自由飞行 / 跟随视角 / 观战面板）
 import { CHARM_MAP, MAX_CHARMS } from './charms.js';   // v3.5：徽章系统（技能即徽章）
 import { C4System } from './c4.js';                // v3.7：C4 爆破系统（埋设 / 拆除 / 倒计时 / 爆炸）
+import { HazardSystem } from './hazard.js';        // v4.31：燃烧 / 爆炸 / 打碎 统一危险系统（火格蔓延 · 预设爆炸 · 破片 · 连锁 · 裂痕）
 import { buildCoastPro } from './coastpro.js';   // v4.11：周边地标 2.0（岬角 / 离岛 / 远海岛屿群 / 海上设施）
 import { buildCyberpunk } from './cyberpunk.js';   // v4.9：赛博朋克城市层（霓虹灯带 / 错落楼冠 / 全息招牌 / 天轨车流 / 霓虹雨 / 双语路牌 / 导视光柱）
 
@@ -191,6 +192,22 @@ async function boot() {
     const wood = pr.mat !== 'metal';
     G.sfx.spatial(wood ? 'break_wood' : 'break_metal', t.x, Math.max(0.3, t.y), t.z, { vol: 0.9, maxDist: 55 });
     if (G.effects && G.effects.smokeCloud) G.effects.smokeCloud([t.x, Math.max(0.4, t.y), t.z], wood ? 1.7 : 1.2, 5);
+    // v4.31：油桶被击碎 / 被火烤爆 → 殉爆（延迟 0.22s 进入 HazardSystem 连锁队列，可连锁引爆周围油桶与载具）
+    if (pr.kind === 'barrel' && !pr._exploded && G.hazard) {
+      pr._exploded = true;
+      G.hazard.explode({ kind: 'barrel', x: t.x, y: Math.max(0.35, t.y + 0.15), z: t.z, delay: 0.22, net: G.hazard && G.player && !G.player.solo, def: { id: 'barrel', cn: '油桶殉爆', killReward: 300 } });
+    }
+    // v4.31：正在燃烧的木箱碎成一地火星（地面留下短暂小火）
+    if (pr._burning && G.hazard && G.hazard.fire && pr.kind !== 'barrel') {
+      try { G.hazard.fire.start(t.x, t.z, { radius: 1.4, duration: 2.6, dps: 14, source: 'debris', spreadMul: 0.6 }); } catch (e) {}
+    }
+  };
+  // v4.31：道具受击阶段反馈（木箱开裂 / 油桶铁皮凹陷掉灰）
+  G.physics.onPropHurt = (pr, stage, t) => {
+    try {
+      G.effects._puff([t.x, Math.max(0.3, t.y), t.z], [0, 0.5, 0], pr.mat === 'metal' ? 0x8a8f96 : 0x9a7a50, 2 + stage, 0.7 + stage * 0.25, 0.4);
+      G.sfx.spatial(pr.mat === 'metal' ? 'break_metal' : 'break_wood', t.x, Math.max(0.3, t.y), t.z, { vol: 0.35 + stage * 0.12, maxDist: 32, rate: 1.22 - stage * 0.1 });
+    } catch (e) {}
   };
   // v3.9：断肢刚体落地 → 血肉落地声
   G.physics.onSeveredLand = (sv, speed) => { try { const t = sv.rb.translation(); G.sfx.spatial('gore_splat', t.x, Math.max(0.15, t.y), t.z, { vol: Math.min(0.95, 0.35 + speed / 9), maxDist: 42, rate: 0.88 + Math.random() * 0.25 }); } catch (e) {} };
@@ -287,6 +304,14 @@ async function boot() {
   // —— v4.17：列车乘坐系统（全部列车可乘坐：地铁 1 / 2 号线 · 有轨电车 T1「霓虹环线」· 复古蒸汽观光火车 S1「星港号」）——
   G.rails = new RailsSystem({ scene: engine.scene, map: G.map, player: G.player, hud: G.hud, sfx: G.sfx, physics: G.physics, effects: G.effects });
   G.rails.init();
+  // —— v4.31：危险系统 HazardSystem —— 燃烧（火格蔓延/燃料/风向/油桶殉爆/冰霜灭火）+ 爆炸（预设表/遮挡/破片/连锁/室内增益/自伤）+ 打碎统计 ——
+  G.hazard = new HazardSystem({
+    scene: engine.scene, map: G.map, physics: G.physics, effects: G.effects, sfx: G.sfx, remote: G.remote, player: G.player,
+    destruct: G.destruct, vehdmg: G.vehdmg, police: G.police, vehicles: G.vehicles, projectiles: G.projectiles,
+  });
+  G.player.hazard = G.hazard;
+  if (G.destruct) G.destruct.hazard = G.hazard;
+  if (G.projectiles) G.projectiles.hazard = G.hazard;
   // —— v3.7：C4 爆破系统（按住左键埋设 3.2s → 35s 倒计时 → 爆炸；CT 按住 F 拆弹 5s）——
   G.c4 = new C4System(G);
   G.player.onPlantC4 = (pos) => { if (G.c4) G.c4.requestPlant(pos); };
@@ -1170,6 +1195,17 @@ function wireNet(net) {
   net.on('boom', (m) => {
     const { kind, x, y, z } = m;
     const dist = Math.hypot(x - G.player.pos.x, z - G.player.pos.z);
+    // v4.31：远端爆炸统一进入 HazardSystem.explodeRemote（预设表 / 室内加成 / 碎屑 / 破墙遮挡 / 载具连锁 / 起火；玩家伤害由服务器裁决）
+    if (G.hazard && (kind === 'he' || kind === 'frag' || kind === 'rocket' || kind === 'gl' || kind === 'c4' || kind === 'barrel' || kind === 'vehicle')) {
+      G.hazard.explodeRemote(kind, x, y, z);
+      return;
+    }
+    if (G.hazard && (kind === 'molotov' || kind === 'incendiary')) {
+      G.sfx.spatial('glass', x, y, z, { vol: 0.9, maxDist: 45 });
+      G.sfx.spatial('fire', x, y, z, { vol: 0.9, maxDist: 45 });
+      G.hazard.fire.start(x, z, { radius: kind === 'incendiary' ? 3.8 : 3.4, duration: kind === 'incendiary' ? 8 : 7, dps: kind === 'incendiary' ? 26 : 22, source: kind, net: false });
+      return;
+    }
     if (kind === 'he') {
       G.effects.explosion([x, y, z], 8.5);
       G.sfx.spatial('explosion', x, y, z, { vol: 1.0, maxDist: 110 });
@@ -1226,9 +1262,10 @@ function wireNet(net) {
       G.effects.gasCloud([x, 0, z], 4.6, 12);
       G.sfx.spatial('gas', x, y, z, { vol: 0.95, maxDist: 55 });
     } else if (kind === 'cryo') {
-      // v4.0：冰霜弹 —— 冰爆范围冻伤
+      // v4.0：冰霜弹 —— 冰爆范围冻伤；v4.31：同时压灭范围内火场
       G.effects.frostBurst([x, y, z], 6.5);
       G.sfx.spatial('frost', x, y, z, { vol: 1.0, maxDist: 60 });
+      if (G.hazard && G.hazard.fire) G.hazard.fire.extinguish(x, z, 7.5);
       if (dist < 6.5) G.effects.shake = Math.max(G.effects.shake, 0.25);
     } else if (kind === 'decoy') {
       // v3.7：诱饵手雷 —— 模拟枪声把警察 / 对手吸引过去
@@ -1573,6 +1610,7 @@ function frame(now) {
     if (G.copbuddy && cad2) G.copbuddy.update(dt2, t);   // v4.15：警察局派遣亭动画 / 值班警长 / 警员跟班跟随与交火
     if (G.vehdmg && cad2) G.vehdmg.update(dt2, t);       // v4.16：载具耐久 / 起火 / 残骸 / 尾迹浪花 / 载具 HUD
     if (cad2 && G.projectiles) G.projectiles.update(dt2, t);   // v4.30：弹射物引擎（火箭弹 / 榴弹 推进 · 重力 · 跳弹 · 引信 · 命中起爆）
+    if (cad2 && G.hazard) G.hazard.update(dt2, t);   // v4.31：燃烧（火格蔓延 / 燃料 / 可燃物 / 油桶殉爆）+ 爆炸连锁队列
     if (cad2) G.physics.update(dt2);          // Rapier 固定步长 1/60 求解：动态道具 / 投掷物 / 弹壳 / 碎屑 / 布娃娃 / 载具
     if (cad2) G.items.update(dt2, t);         // 搜刮容器标记旋转 + 最近容器检测 + 单人容器刷新
     if (G.trade && cad3) G.trade.update(dt3);   // v4.13：NPC 货摊补货 + 交易面板按钮状态刷新

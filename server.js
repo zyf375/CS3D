@@ -11,6 +11,16 @@
  *  - v4.21：T 组织产业楼 —— 新建 public/js/indbuilding.js（8 种产业据点改为真正可进入的楼房：地坪 / 墙 / 玻璃门 / 窗 / 屋顶造型 / 招牌 / 旗帜 / 光柱 / 室外道具 / 室内陈设 / 核心终端 + 碰撞盒），terror.js 接入
  *  - v4.22：CPU 极速渲染 —— engine.js detectGPU() 自动识别软件渲染并默认切到 cpu 画质档；新建 public/js/cpufast.js（Standard/Phong → Lambert 降级、点光限流 3 盏、扫描跳过不可见子树）；新建 public/js/fastworld.js（静态合批按 40m 格子烘成顶点色大网格 + 大地图三角按格拆块 + 角色远近 LOD 替身（远景单网格、原模型移出场景图）+ 动态刚体道具融成单网格 + 可破坏墙件碎后重烘 + 小物件组/可破坏件/上层楼体距离与视锥剔除）；main.js 主循环在 cpu 档对重逻辑分频（2/3 帧一次，累加 dt）；culling.js cpu 档关闭自适应分辨率**
  *  - v4.23：毒品 / 戒断系统 + 掺毒假药 + CT 补偿 —— status.js 新增 high_coke / high_meth / high_heroin / withdraw / nausea 与 DRUGS 表；items.js 新增可卡因 / 冰毒 / 海洛因 / 纳洛酮 / 掺毒止痛药（按阵营显示：T 识破 ⚠，CT 伪装成普通止痛药），T 产业楼室内加黑帮补给柜；player.js 毒瘾窗口 / 戒断到期（恶心 · 眩晕 · 掉血）· 复吸缓解 · CT 制式火力（伤害 +15% / 射速 +10% / 备弹 +40%）；copbuddy.js CT 城内警力支援（按 J 呼叫巡警跟班，最多 4 名）
+ *  - v4.31：燃烧 / 爆炸 / 打碎 逻辑 2.0 —— 新建 public/js/hazard.js（HazardSystem）：
+ *    · 燃烧 FireSystem：1m 火格 + 每格燃料 + 每 0.32s 向 8 邻格蔓延（材质/风向下风 1.55× 逆风 0.55×）· 风向缓慢旋转
+ *      木箱/高箱/油桶/载具/木围挡/可燃道具都是燃料 · 油桶受热 2.3s 殉爆 · 冰霜弹压灭火格 · 火尽留下焦痕
+ *    · 爆炸 ExplosionSystem：BLAST_PRESETS 预设表（he/frag/rocket/gl/c4/barrel/vehicle）统一结算 · 遮挡只吃 25%~30%
+ *      室内顶板下 半径 ×0.82 / 伤害 ×1.22 · 贴地爆炸 +5% · 破片刻束真实射线（可越过掩体/点爆油桶）· 连锁爆炸队列
+ *      玩家自伤 + 状态（脑震荡/倒地/燃烧）· 震屏按距离衰减 · 二次火球/油火配色 · 联网广播 barrel/vehicle
+ *    · 打碎：destruct.js 分阶段裂纹贴花（67% / 34% 血量两级 + 掉屑 + 音效）· 玻璃两段碎（首击裂纹 + 4 片玻璃碴，次击/重武器整扇碎）
+ *      · 碎块数量按体积立方根缩放 + 开裂阶段加成 · 爆炸拆墙带遮挡判定 · 木箱/油桶/载具玻璃分阶段受击
+ *    · 接入：player.js（手雷/弹射物/燃烧瓶/冰霜灭火/弹道命中点）· main.js（HazardSystem + 主循环 + net boom 路由 + 油桶殉爆）
+ *      · c4.js / vehdmg.js（C4 与载具爆炸委托 hazard）· effects.js（crack 贴花 + 分类型爆炸）· physics.js（碎屑池/道具阶段/玻璃碎片）
  *  - v4.30：弹射物引擎 2.0 —— 新建 public/js/projectiles.js：
  *    · 枪弹弹道 castBullet()：按枪口初速叠加重力下坠（380~900 m/s · 100m 下坠 0.06~0.12m）· 最多穿透 3 层墙体（每层衰减并按材质/厚度改向）· 掠射跳弹（入射角 < ~66° 且硬质金属/混凝土/砖石/玻璃 ≥5cm 时镜面反射 + 曳光折线 + 跳弹声，最多 1 次、威力 ×0.52）；兼容旧返回字段
  *    · 飞行弹体 ProjectileEngine：RPG-7 火箭弹（初速 42 → 全程加速至 118 m/s · 150 m/s² 推进 · 微重力 1.5 · 尾焰+烟迹 · 命中一切即起爆 · 9.5m 半径 320 伤害 · 直击额外 40 · 物理冲击/碎屑/破坏/通缉）与 M79 40mm 榴弹（58 m/s · 重力 9.0 · 首次触地/触物跳弹 ×0.34 · 1.05s 引信/二次触地即炸 · 5.6m 半径 140 伤害 · 直击额外 45）；落水起爆
@@ -56,7 +66,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { LanDiscovery } = require('./lan-discovery');
 
-const VERSION = '4.30';
+const VERSION = '4.31';
 const PORT = parseInt(process.env.PORT || '8090', 10);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const TICK_MS = 50;               // 20Hz 逻辑帧
@@ -81,7 +91,7 @@ const C4_FUSE = Math.max(3, +(process.env.CS3D_C4_FUSE || 35));      // 埋设�
 const C4_DEFUSE_T = Math.max(0.5, +(process.env.CS3D_DEFUSE_T || 5)); // 按住 F 拆弹耗时（秒）
 const C4_RADIUS = 19;                                                 // 爆炸致死半径（米）
 const C4_NEAR = 6;                                                    // 拆弹 / 埋设校验的最大距离（米）
-const BOOM_KINDS = new Set(['he', 'frag', 'flash', 'stun', 'smoke', 'molotov', 'incendiary', 'decoy', 'gas', 'cryo', 'rocket', 'gl']);   // v4.30：+ 火箭弹 / 榴弹
+const BOOM_KINDS = new Set(['he', 'frag', 'flash', 'stun', 'smoke', 'molotov', 'incendiary', 'decoy', 'gas', 'cryo', 'rocket', 'gl', 'barrel', 'vehicle']);   // v4.31：+ 油桶殉爆 / 载具爆炸
 
 // ══════════ v4.0：状态系统（与此客户端 public/js/status.js 的 STATUS 定义一致）══════════
 //   bleed 流血 2.0/s（pow 倍率，断肢 1.2~1.6×）· burn 燃烧 7/s · poison 中毒 3/s · frost 冻伤 1.2/s（全部忽略护甲，持续掉血）
