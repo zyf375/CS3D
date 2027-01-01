@@ -1,7 +1,7 @@
 {
   "name": "cs3d-lan",
-  "version": "4.46.0",
-    "description": "CS3D · 局域网 3D 反恐精英 v4.46 枪声引擎 & 42 把枪专属音色（逐发随机微扰 · 消音/重武器分层合成 · 旧分类别名兼容）",
+  "version": "4.47.0",
+    "description": "CS3D · 局域网 3D 反恐精英 v4.47 地铁站与地下建筑 2.0（洞口遮挡修复 · 楼梯+电梯 10 台 · 玻璃亭与候车厅模型升级 · 站内 76 处全交互）",
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",

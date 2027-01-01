@@ -230,6 +230,9 @@ export class Sfx {
       case 'reload_mag': this._noise(t, 0.05, { type: 'bandpass', freq: 1200, q: 2, gain: 0.4 * v, pan }); this._noise(t + 0.05, 0.08, { freq: 420, gain: 0.35 * v, pan }); break;
       case 'reload_in': this._noise(t, 0.06, { freq: 700, gain: 0.45 * v, pan }); this._noise(t + 0.07, 0.05, { type: 'bandpass', freq: 2100, q: 2.5, gain: 0.4 * v, pan }); break;
       case 'reload_bolt': this._noise(t, 0.07, { type: 'bandpass', freq: 1700, q: 3, gain: 0.5 * v, pan }); this._noise(t + 0.11, 0.07, { type: 'bandpass', freq: 1200, q: 3, gain: 0.5 * v, pan }); break;
+      // v4.47：电梯到站提示音（双音叮咚）与曳引机低频
+      case 'elev_ding': this._tone(t, { freq: 988 * rate, dur: 0.16, type: 'triangle', gain: 0.32 * v, pan }); this._tone(t + 0.16, { freq: 784 * rate, dur: 0.34, type: 'triangle', gain: 0.3 * v, pan }); this._tone(t, { freq: 1976 * rate, dur: 0.1, type: 'sine', gain: 0.07 * v, pan }); break;
+      case 'elev_hum': this._tone(t, { freq: 64 * rate, freqEnd: 52 * rate, dur: 1.9, type: 'sawtooth', gain: 0.11 * v, attack: 0.22, pan }); this._noise(t, 1.7, { type: 'lowpass', freq: 140, gain: 0.16 * v, pan }); break;
       case 'shell': this._tone(t, { freq: 2400 + Math.random() * 800, freqEnd: 1600, dur: 0.06, type: 'triangle', gain: 0.12 * v, pan }); break;
       case 'step': this._noise(t, 0.06, { freq: 380 + Math.random() * 120, gain: 0.22 * v, pan }); this._tone(t, { freq: 90, freqEnd: 50, dur: 0.04, gain: 0.12 * v, pan }); break;
       case 'land': this._noise(t, 0.1, { freq: 260, gain: 0.35 * v, pan }); this._tone(t, { freq: 80, freqEnd: 40, dur: 0.08, gain: 0.3 * v, pan }); break;

@@ -134,6 +134,7 @@ export class CityLife {
   }
   _blocked(x, z, margin) {
     if (!this._cg) this._buildColGrid();
+    if (this.map.inUgHole && this.map.inUgHole(x, z, (margin || 0) + 0.4)) return true;   // v4.47：地铁/地下街入口楼梯井内不摆任何街道物件
     const gx = Math.floor(x / 8), gz = Math.floor(z / 8);
     const test = (b) => b.maxY >= 0.35 && b.minY <= 1.2 && x > b.minX - margin && x < b.maxX + margin && z > b.minZ - margin && z < b.maxZ + margin;
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {

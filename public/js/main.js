@@ -41,6 +41,8 @@ import { ServiceSystem } from './services.js';    // v2.8：功能性建筑办�
 import { CityLife } from './citylife.js';
 import { StreetFolk } from './streetfolk.js';     // v4.32：街头职业（摊贩 / 乞丐 / 艺人 / 擦鞋匠 / 卖报人 / 算命 / 画师 / 协管 / 摄影 / 外卖 / 遛狗人）+ 摊位模型
 import { StreetProps } from './streetprops.js';   // v4.32：城市街头杂物扩容（InstancedMesh 批量摆放 ~640 件：纸箱 / 筐 / 托盘 / 垃圾袋 / 购物车 / 水马 / A 字招牌 / 轮胎 …）
+import { bindElevators, elevatorPrompt, elevatorTryUse, updateElevators } from './elevators.js';   // v4.47：电梯系统运行时
+import { createStationLife } from './stationlife.js';   // v4.47：地铁站内全交互（售票机/售货机/长椅/问询处/闸机/寄存柜…）
 import { RoofPro } from './roofpro.js';
 import { TowerPro } from './towerpro.js';   // v4.39：高楼电梯 / 自动扶梯交互   // v4.8：屋顶交互（观光电梯上/下楼 + 屋顶防空炮操控）          // v4.6：城市生活 —— 更多街道家具 / 可交互物件（消防栓 · 长椅 · 躺椅 · 售货机 …）/ 水效果 / 姿态
 import { InteriorLights } from './interiors.js';   // v2.9：室内灯光池（2 盏点光源跟随玩家所在楼栋）
@@ -368,6 +370,11 @@ async function boot() {
   // —— v4.32：街头职业（17 种摊位 / 地摊模型 + 点位 + 塑料凳交互 + 热气粒子）与街头杂物扩容（InstancedMesh，cull.chunkAll 之前创建）——
   G.streetfolk = new StreetFolk({ scene: engine.scene, map: G.map, physics: G.physics, hud: G.hud, sfx: G.sfx, effects: G.effects, citylife: G.citylife, player: G.player });
   G.streetprops = new StreetProps({ scene: engine.scene, map: G.map, citylife: G.citylife, folk: G.streetfolk });
+  // v4.47：垂直交通 2.0 —— 绑定电梯系统（F 呼梯 / 乘梯 / 楼层显示器 / 提示音）
+  G.elevators = G.map && G.map.elevators ? G.map.elevators : null;
+  if (G.elevators && G.elevators.isElevators) bindElevators(G.elevators, { player: G.player, hud: G.hud, sfx: G.sfx });
+  if (G.elevators) { G.elevators._update = updateElevators; G.elevators._tryUse = () => elevatorTryUse(G.elevators); G.elevators._prompt = () => elevatorPrompt(G.elevators); }   // 调试/自动化测试钩子
+  G.stationlife = G.map && G.map.underground ? createStationLife({ map: G.map, player: G.player, hud: G.hud, sfx: G.sfx }) : null;   // v4.47：地铁站内交互
   G.roofpro = new RoofPro(engine.scene, G.map, G.physics, G.player, G.hud, G.sfx, G.effects);   // v4.8：屋顶可达 + 防空炮
   G.towerpro = new TowerPro(G);   // v4.39：高楼电梯（F）/ 自动扶梯传送带
   G.interiorLights = new InteriorLights(G);   // v2.9：室内电灯（动态点光源池）
@@ -702,6 +709,8 @@ function bindWorldInput() {
       if (G.tomb && G.tomb.active && G.tomb.interact()) return;
       if (G.roofpro && G.roofpro.tryUse()) return;                               // v4.8：观光电梯上/下楼 · 接管/离开屋顶防空炮
       if (G.towerpro && G.towerpro.tryUse()) return;                              // v4.39：塔楼多楼层电梯（循环停靠）
+      if (G.elevators && G.elevators.isElevators && elevatorTryUse(G.elevators)) return;   // v4.47：地铁/地下建筑电梯（呼梯 → 进轿厢 → 升降 → 出梯）
+      if (G.stationlife && G.stationlife.tryUse()) return;   // v4.47：地铁站内交互（售票机/售货机/长椅/闸机/问询处/寄存柜…）
       // v4.32：站在摊位前先与摊主 / 乞丐 / 艺人等街头职业 NPC 交互（距离不比塑料凳远时）
       {
         const jn = G.npcs && G.npcs.nearNpc;
@@ -795,6 +804,9 @@ function updatePrompt() {
   else if (G.tomb && G.tomb.active && G.tomb.prompt()) txt = G.tomb.prompt();
   else if (G.roofpro && G.roofpro.promptText && G.roofpro.promptText()) txt = G.roofpro.promptText();   // v4.8：电梯 / 防空炮提示
   else if (G.towerpro && G.towerpro.promptText && G.towerpro.promptText()) txt = G.towerpro.promptText();   // v4.39：塔楼电梯提示
+  else if (p.elevator) txt = '';   // v4.47：乘梯中不显示交互提示
+  else if (G.elevators && G.elevators.isElevators && elevatorPrompt(G.elevators)) txt = elevatorPrompt(G.elevators);   // v4.47：入口/地下楼层电梯提示
+  else if (G.stationlife && G.stationlife.promptText && G.stationlife.promptText()) txt = G.stationlife.promptText();   // v4.47：地铁站内设备提示
   // v4.32：街头职业 NPC 提示优先于城市交互物（站在摊位前先显示「与摊主交易 / 施舍 / 打赏点歌 …」）
   else if (G.npcs && G.npcs.nearNpc && G.npcs.nearNpc.job && !G.npcs.nearNpc.ride && G.npcs.nearDist <= ((G.citylife && G.citylife.near) ? Math.hypot(G.citylife.near.p.x - p.pos.x, G.citylife.near.p.z - p.pos.z) : 99) + 0.4) txt = G.npcs.promptOf(G.npcs.nearNpc);
   else if (G.citylife && G.citylife.promptText && G.citylife.promptText()) txt = G.citylife.promptText();   // v4.6：城市可交互物提示（v4.20：优先于搜刮容器提示，避免「踢翻垃圾桶」被同位置容器盖住）
@@ -1756,6 +1768,7 @@ function frame(now) {
   if (G.active) {
     if (G.save) G.save.tick(dt);   // v4.25：游戏时长 + 目标变化 / 每 60 秒自动存档
     if (G.rails && cad2) G.rails.update(dt2, t);   // v4.17：有轨电车 / 蒸汽观光火车推进 + 蒸汽烟（先于 player.update：乘车镜头用本帧列车位置）
+    if (G.elevators && G.elevators.isElevators && cad2) updateElevators(G.elevators, dt2);   // v4.47：电梯运行（先于 player.update：乘梯位置/镜头用本帧轿厢位置）
     if (!G.spec) G.player.update(dt, t);   // v3.3：观战时不跑玩家逻辑（镜头交给 spectator.update），避免玩家倒地镜头每帧重置相机
     if (G.quest && cad2) G.quest.update(dt2);   // v4.18：《潮汐之钥》章节 / 对话 / 敌人 AI / 细胞回廊 / 黑箱碎片漂浮
     if (G.story && G.story.active) {
@@ -1784,6 +1797,7 @@ function frame(now) {
     if (cad2) G.items.update(dt2, t);         // 搜刮容器标记旋转 + 最近容器检测 + 单人容器刷新
     if (G.trade && cad3) G.trade.update(dt3);   // v4.13：NPC 货摊补货 + 交易面板按钮状态刷新
     if (G.services && cad3) G.services.update(dt3);   // v2.8：功能区最近柜台检测
+    if (G.stationlife && cad2) G.stationlife.update(dt2, t);   // v4.47：地铁站内交互就近判定
     if (G.citylife && cad2) G.citylife.update(dt2, t);
     if (G.streetfolk && G.streetfolk.update) G.streetfolk.update(dt2, t, G.player.pos);   // v4.32：摊位热气 / 炭烟粒子 + 遛狗人的小狗跟随 + 牵引绳
     if (G.roofpro && cad2) G.roofpro.update(dt2, t);   // v4.8：屋顶电梯 / 防空炮操控

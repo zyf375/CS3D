@@ -40,6 +40,7 @@ export class Player {
     this.onGround = true; this.crouch = false; this.crouchT = 0; this.eyeH = 1.66;
     this.pose = 'stand'; this.sit = null;   // v4.6：姿态（stand / crouch / prone 趴 / supine 仰躺）与就座状态
     this.ride = null;                       // v4.17：列车乘坐状态（由 RailsSystem 驱动位置与镜头）
+    this.elevator = null;                   // v4.47：电梯乘坐状态（由 ElevatorSystem 驱动位置与镜头）
     this.aaman = false;   // v4.8：正在操控屋顶防空炮（roofpro.js 接管，锁定移动与常规开火）
     this.bobPhase = 0; this.bobAmp = 0; this.speedH = 0; this.stepDist = 0;
     this.jumpHeld = false;
@@ -128,7 +129,7 @@ export class Player {
   standUp() {
     if (!this.sit) return false;
     const ex = this.sit.exit || { x: this.sit.x, z: this.sit.z, yaw: this.yaw };
-    this.pos.x = ex.x; this.pos.z = ex.z; this.pos.y = 0.02;
+    this.pos.x = ex.x; this.pos.z = ex.z; this.pos.y = ex.y !== undefined ? ex.y : (this.sit.sy !== undefined ? this.sit.sy : 0.02);   // v4.47：地下座椅起身保持所在楼层高度
     if (ex.yaw !== undefined) this.yaw = ex.yaw;
     this.sit = null; this.crouchT = 0; this.eyeH = Math.max(this.eyeH, 0.9);
     this.vel.set(0, 0, 0); this._px = ex.x; this._pz = ex.z; this._px = this.pos.x; this._pz = this.pos.z;   // v4.6：同步物理上一位置，避免起身瞬间被「位移反推速度」弹飞
@@ -808,7 +809,7 @@ export class Player {
     if (this.char) this.physics.teleportCharacter(this.char, x, y, z);
     this._px = x; this._pz = z;
     this.yaw = yaw || 0; this.pitch = 0; this.onGround = true; this.crouch = false; this.crouchT = 0; this.eyeH = 1.66;
-    this.pose = 'stand'; this.sit = null; this.ride = null;   // v4.6：重生恢复站姿 / 清除就座；v4.17：清列车乘坐 this.aaman = false;
+    this.pose = 'stand'; this.sit = null; this.ride = null; this.elevator = null;   // v4.6：重生恢复站姿 / 清除就座；v4.17：清列车乘坐；v4.47：清电梯乘坐 this.aaman = false;
     this.recoverPitch = 0; this.recoverYaw = 0; this.alive = true; this.hp = 100;
     this.wounds = {}; this.severedLocal = {}; this.painFx = 0; this.painRoll = 0; this.heartT = 0;   // v3.9：重生清除疼痛 / 断肢
     this.st = {}; this.regenT = 0; this.kdK = 0; this._stCoughT = 0;                                   // v4.0：重生清除全部状态 / 持续伤害
@@ -1996,6 +1997,27 @@ export class Player {
       return;
     }
 
+    /* ---------- v4.47：电梯乘坐（位置 / 镜头由 ElevatorSystem 驱动；全程锁定在轿厢内） ---------- */
+    if (this.elevator) {
+      this.mouse.left = false; this.mouse.right = false;
+      if (this.painT > 0) this.painT = Math.max(0, this.painT - dt);
+      if (this.adrenT > 0) this.adrenT = Math.max(0, this.adrenT - dt);
+      if (this.coffeeT > 0) this.coffeeT = Math.max(0, this.coffeeT - dt);
+      if (this.cloakT > 0) { this.cloakT = Math.max(0, this.cloakT - dt); if (!this.cloakT && this.netSend) this.netSend({ t: 'fx', kind: 'cloak', dur: 0 }); }
+      this._tickDrug(dt); this._tickStatuses(dt, time);
+      this.crouch = false;
+      if (this.vm) this.vm.visible = false;
+      for (let i = this.fireZones.length - 1; i >= 0; i--) { if (time > this.fireZones[i].until) this.fireZones.splice(i, 1); }
+      const ew = this.elevator.w;
+      this.yaw = this.elevator.yaw;
+      this.pos.set(ew.x, ew.y, ew.z); this.vel.set(0, 0, 0); this.onGround = true; this.speedH = 0;
+      this.eyeH += (1.62 - this.eyeH) * Math.min(1, dt * 9);
+      this.camera.position.set(ew.x, ew.y + this.eyeH, ew.z);
+      this.camera.rotation.set(this.pitch, this.yaw, 0);
+      if (this.char && this.physics && this.physics.teleportCharacter) this.physics.teleportCharacter(this.char, ew.x, ew.y, ew.z);
+      return;
+    }
+
     /* ---------- 载具驾驶（相机与移动交给 VehicleManager） ---------- */
     if (this.inVehicle) {
       this.mouse.left = false; this.mouse.right = false;
@@ -2201,7 +2223,7 @@ export class Player {
       else if (this.pos.y <= floor) { this.pos.y = floor; this.vel.y = 0; this.onGround = true; }
       if (!_wasG && this.onGround) this.landDip = Math.max(this.landDip || 0, clamp(-_airV / 9, 0.15, 1));
     }
-    if (this.sit) { this.pos.x = this.sit.x; this.pos.z = this.sit.z; this.pos.y = 0.02; this.vel.x = 0; this.vel.z = 0; }   // v4.6：就座锁定座位
+    if (this.sit) { this.pos.x = this.sit.x; this.pos.z = this.sit.z; this.pos.y = this.sit.sy !== undefined ? this.sit.sy : 0.02; this.vel.x = 0; this.vel.z = 0; }   // v4.6：就座锁定座位（v4.47：支持地下多层座椅高度）
     this.speedH = this.char && dt > 1e-4 ? Math.hypot(movedX, movedZ) / dt : Math.hypot(this.vel.x, this.vel.z);
 
     // v3.8：玻璃已碎的窗洞 → 朝窗户跑过去时自动撑窗翻越（向上小跳 ≈0.75m，轻松跨过 0.42m 窗台）

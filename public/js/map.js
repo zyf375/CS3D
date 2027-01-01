@@ -146,7 +146,8 @@ export class GameMap {
     this.bridge = buildBridge(this);   // v4.18：星港跨海大桥 + 雾隐岛（碰撞盒 / 斜坡 / 地标建筑 / 岛面）
     this.cityplan = buildCityPlan(this);
     this.citylayout = buildCityLayout(this);   // v4.40：城市布局 4.0 —— 空置地块再开发（公园 / 带静态车的停车场 / 口袋广场）
-    this.towers39 = buildTowerFloors(this);   // v4.39：现代塔楼逐层真实室内化（需在 _finalizeWindows 之前合批玻璃）   // v4.26：城市布局 3.0 —— 中环新城 6 组团（广场 + 新式楼宇，自动避开既有建筑 / 道路 / 海岸）
+    this.towers39 = buildTowerFloors(this);   // v4.39：现代塔楼逐层真实室内化（需在 _finalizeWindows 之前合批玻璃）
+    this._clearHoleObstacles();      // v4.47：清掉压在 6 个地下入口楼梯井上的路灯/杂物/碰撞盒（否则会挡住下地阶梯）   // v4.26：城市布局 3.0 —— 中环新城 6 组团（广场 + 新式楼宇，自动避开既有建筑 / 道路 / 海岸）
     this._finalizeWindows();         // v3.8：全部建筑的窗框 / 玻璃实例合批（InstancedMesh），并把玻璃可破坏件绑定到实例
   }
 
@@ -357,6 +358,62 @@ export class GameMap {
   }
 
   /* ═══════════════════════ 地面（整城一张 canvas 贴图） ═══════════════════════ */
+  /* ═══════════════ v4.47：地下入口洞口工具（地面/岛体挖洞 + 洞口避让） ═══════════════ */
+  _addGroundHolePaths(shape, holes) {
+    for (const h of holes) {
+      const p = new THREE.Path();
+      p.moveTo(h.x0, -h.z0); p.lineTo(h.x0, -h.z1); p.lineTo(h.x1, -h.z1); p.lineTo(h.x1, -h.z0); p.closePath();   // 顺时针（洞）
+      shape.holes.push(p);
+    }
+    return shape;
+  }
+  // 点是否落在任意地下入口洞口内（margin 为向外扩的边距）
+  inUgHole(x, z, margin = 0) {
+    const hs = (this.underground && this.underground.holes) || this._groundHoles || [];
+    for (const h of hs) if (x > h.x0 - margin && x < h.x1 + margin && z > h.z0 - margin && z < h.z1 + margin) return h;
+    return null;
+  }
+  // v4.47：清掉压在地下入口楼梯井上的小型地面摆设与碰撞盒（地下世界自己的碰撞盒带 ug 标记，保留）
+  _clearHoleObstacles() {
+    const hs = (this.underground && this.underground.holes) || this._groundHoles || [];
+    if (!hs.length) return;
+    const inHole = (x, z, m) => hs.some(h => x > h.x0 - m && x < h.x1 + m && z > h.z0 - m && z < h.z1 + m);
+    // ① 碰撞盒
+    let rmCol = 0;
+    for (let i = this.colliders.length - 1; i >= 0; i--) {
+      const b = this.colliders[i]; if (b.ug || b.dyn) continue;
+      const w = b.maxX - b.minX, d = b.maxZ - b.minZ;
+      if (w > 14 || d > 14) continue;
+      const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
+      if (inHole(cx, cz, 0.2) && b.maxY > -0.15 && b.minY < 2.8) { this.colliders.splice(i, 1); rmCol++; }
+    }
+    // ② 地图组里的小型摆设（跳过低矮/巨大的地面/岛屿/建筑网格与 underground 子树）
+    const rmObjs = [];
+    const box = new THREE.Box3(), sz = new THREE.Vector3(), ct = new THREE.Vector3();
+    const scan = (root) => {
+      root.updateMatrixWorld(true);
+      for (const ch of [...root.children]) {
+        if (!ch.visible) continue;
+        if (ch.name === 'underground') continue;
+        if (ch.userData && (ch.userData.ug || ch.userData.keep)) continue;
+        if (ch.isInstancedMesh) continue;
+        const isGrp = ch.isGroup, isMesh = ch.isMesh;
+        if (!isGrp && !isMesh) continue;
+        box.setFromObject(ch); if (box.isEmpty()) continue;
+        box.getSize(sz); box.getCenter(ct);
+        if (sz.x > 16 || sz.z > 16 || sz.y > 12) { if (isGrp) scan(ch); continue; }   // 大东西（建筑/道路段）不整块删，继续往子节点找
+        if (sz.y < 0.05) continue;
+        if (inHole(ct.x, ct.z, 0.15) && box.max.y > -0.2 && box.min.y < 3.0) {
+          // 小摆设完全压在洞口上 → 摘除
+          if (ch.parent) ch.parent.remove(ch);
+          rmObjs.push(ch.uuid);
+        } else if (isGrp) scan(ch);
+      }
+    };
+    scan(this.group);
+    this.holeCleanup = { colliders: rmCol, objects: rmObjs.length };
+  }
+
   _buildGround() {
     const HALF = CITY + 4, SPAN = HALF * 2, S = 2048;
     const P = (v) => (v + HALF) / SPAN * S, L = (len) => len / SPAN * S;
@@ -437,11 +494,7 @@ export class GameMap {
       // v2.5：地面挖洞（6 个地铁 / 地下街入口的楼梯井）—— ShapeGeometry + holes，UV 与 PlaneGeometry 完全一致
       const shape = new THREE.Shape();
       shape.moveTo(-HALF, -HALF); shape.lineTo(HALF, -HALF); shape.lineTo(HALF, HALF); shape.lineTo(-HALF, HALF); shape.closePath();
-      for (const h of this._groundHoles) {
-        const p = new THREE.Path();
-        p.moveTo(h.x0, -h.z0); p.lineTo(h.x0, -h.z1); p.lineTo(h.x1, -h.z1); p.lineTo(h.x1, -h.z0); p.closePath();   // 顺时针（洞）
-        shape.holes.push(p);
-      }
+      this._addGroundHolePaths(shape, this._groundHoles);
       const geo = new THREE.ShapeGeometry(shape);
       const pos = geo.attributes.position, uv = geo.attributes.uv;
       for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + HALF) / SPAN, (-pos.getY(i) + HALF) / SPAN);
@@ -482,7 +535,10 @@ export class GameMap {
     const landTex = T.sand.map.clone(); landTex.needsUpdate = true; landTex.wrapS = landTex.wrapT = THREE.RepeatWrapping; landTex.repeat.set(1 / 11, 1 / 11);
     const topMat = new THREE.MeshStandardMaterial({ map: landTex, color: 0x84775d, roughness: 1.0 });
     const sideMat = new THREE.MeshStandardMaterial({ map: T.concrete.map, color: 0x5f5a50, roughness: 0.98 });
-    const land = new THREE.Mesh(new THREE.ExtrudeGeometry(this.islandShape(0), { depth: 0.9, bevelEnabled: false, curveSegments: 20 }), [topMat, sideMat]);
+    // v4.47：岛体挤出顶面 y=0 必须与地面板一样挖掉 6 个楼梯井洞口（此前只挖了 0.001 高的地面板，0 高的岛体顶面把洞口整个盖住 → 「阶梯被地面挡住」）
+    const landShape = this.islandShape(0);
+    if (this._groundHoles && this._groundHoles.length) this._addGroundHolePaths(landShape, this._groundHoles);
+    const land = new THREE.Mesh(new THREE.ExtrudeGeometry(landShape, { depth: 0.9, bevelEnabled: false, curveSegments: 20 }), [topMat, sideMat]);
     land.rotation.x = -Math.PI / 2; land.position.y = -0.9; land.receiveShadow = true; this.group.add(land);
     // ⑤ 环岛礁石（半沉在海里，纯装饰）—— v2.7：按岛屿 SDF 沿整条海岸线自动布点（岛扩容到 ±470 后一共 30 块）
     const rockMat = new THREE.MeshStandardMaterial({ color: 0x5d5b55, roughness: 0.95, flatShading: true });
