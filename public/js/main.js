@@ -40,7 +40,7 @@ import { TrenchSystem } from './trench.js';       // v2.6：阵地战
 import { MODE_INFO, MP_MODES } from './modes.js'; // v2.6：玩法模式说明
 import { ServiceSystem } from './services.js';    // v2.8：功能性建筑办事交互
 import { CivicSystem } from './civicpro.js';    // v4.68：公共服务建筑群 1.0 —— 学校 / 图书馆 / 公用电话亭（真能用）
-import { MapManager, mapShortName, mapName, MAP_IDS } from './mapmgr.js';   // v4.69：多地图系统 + 地图管理器（战区边界 / 出生点 / 环境天气 / 联机地图同步）    // v4.68：公共服务建筑群 1.0 —— 学校 / 图书馆 / 公用电话亭（真能用）
+import { MapManager, mapShortName, mapName, MAP_IDS, mapDef, MAPS } from './mapmgr.js';   // v4.69：多地图系统 + 地图管理器（战区边界 / 出生点 / 环境天气 / 联机地图同步）    // v4.68：公共服务建筑群 1.0 —— 学校 / 图书馆 / 公用电话亭（真能用）
 import { CityLife } from './citylife.js';
 import { StreetFolk } from './streetfolk.js';     // v4.32：街头职业（摊贩 / 乞丐 / 艺人 / 擦鞋匠 / 卖报人 / 算命 / 画师 / 协管 / 摄影 / 外卖 / 遛狗人）+ 摊位模型
 import { StreetProps } from './streetprops.js';   // v4.32：城市街头杂物扩容（InstancedMesh 批量摆放 ~640 件：纸箱 / 筐 / 托盘 / 垃圾袋 / 购物车 / 水马 / A 字招牌 / 轮胎 …）
@@ -389,6 +389,22 @@ function mpSend(obj) {
   if (G.hud) G.hud.notify('未连接服务器，操作未发送', 'warn');
   return false;
 }
+/* v4.70：房间地图被房主切换时的顶部提示条（倒计时自动切换 + 立即切换 / 留在此图） */
+function hideMapSwitch() { const b = $('map-switch'); if (b) b.classList.add('hidden'); clearTimeout(showMapSwitch._t); }
+function showMapSwitch(m, delay, doSwitch) {
+  const bar = $('map-switch'); if (!bar) return;
+  bar.classList.remove('hidden');
+  const sec = Math.round(delay / 100) / 10;
+  const txt = $('ms-text');
+  if (txt) txt.textContent = `🗺 房主 ${m.by || '—'} 把房间地图切换为「${m.mapName || mapName(m.map)}」${m.forcedMode ? ' · 模式已切回经典团战' : ''} · ${sec} 秒后自动切图并重新加入（当前局作废）`;
+  const go = $('ms-go'); if (go) go.onclick = () => { hideMapSwitch(); if (G._mapSwitchTimer) { clearTimeout(G._mapSwitchTimer); G._mapSwitchTimer = null; } doSwitch(); };
+  const later = $('ms-later'); if (later) later.onclick = () => {
+    hideMapSwitch(); if (G._mapSwitchTimer) { clearTimeout(G._mapSwitchTimer); G._mapSwitchTimer = null; }
+    if (G.hud) G.hud.notify('已取消自动切图：你仍停留在当前地图，下次加入房间时会自动匹配房间地图', 'warn');
+  };
+  clearTimeout(showMapSwitch._t);
+  showMapSwitch._t = setTimeout(() => { hideMapSwitch(); }, delay + 300);
+}
 function refreshPauseMp() {
   const box = $('pause-mp'); if (!box) return;
   const on = !!(G.active && !G.solo && !G.spec && G.net);
@@ -432,6 +448,20 @@ function refreshPauseMp() {
     const mi = (typeof MODE_INFO !== 'undefined' && MODE_INFO[G.mode]) ? MODE_INFO[G.mode] : null;
     const rtt = (G.net && G.net.rtt) ? Math.round(G.net.rtt) + 'ms' : '—';
     info.textContent = `房间 ${G.hud.roomId || '?'} · ${mi ? mi.icon + ' ' + mi.name : G.mode} · ${G.phase === 'live' ? '对战中' : G.phase === 'end' ? '结算中' : '等待中'} · RTT ${rtt} · ${roster.length} 人`;
+  }
+  // v4.70：房间地图管理（房主可在等待期 / 结算期换图；换图后全员自动切图重连）
+  const mapCur = $('pm-map-cur'), mapSel = $('pm-map-sel'), mapTip = $('pm-map-tip');
+  if (mapSel) {
+    if (!mapSel.options.length) mapSel.innerHTML = MAP_IDS.map((id) => { const d = mapDef(id); return `<option value="${id}">${d ? d.icon + ' ' + d.name : id}</option>`; }).join('');
+    const cur = G.roomMap || (G.mapDef && G.mapDef.id) || MapManager.currentId || 'neon';
+    mapSel.value = cur;
+    mapSel.disabled = !G.isHost || G.phase === 'live';
+    const cd = mapDef(cur) || {};
+    if (mapCur) mapCur.textContent = `${cd.icon || '🗺'} ${escHtml(mapName(cur))}`;
+    if (mapTip) mapTip.textContent = !G.isHost
+      ? `👑 只有房主可以换图（当前房主：${G.hostName || '—'}）；房主换图后你会自动切图并重连`
+      : G.phase === 'live' ? '回合进行中不能换图 —— 等本局结束进入等待期 / 结算期再切'
+      : '👑 你是房主：换图后房间内所有玩家自动切图并重新加入（当前局作废）；战区地图只支持经典团战';
   }
   const list = $('pm-members');
   if (list) {
@@ -477,6 +507,15 @@ function setupPauseMp() {
   const ni = $('pm-name'); if (ni) ni.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (ap) ap.click(); } });
   const bal = $('pm-balance');
   if (bal) bal.addEventListener('click', () => { if (mpSend({ t: 'balance' })) { if (G.hud) G.hud.notify('已请求服务器按智能方案重新平衡人数', 'info'); } });
+  // v4.70：房主切换房间地图（先发 setmap，等服务器 roommap 广播回包；下拉先还原成当前房间地图）
+  const mapSel = $('pm-map-sel');
+  if (mapSel) mapSel.addEventListener('change', () => {
+    const v = mapSel.value;
+    mapSel.value = G.roomMap || (G.mapDef && G.mapDef.id) || 'neon';
+    if (!G.isHost) { if (G.hud) G.hud.notify('只有房主可以切换房间地图', 'warn'); return; }
+    if (v === G.roomMap) return;
+    if (mpSend({ t: 'setmap', map: v })) { if (G.hud) G.hud.notify(`已请求把房间地图切换为「${mapName(v)}」，等待房主权限校验与全员广播…`, 'info'); }
+  });
 }
 
 /* ══════════════════════════ 启动 ══════════════════════════ */
@@ -815,13 +854,59 @@ async function boot() {
   $('loading').classList.add('hidden');
   $('menu').classList.remove('hidden');
   $('menu-error').textContent = '';
+  // v4.70：切图 / 换房重载后的提示信息（由 mapmgr 暂存在 window.__cs3dMenuMsg，避免被上面的清空覆盖）
+  if (window.__cs3dMenuMsg) { $('menu-error').textContent = window.__cs3dMenuMsg; window.__cs3dMenuMsg = ''; }
 
   G.last = performance.now();
   requestAnimationFrame(frame);
-  // v4.25：游戏内点「读取存档」→ 刷新页面后在这里自动读档；否则再看是否从联机平台跳转过来
+  // v4.70：自动重连队列 —— ① 切图 / 换房自动重进（sessionStorage cs3d_autojoin，60 秒内有效，一次性消费）
+  //                       ② 刷新前停在联机大厅 → 刷新后回到联机大厅
+  //                       ③ 原有：读取存档 / ?autojoin=1 直连
+  let hadAuto = false;
+  try { if (sessionStorage.getItem('cs3d_menu_view') === 'lan') { sessionStorage.removeItem('cs3d_menu_view'); setMenuView('lan'); } } catch (e) {}
+  const aj = takeAutoJoin();
+  if (aj) {
+    hadAuto = true; restoreAutoJoin(aj);
+    setTimeout(() => { if (!G.active) enterGame(false); }, 450);
+  }
   const pendLoad = G.save.takePending();
-  if (pendLoad) setTimeout(() => { if (!G.active) loadFromMenu(pendLoad); }, 400);
-  else if (urlParams.get('autojoin') === '1') setTimeout(() => { if (!G.active) enterGame(false); }, 400);
+  if (!hadAuto && pendLoad) setTimeout(() => { if (!G.active) loadFromMenu(pendLoad); }, 400);
+  else if (!hadAuto && urlParams.get('autojoin') === '1') setTimeout(() => { if (!G.active) enterGame(false); }, 400);
+}
+
+/* ══════════════════════ v4.70：联机地图管理 —— 自动切图 / 自动重连 ══════════════════════ */
+// 把「需要的地图 + 上次进房参数」写入 sessionStorage → 切到该地图（顺带改 URL 深链）→ 刷新页面重建世界 → boot 时自动加入
+function saveAutoJoin(mapId, opts = {}) {
+  const o = opts || {};
+  try {
+    sessionStorage.setItem('cs3d_autojoin', JSON.stringify({
+      map: mapId, room: o.room || '', name: o.name || '', team: o.team || '', role: o.role || '', mode: o.mode || '', spec: !!o.spec, ts: Date.now(),
+    }));
+    sessionStorage.setItem('cs3d_menu_view', 'lan');
+    sessionStorage.setItem('cs3d_menu_msg', `🗺 正在切换到地图「${mapName(mapId)}」并自动重新加入房间「${o.room || 'main'}」…`);
+  } catch (e) {}
+  MapManager.select(mapId, { silentUrl: false });
+  try { location.reload(); } catch (e) {}
+}
+function takeAutoJoin() {
+  try {
+    const raw = sessionStorage.getItem('cs3d_autojoin'); if (!raw) return null;
+    sessionStorage.removeItem('cs3d_autojoin');
+    const aj = JSON.parse(raw);
+    if (!aj || !aj.map || !mapDef(aj.map) || Date.now() - (aj.ts || 0) > 60000) return null;
+    return aj;
+  } catch (e) { return null; }
+}
+function restoreAutoJoin(aj) {
+  try {
+    setMenuView('lan');
+    if (aj.room) { const ri = $('room-input'); if (ri) ri.value = aj.room; }
+    if (aj.name) { const ni = $('name-input'); if (ni) ni.value = aj.name; }
+    if (aj.team) document.querySelectorAll('#team-btns button').forEach((b) => b.classList.toggle('on', b.dataset.team === aj.team));
+    if (aj.role && ROLES && ROLES[aj.role]) document.querySelectorAll('#role-btns button').forEach((b) => b.classList.toggle('on', b.dataset.role === aj.role));
+    if (aj.mode && MP_MODES.includes(aj.mode)) document.querySelectorAll('#mode-btns button').forEach((b) => b.classList.toggle('on', b.dataset.mode === aj.mode));
+    const sc = $('spec-check'); if (sc) sc.checked = !!aj.spec;
+  } catch (e) {}
 }
 
 async function loadLanInfo() {
@@ -1183,6 +1268,14 @@ async function enterGame(solo) {
     $('menu-error').textContent = `⚰ 寻墓 / 🛡 阵地战需要完整地图：当前是战区地图「${G.mapDef.name}」。请把「地图」切回「🏙 霓虹城 · 全域」并刷新，或改用经典团战 / 单机训练。`;
     return;
   }
+  // v4.70：进入前确保「实际世界地图」= 当前所选地图（主菜单选图 / 联机换图后自动重建世界，再自动回到这里继续进房）
+  const specPre = !solo && !!($('spec-check') && $('spec-check').checked);
+  if (G.mapDef && MapManager.currentId && G.mapDef.id !== MapManager.currentId) {
+    saveAutoJoin(MapManager.currentId, { room, name, team: teamSel, role: roleSel, mode: modeSel, spec: specPre });
+    return;
+  }
+  G._lastJoin = { room, name, team: teamSel, role: roleSel, mode: modeSel, spec: specPre, map: (G.mapDef && G.mapDef.id) || MapManager.currentId };   // v4.70：记住进房参数（切图重连 / 房间换图后自动重连用）
+  G.roomId = room;
   G.sfx.resume(); G.sfx.startAmbient();
   closeSettings(); setMenuView('home');
   $('menu').classList.add('hidden');
@@ -1478,6 +1571,12 @@ function wireNet(net) {
     }
     G.spec = false; document.body.classList.remove('spec-mode'); if (G.spectator) G.spectator.stop();
     G.myId = m.id; G.team = m.team; G.phase = (m.round && m.round.phase) || 'waiting';
+    // v4.70：联机地图管理 —— 房主标记 + 房间地图；加入成功清掉「切图重连」一次性标记
+    G.isHost = !!m.host; G.hostName = m.hostName || ''; G.roomMap = m.map || (G.mapDef && G.mapDef.id) || 'neon'; G.roomId = m.room || G.roomId || '';
+    if (m.mode) G.roomMode = m.mode;
+    try { for (const k of Object.keys(sessionStorage)) if (k.indexOf('cs3d_mapsw_') === 0) sessionStorage.removeItem(k); } catch (e) {}
+    try { if (G.roomMap !== ((G.mapDef && G.mapDef.id) || 'neon')) G.hud.notify(`⚠ 房间地图为「${mapName(G.roomMap)}」，与当前世界不一致—— 请让房主重新换图或退回重进`, 'warn'); } catch (e) {}
+    setTimeout(() => { try { refreshPauseMp(); } catch (e) {} }, 0);
     G.hud.roomId = m.room; G.myName = m.name;
     // v3.2：P2P 直连 —— 用房间当信令聊天室；向服务器宣告自己支持 P2P，按 roster 建立 mesh
     G._roster = m.players || [];
@@ -1570,6 +1669,9 @@ function wireNet(net) {
         if (me.name && me.name !== G.myName) { G.myName = me.name; const ni = $('name-input'); if (ni) ni.value = me.name; }
       }
     }
+    // v4.70：房主标记（服务端 roster 里每项带 host）
+    G.isHost = !!(me && me.host);
+    const hp = G._roster.find((q) => q.host); if (hp) G.hostName = hp.name || '';
     refreshPauseMp();
     if (G.p2p) G.p2p.updateRoster(m.players);   // v3.2：玩家进出 → 建立 / 关闭 P2P 直连
     const ids = new Set(m.players.map(p => p.id));
@@ -1587,6 +1689,22 @@ function wireNet(net) {
     refreshPauseMp();
   });
   net.on('balance', () => { refreshPauseMp(); });
+  // v4.70：房主切换了房间地图 —— 全员自动切图并重连（房主自己 0.4 秒后切，其他玩家 1.6 秒后切，附可点击提示条）
+  net.on('roommap', (m) => {
+    if (!m || !m.map) return;
+    G.roomMap = m.map; G.roomMode = m.mode || G.mode; G.roomMapName = m.mapName || mapName(m.map);
+    if (m.forcedMode) G.mode = 'classic';
+    refreshPauseMp();
+    const lj = Object.assign({ room: G.roomId || (G._lastJoin && G._lastJoin.room) || 'main', name: G.myName || (G._lastJoin && G._lastJoin.name) || '', team: G._lastJoin && G._lastJoin.team, role: G._lastJoin && G._lastJoin.role, mode: (G._lastJoin && G._lastJoin.mode) || G.mode, spec: !!G.spec }, G._lastJoin || {});
+    lj.room = G.roomId || lj.room || 'main'; lj.map = m.map;
+    const isMine = (m.byId && m.byId === G.myId) || G.isHost;
+    const delay = isMine ? 400 : 1600;
+    const doSwitch = () => { if (G._mapSwitchTimer) { clearTimeout(G._mapSwitchTimer); G._mapSwitchTimer = null; } saveAutoJoin(m.map, lj); };
+    try { if (G.hud) G.hud.notify(`🗺 房主 ${m.by || G.hostName || ''} 把房间地图切换为「${G.roomMapName}」—— ${Math.round(delay / 100) / 10} 秒后自动切图并重新加入…`, 'info'); } catch (e) {}
+    showMapSwitch(m, delay, doSwitch);
+    if (G._mapSwitchTimer) clearTimeout(G._mapSwitchTimer);
+    G._mapSwitchTimer = setTimeout(doSwitch, delay);
+  });
   // v1.6：服务器广播的通缉等级（全房间可见 → 每个人的本地警力都会去追捕被通缉的玩家）
   net.on('wanted', (m) => {
     if (m.id === G.myId) return;
@@ -1813,8 +1931,22 @@ function wireNet(net) {
     // v3.2：P2P 直连不跟着断 —— WebSocket 重连期间对等端仍能互相收到位置；重连后如果席位复用同一个玩家 id，P2P 连接原样续用
   });
   // v2.4：服务器拒绝入场（同一个 IP 在本局已经进过一次）→ 断开、回主菜单，把原因显示在菜单里
+  // v4.70：地图不一致（code=map）→ 自动切到房间地图并重连一次；再失败才回主菜单提示
   net.on('err', (m) => {
     try { net.close(); } catch (e) {}
+    if (m && m.code === 'map' && mapDef(m.roomMap) && G.mapDef && G.mapDef.id !== m.roomMap && (G._lastJoin || G.solo === false)) {
+      const key = 'cs3d_mapsw_' + ((G._lastJoin && G._lastJoin.room) || 'room');
+      let tried = 0; try { tried = parseInt(sessionStorage.getItem(key) || '0', 10) || 0; } catch (e) {}
+      if (tried < 1 && !G.solo) {
+        try { sessionStorage.setItem(key, '1'); } catch (e) {}
+        try { if (G.hud) G.hud.notify(`🗺 房间地图是「${mapName(m.roomMap)}」，正在自动切图并重新加入…`, 'info'); } catch (e) {}
+        saveAutoJoin(m.roomMap, Object.assign({}, G._lastJoin || {}));
+        return;
+      }
+      try { sessionStorage.removeItem(key); } catch (e) {}
+      backToMenu(`🗺 房间地图已切换为「${mapName(m.roomMap)}」，自动切图重连未成功（可能房间刚被重建或房主又换了图），请回到联机大厅重新加入。`);
+      return;
+    }
     backToMenu(m.msg || '无法加入房间');
   });
 }
@@ -1828,7 +1960,8 @@ function mapDefOk(id) { return MAP_IDS.indexOf(id) >= 0; }
 function lanRoomRow(r, btnAttr) {
   const mi = LAN_MODE_INFO[r.mode] || LAN_MODE_INFO.classic; const live = r.phase === 'live';
   const stTxt = live ? '战斗中' : r.phase === 'end' ? '结算中' : '等待中';
-  return `<div class="lan-room"><span class="lr-name">${escHtml(r.id)}</span><span class="lr-mode ${live ? 'live' : ''}">${mi[0]} ${mi[1]} · ${stTxt}</span><span class="lr-meta">${r.players} 人${r.specs ? ' · 👁' + r.specs : ''}${r.round ? ' · 第 ' + r.round + ' 局' : ''}${r.map && r.map !== 'neon' ? ' · 🗺 ' + escHtml(mapShortName(r.map)) : ''}</span>${btnAttr}</div>`;
+  const rm = r.map || 'neon', rd = mapDef(rm) || {};
+  return `<div class="lan-room"><span class="lr-name">${escHtml(r.id)}</span><span class="lr-mode ${live ? 'live' : ''}">${mi[0]} ${mi[1]} · ${stTxt}</span><span class="lr-map" title="房间地图：${escHtml(mapName(rm))}">🗺 ${rd.icon || ''} ${escHtml(mapShortName(rm))}</span><span class="lr-meta">${r.players} 人${r.specs ? ' · 👁' + r.specs : ''}${r.round ? ' · 第 ' + r.round + ' 局' : ''}</span>${btnAttr}</div>`;
 }
 async function refreshLanPanel() {
   if (_lanBusy) return;
@@ -1863,7 +1996,7 @@ function renderLanPanel(j) {
     else nd.innerHTML = nodes.map((n) => {
       const host = lanHostOf(n); const ping = n.ping || 0;
       const pc = ping < 12 ? 'good' : ping < 45 ? 'mid' : 'bad';
-      const rooms = (n.rooms || []).map((r) => lanRoomRow(r, `<button type="button" class="btn tiny primary" data-lan-join="${escHtml(host)}|${escHtml(r.id)}">加入</button>`)).join('')
+      const rooms = (n.rooms || []).map((r) => lanRoomRow(r, `<button type="button" class="btn tiny primary" data-lan-join="${escHtml(host)}|${escHtml(r.id)}|${escHtml(r.map || 'neon')}">加入</button>`)).join('')
         || '<div class="ln-none">这台电脑在线，当前没有房间 —— 点右上角「直接连这台主机」在它上面开一个</div>';
       return `<div class="lan-node">
         <div class="ln-head"><span class="ln-name">🖥 ${escHtml(n.name || 'CS3D 电脑')}</span><span class="ln-addr">${escHtml(host)}</span><span class="ln-ping ${pc}">${n.ping ? n.ping + ' ms' : '探测中…'}</span>${n.ver ? `<span class="ln-addr">v${escHtml(n.ver)}</span>` : ''}<button type="button" class="btn tiny" data-lan-join="${escHtml(host)}|main" style="margin-left:auto">直接连这台主机</button></div>
@@ -1874,6 +2007,18 @@ function renderLanPanel(j) {
 }
 function bindLanPanel() {
   const panel = $('lan-panel'); if (!panel) return;
+  // v4.70：大厅「开房地图」下拉（在本机开房用哪张地图；切换即重建世界并留在联机大厅）
+  const lms = $('lan-map-sel');
+  if (lms) {
+    lms.innerHTML = MAP_IDS.map((id) => { const d = mapDef(id); return `<option value="${id}">${d ? d.icon + ' ' + d.name : id}</option>`; }).join('');
+    lms.value = MapManager.currentId || 'neon';
+    lms.addEventListener('change', () => {
+      const v = lms.value; if (v === MapManager.currentId) return;
+      try { sessionStorage.setItem('cs3d_menu_view', 'lan'); sessionStorage.setItem('cs3d_menu_msg', `🗺 开房地图已切换为「${mapName(v)}」，世界已按该地图重建，可直接开房或加入同图房间。`); } catch (e) {}
+      MapManager.select(v, { silentUrl: false });
+      try { location.reload(); } catch (e) {}
+    });
+  }
   panel.addEventListener('click', (e) => {
     const t = e.target.closest('button'); if (!t) return;
     if (t.id === 'btn-lan-refresh') { refreshLanPanel(); return; }
@@ -1883,11 +2028,25 @@ function bindLanPanel() {
       t.textContent = '✅ 已复制房间码'; setTimeout(() => { t.textContent = '复制'; }, 1400);
       return;
     }
-    if (t.dataset.lanLocal) { const ri = $('room-input'); if (ri) ri.value = t.dataset.lanLocal; const sc = $('spec-check'); if (sc) sc.checked = false; enterGame(false); return; }
+    if (t.dataset.lanLocal) {
+      // v4.70：加入本机房间 —— 房间地图与世界地图不同 → 自动切图并重连进房；相同则直接进
+      const rid = t.dataset.lanLocal;
+      const ri = $('room-input'); if (ri) ri.value = rid; const sc = $('spec-check'); if (sc) sc.checked = false;
+      const info = ((_lanData && _lanData.self && _lanData.self.rooms) || []).find((r) => String(r.id) === String(rid));
+      const rm = (info && info.map) || 'neon';
+      const world = (G.mapDef && G.mapDef.id) || MapManager.currentId;
+      if (rm !== world) {
+        const msel = (document.querySelector('#mode-btns button.on') || {}).dataset;
+        saveAutoJoin(rm, { room: rid, name: (($('name-input').value || '').trim() || '玩家').slice(0, 12), team: (document.querySelector('#team-btns button.on') || {}).dataset ? document.querySelector('#team-btns button.on').dataset.team : 'auto', role: selectedRole(), mode: (msel && msel.mode) || 'classic', spec: false });
+        return;
+      }
+      enterGame(false); return;
+    }
     if (t.dataset.lanJoin) {
-      const [host, room] = t.dataset.lanJoin.split('|');
+      const [host, room, rmap] = t.dataset.lanJoin.split('|');
       const wantSpec = ($('spec-check') && $('spec-check').checked) ? '&spec=1' : '';
-      location.href = `http://${host}/?room=${encodeURIComponent(room || 'main')}&autojoin=1${wantSpec}`;   // v3.3：直连对方主机（对方电脑就是主机）
+      const mp = rmap && mapDef(rmap) && rmap !== 'neon' ? `&map=${encodeURIComponent(rmap)}` : '';   // v4.70：远程链接带上房间地图，目标主机打开即按该地图重建世界
+      location.href = `http://${host}/?room=${encodeURIComponent(room || 'main')}${mp}&autojoin=1${wantSpec}`;   // v3.3：直连对方主机（对方电脑就是主机）
     }
   });
   const hostBtn = $('btn-lan-host');

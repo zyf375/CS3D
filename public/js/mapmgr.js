@@ -1,4 +1,4 @@
-// CS3D v4.69 · mapmgr.js —— 多地图系统 + 地图管理器（Map Manager）
+// CS3D v4.70 · mapmgr.js —— 多地图系统 + 地图管理器 2.0（Map Manager）
 // ─────────────────────────────────────────────────────────────────────────────
 // 本模块提供：
 //   ① 地图注册表 MAPS：1 张完整世界地图「霓虹城 · 全域」+ 3 张新地图（战区）：
@@ -14,8 +14,9 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import * as THREE from 'three';
 import { extraSDF } from './bridge.js';
+import TerrainPro, { TERRAIN_VERSION } from './terrainpro.js';   // v4.70：新地图地形系统 2.0（高台 / 台地 / 沙丘 / 积水洼 / 木栈道 / 乱石滩 / 地表贴花）
 
-export const MAP_VERSION = '4.69';
+export const MAP_VERSION = '4.70';
 const LS_KEY = 'cs3d_map';
 
 /* ══════════════════════════════ 地图注册表 ══════════════════════════════ */
@@ -31,8 +32,8 @@ export const MAPS = [
   {
     id: 'harbor', name: '星港 · 集装箱码头', sub: 'HARBOR WARZONE', icon: '⚓', tag: '新地图 · 战区', kind: 'zone',
     desc: '港区 216m 圆形战区：七排集装箱堆场与两座塔吊、港务调度中心、港区加油站、码头仓库。入夜细雨，霓虹倒映在湿漉的码头上；战区指挥部设在堆场中路的空地。',
-    features: ['集装箱堆场迷宫（可翻越 / 可作掩体）', '塔吊 · 港务调度中心 · 加油站 · 码头仓库', '夜港细雨 + 星空 + 战区补给 5 处 + 2 辆载具'],
-    meta: { size: '直径 216 m', weather: '夜 · 细雨', time: '深夜' },
+    features: ['潮汐装卸高台（双侧斜坡可登）· 防波堤乱石堆 · 雨夜积水洼', '集装箱堆场迷宫（可翻越 / 可作掩体）· 塔吊 · 港务调度中心 · 加油站', '夜港细雨 + 星空 + 战区补给 5 处 + 2 辆载具'],
+    meta: { size: '直径 216 m', weather: '夜 · 细雨', time: '深夜', terrain: '装卸高台 · 防波堤乱石 · 积水洼' },
     theme: {
       accent: '#ffb648', bg: ['#08111f', '#16324a'], stars: true,
       weather: { type: 'rain', color: 0x9fc4e8, count: 900, size: 0.06, opacity: 0.55, vy: -24, wind: 3.2 },
@@ -68,8 +69,8 @@ export const MAPS = [
   {
     id: 'space', name: '星河 · 航天基地', sub: 'AEROSPACE BASE WARZONE', icon: '🚀', tag: '新地图 · 战区', kind: 'zone',
     desc: '航天基地 250m 圆形战区：74m 总装测试厂房、发射台火箭与发射塔、推进剂储罐区、指挥控制中心、航天科普馆。暮色发射日，橙色沙尘笼罩发射坪。',
-    features: ['火箭发射台 · 总装厂房（可进入）', '燃料储罐区 · 指挥控制中心 · 科普馆', '暮色沙尘 + 受光橙色天穹 + 战区补给 5 处 + 2 辆载具'],
-    meta: { size: '直径 250 m', weather: '暮色 · 沙尘', time: '黄昏' },
+    features: ['红岩台地（245m 高 · 双斜坡可登）· 东西沙丘 · 陨石坑缘', '火箭发射台 · 总装厂房（可进入）· 燃料储罐区 · 指挥中心 · 科普馆', '暮色沙尘 + 受光橙色天穹 + 战区补给 5 处 + 2 辆载具'],
+    meta: { size: '直径 250 m', weather: '暮色 · 沙尘', time: '黄昏', terrain: '红岩台地 · 沙丘 · 陨石坑' },
     theme: {
       accent: '#ff7a45', bg: ['#2b1608', '#7a3a12'], stars: false,
       weather: { type: 'dust', color: 0xe6b077, count: 700, size: 0.1, opacity: 0.34, vy: -0.35, wind: 2.6 },
@@ -105,8 +106,8 @@ export const MAPS = [
   {
     id: 'foghold', name: '雾隐岛 · 忘川镇', sub: 'FOGHOLD ISLE WARZONE', icon: '🌫', tag: '新地图 · 战区', kind: 'zone',
     desc: '跨海大桥彼岸的雾隐岛 410m 圆形战区：桥头检查站、忘川渔镇、潮汐修道院、沉没档案馆、试炼竞技场与观星台。雾夜阴雨，海雾压城。',
-    features: ['忘川镇 · 渔港栈桥 · 潮汐修道院 · 沉没档案馆', '试炼竞技场 · 断桥 · 观星台（剧情地标全开放）', '雾夜浓雾 + 阴雨 + 战区补给 6 处（岛上无公路，无载具）'],
-    meta: { size: '直径 410 m', weather: '雾夜 · 阴雨', time: '深夜' },
+    features: ['忘川北丘 / 南岸草丘（双层草丘 · 斜坡可登）· 礁石群', '沼泽水塘 + 架空木栈道（可走）· 忘川镇 · 修道院 · 档案馆 · 观星台', '雾夜浓雾 + 阴雨 + 战区补给 6 处（岛上无公路，无载具）'],
+    meta: { size: '直径 410 m', weather: '雾夜 · 阴雨', time: '深夜', terrain: '双层草丘 · 沼泽木栈道 · 礁石群' },
     theme: {
       accent: '#a98bff', bg: ['#0a0d1c', '#1f2440'], stars: true,
       weather: { type: 'rain', color: 0xb8c8e8, count: 900, size: 0.06, opacity: 0.5, vy: -21, wind: 2.2 },
@@ -189,6 +190,8 @@ export const MapManager = {
       out.base = rt.base ? { x: +rt.base.x.toFixed(1), z: +rt.base.z.toFixed(1) } : null;
       out.built = rt.built || null;
       out.crates = rt.crates || 0; out.cover = rt.cover || 0; out.vehicles = rt.vehicles || 0; out.posts = rt.posts || 0;
+      const tr = G.map && G.map.terrainRt;
+      out.terrain = (tr && tr.stats) ? tr.stats : null;
     }
     return out;
   },
@@ -210,6 +213,7 @@ export const MapManager = {
         return r;
       };
       const rt = this._buildZone(map, def);
+      rt.terrain = TerrainPro.build(map, def);   // v4.70：地形系统 2.0（高台 / 台地 / 沙丘 / 水塘 / 栈道 / 乱石 / 贴花；colliders / rampCols / cylCols 在 physics.init 时统一注册）
       G.maprtData = rt;
       map.zoneInfo = rt;
     } else {
@@ -529,20 +533,19 @@ export const MapManager = {
         b.innerHTML = `${m.icon} ${m.name.split(' · ')[0]}${m.kind === 'zone' ? ' <em style="font-style:normal;opacity:.75">·战区</em>' : ''}`;
         b.title = m.name + ' —— ' + m.desc;
         b.addEventListener('click', () => {
-          if (this.currentId === m.id) return;
-          const hadUrlMap = !!urlMap();
-          this.select(m.id);
-          syncUrl(m.id);
-          this.renderPicker();
-          // 若 URL 里指定了另一张地图（深链进入），切换后直接重载让世界重建
-          if (hadUrlMap) { try { location.reload(); } catch (e) {} }
+          const live = (typeof window !== 'undefined' && window.__CS3D && window.__CS3D.mapDef) ? window.__CS3D.mapDef.id : this.currentId;
+          if (m.id === this.currentId && m.id === live) return;
+          this.select(m.id); syncUrl(m.id); this.renderPicker();
+          // v4.70：主菜单选图 → 直接重建世界（世界模型按所选地图生成；在局内时只记录，不打断对局）
+          if (typeof window !== 'undefined' && window.__CS3D && !window.__CS3D.active) this._reloadForMap(m.id, `🗺 正在载入地图「${m.name}」并重建世界…`);
         });
         host.appendChild(b);
       }
     }
     const btn = document.getElementById('btn-open-maps');
     if (btn) btn.addEventListener('click', (e) => { e.preventDefault(); this.openPanel(); });
-    try { const mm = sessionStorage.getItem('cs3d_menu_msg'); if (mm) { sessionStorage.removeItem('cs3d_menu_msg'); const me = document.getElementById('menu-error'); if (me) { me.textContent = mm; } } } catch (e) {}
+    // v4.70：跨刷新的提示信息先暂存到 window，由 main.js 在菜单显示完毕后再写进 #menu-error（避免被启动流程清空）
+    try { const mm = sessionStorage.getItem('cs3d_menu_msg'); if (mm) { sessionStorage.removeItem('cs3d_menu_msg'); window.__cs3dMenuMsg = mm; const me = document.getElementById('menu-error'); if (me) { me.textContent = mm; } } } catch (e) {}
     this._ensurePanel();
     this.renderPicker();
     window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && this._panelEl && !this._panelEl.classList.contains('hidden')) { e.stopPropagation(); this.closePanel(); } }, true);
@@ -573,18 +576,28 @@ export const MapManager = {
     el.addEventListener('click', (e) => { if (e.target === el) this.closePanel(); });
     el.querySelector('#mm-apply').addEventListener('click', () => this.closePanel());
     el.querySelector('#mm-reset').addEventListener('click', () => {
-      const hadUrl = !!urlMap();
       this.select('neon'); syncUrl('neon'); this.renderPicker();
-      if (hadUrl) { try { location.reload(); } catch (e) {} }
+      if (typeof window !== 'undefined' && window.__CS3D && !window.__CS3D.active) this._reloadForMap('neon', '🗺 已切回默认地图「霓虹城 · 全域」并重建世界…');
     });
     this._cardsEl.addEventListener('click', (e) => {
       const card = e.target.closest('.mm-card'); if (!card) return;
-      const id = card.dataset.map; if (!id || id === this.currentId) return;
-      const hadUrlMap = !!urlMap();
-      this.select(id);
-      this.renderPicker();
-      if (hadUrlMap) { try { location.reload(); } catch (e) {} }   // URL 深链指定了旧地图 → 重载让世界按新地图重建
+      const id = card.dataset.map; if (!id) return;
+      const live = (typeof window !== 'undefined' && window.__CS3D && window.__CS3D.mapDef) ? window.__CS3D.mapDef.id : this.currentId;
+      if (id === this.currentId && id === live) return;
+      this.select(id); syncUrl(id); this.renderPicker();
+      // v4.70：点卡片选图 → 关闭面板并重建世界（所选地图 = 实际可玩世界）
+      if (typeof window !== 'undefined' && window.__CS3D && !window.__CS3D.active) { this.closePanel(); this._reloadForMap(id, `🗺 正在载入地图「${mapName(id)}」并重建世界…`); }
     });
+  },
+
+  /** v4.70：切换地图后重建世界（记住当前在联机大厅子页则刷新后回到大厅） */
+  _reloadForMap(id, msg) {
+    try {
+      if (msg) sessionStorage.setItem('cs3d_menu_msg', msg);
+      const lv = document.getElementById('lan-view');
+      if (lv && !lv.classList.contains('hidden')) sessionStorage.setItem('cs3d_menu_view', 'lan');
+    } catch (e) {}
+    try { location.reload(); } catch (e) {}
   },
 
   openPanel() {
@@ -609,8 +622,8 @@ export const MapManager = {
     if (this._noteEl) {
       const live = (typeof window !== 'undefined' && window.__CS3D && window.__CS3D.mapDef) ? window.__CS3D.mapDef.id : null;
       this._noteEl.textContent = live && live !== this.currentId
-        ? `已选择「${def.name}」——当前游戏世界仍是「${mapName(live)}」，开始下一局（或刷新页面）后生效。`
-        : `当前世界地图：${def.icon} ${def.name}（${def.kind === 'zone' ? '战区 · 半径 ' + def.zone.r + 'm' : '完整世界'}）· 联机时房间将按第一进房玩家所选地图锁定。`;
+        ? `已选择「${def.name}」——当前游戏世界仍是「${mapName(live)}」（在局内不会打断对局，回到主菜单切换地图会自动重建世界）。`
+        : `当前世界地图：${def.icon} ${def.name}（${def.kind === 'zone' ? '战区 · 半径 ' + def.zone.r + 'm · 地形：' + (def.meta.terrain || '—') : '完整世界'}）· 联机房间地图由房主决定：加入时自动匹配 / 房主可在等待期切图。`;
     }
   },
 
@@ -628,7 +641,7 @@ export const MapManager = {
     const ft = document.createElement('div'); ft.className = 'mm-feat';
     ft.innerHTML = m.features.map(f => `<span>· ${f}</span>`).join(''); el.appendChild(ft);
     const mt = document.createElement('div'); mt.className = 'mm-meta';
-    mt.textContent = `🕒 ${m.meta.time} · 🌧 ${m.meta.weather}` + (m.zone ? ` · 🎯 战区半径 ${m.zone.r}m · 📦 补给 ${m.crates.length} · 🚗 载具 ${m.vehicles.length}` : ' · 全模式开放');
+    mt.textContent = `🕒 ${m.meta.time} · 🌧 ${m.meta.weather}` + (m.meta.terrain ? ` · ⛰ ${m.meta.terrain}` : '') + (m.zone ? ` · 🎯 战区半径 ${m.zone.r}m · 📦 补给 ${m.crates.length} · 🚗 载具 ${m.vehicles.length}` : ' · 全模式开放');
     el.appendChild(mt);
     return el;
   },
@@ -796,6 +809,7 @@ class MapRuntime {
         }
       }
     }
+    if (G.map && G.map.terrainRt) TerrainPro.update(G.map, dt, t);   // v4.70：地形水面微光
     // 天气粒子：本地坐标围绕镜头循环（雨丝下落 / 浮尘漂移 + 摇摆）
     const w = this.weather; if (!w) return;
     const cam = G.engine.camera.position;

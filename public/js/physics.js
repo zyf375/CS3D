@@ -108,6 +108,16 @@ export class Physics {
       const col = world.createCollider(cd);
       this.bodyOwner.set(col.handle, { kind: 'static' });
     }
+    // v4.70：圆柱静态碰撞（地形台地 / 草丘 — Rapier cylinder，顶面可站，侧面挡人）
+    for (const c of (map.cylCols || [])) {
+      try {
+        const cd = RAPIER.ColliderDesc.cylinder(Math.max(0.05, (c.y1 - c.y0) / 2), c.r)
+          .setTranslation(c.x, (c.y0 + c.y1) / 2, c.z).setFriction(0.92).setRestitution(0.0);
+        const col = world.createCollider(cd);
+        this.bodyOwner.set(col.handle, { kind: 'static' });
+        c._rcol = col;
+      } catch (e) { console.warn('[physics] cylCol', c && c.x, e && e.message); }
+    }
 
     // 动态道具：木箱 / 高箱（木，可被推动、打飞）、油桶（钢，能滚）
     for (const pr of (map.dynamicProps || [])) {

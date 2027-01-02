@@ -6411,3 +6411,98 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 - 实拍 `v469-screenshots/`：menu_neon（主菜单 v4.69：地图选择条 4 键 + 描述 + 地图管理器按钮）· menu_{harbor,space,foghold}_panel（地图管理器面板：4 张卡片 / 预览图 / 当前图高亮 / 底部提示与按钮）· neon_01_city（霓虹城 · 全域 内城夜景与路名条）· harbor_01_base（星港指挥部：战区告示牌「星港 · 集装箱码头」+ 规则牌 + 帐篷 / 旗杆 / 灯柱 / 沙袋 / 雨夜）· harbor_02_wide（港区高空俯瞰：写字楼、塔吊与橙色虚线战区雷达环）· harbor_03_boundary（距边界 16m 的码头仓储区与细雨）· harbor_04_landmark（港务调度中心北侧，位置条「距边界 1m」+ 便利店招牌）· harbor_05_crate_vehicle（港区军需箱：可搜刮容器 + 发光标识 + 八角标记）· space_01_base（航天基地指挥部：橙色暮色天空 + 告示牌「星河 · 航天基地」+ 旗杆 + 假人 + 战区工地 F 提示）· space_02_wide（基地上空俯瞰：沙土地与一圈橙色警戒桩）· space_03_boundary（基地南侧：高架、天桥、树阵与黄昏街道）· space_05_crate_vehicle（厂区通道里的航天军需箱）· foghold_01_base（雾隐岛指挥部：告示牌「雾隐岛 · 忘川镇」+ 桥头检查站）· foghold_02_town（忘川镇屋顶与亮窗俯瞰）· foghold_03_boundary（从岛边界回看星港跨海大桥斜拉索）· foghold_04_crate（忘川镇军需箱）· foghold_05_abbey（雾中的潮汐修道院）
 - 版本号升 **4.69**：`server.js`（头注 + `VERSION`）· `package.json` · `package-lock.json` ×2 · `start.js` 兜底 · `electron/main.js`（头注 + `CLIENT_VER`）· `electron/preload.js` · `public/index.html`（ver-chip / footer / 关于当前版本）。
 - 打包：`CS3D-LAN-v4.69.zip` · `CS3D-Client-Windows-x64-v4.69.zip` · `CS3D-Client-Linux-x64-v4.69.zip`，并同步 GitHub `zyf375/CS3D` main。
+
+
+## 九十八、v4.70 地形 2.0 + 联机地图管理（可走可掩体的真实地形 · 房主换图全员自动切图重连）
+
+> 一句话：三张战区地图不再是「平地上摆道具」——港口有了能登上去的混凝土装卸高台、航天基地有了红岩台地和沙丘、雾隐岛有了双层草丘 / 沼泽木栈道 / 礁石群，全部有真实碰撞、能走能蹲能当掩体；联机房间有了真正的「地图管理」：房主在暂停面板一键换图，全房间自动切图并重新加入，地图不一致自动切图重连，大厅列表始终显示房间地图。
+
+### 1. 新模块 `public/js/terrainpro.js`（地形系统 2.0，零外部图片）
+
+- 导出 `TERRAIN_VERSION = '4.70'`、`TERRAIN_DEFS`（三张地图的地形清单）、`TerrainPro.build(map, def)` / `TerrainPro.update(map, dt, t)`（水面微光）/ `TerrainPro.heightAt(map, x, z)`（解析高度，调试用）。
+- **接线**：`mapmgr.js` → `MapManager.setup(G)` 在 `_buildZone(map, def)` 之后调用 `rt.terrain = TerrainPro.build(map, def)`（此时 `physics.init()` 尚未执行；`map.colliders`（AABB）、`map.rampCols`（旋转斜坡板）、`map.cylCols`（圆柱）会在 `physics.init()` 里统一注册进 Rapier）。`MapRuntime.update()` 每帧调用 `TerrainPro.update` 驱动水面透明度 / 自发光微光。
+- **7 种地形构造器**（`BUILDERS`，全部带程序化 CanvasTexture 与确定性随机，同图同种子结果一致）：
+
+| 类型 | 几何 | 碰撞 | 用在哪 |
+|---|---|---|---|
+| `platform` 高台 | 顶面 + 侧壁 + 顶面铺装 + 警示边带 + 钢支撑肋 + 护栏（自动避开斜坡开口）+ 四角夜灯 | 整块 AABB（顶面可站、侧面挡人）+ 每条斜坡一块 `rampCols` | 星港「潮汐装卸高台」 |
+| `mesa` 台地 / 草丘 | 多层圆柱（侧壁半径按角度 + 高度正弦扰动 → 自然山形），侧面 / 顶面不同材质，顶缘散石 | `map.cylCols` **Rapier 圆柱碰撞**（整段 0..h）+ 放射斜坡 `rampCols` + 坡底指示灯 | 星河「红岩台地」、雾隐「忘川北丘」「南岸草丘」 |
+| `berm` 土丘 / 沙丘 | 脊心矮箱 + 两侧背靠背斜坡（A 字形）+ 脊线碎石 | 脊心 AABB + 两侧 `rampCols`（两侧都能走上去） | 星河「西沙丘」「东沙丘」 |
+| `pool` 积水洼 / 水塘 | 透明水面圆盘（水洼贴图 + 涟漪高光，材质 `transparent` + 微自发光）、卵石圈、芦苇丛（细锥 + 穗头） | 无（水面 y≈0.035 贴花，人在水中可行走） | 星港 3 处积水、雾隐「沼泽水塘」 |
+| `boardwalk` 木栈道 | 沿折线的轴对齐木板桥面（木板纹理）+ 两侧纵梁 + 每 2.4m 一对木桩 + 每 6m 一盏灯笼灯柱 | 每段 AABB 顶面高 0.36m（≤ autostep 0.42 → 直接迈上） | 雾隐「沼泽木栈道」+「栈道观景台」 |
+| `rocks` 乱石滩 | 十二面体网格逐顶点随机扰动（`makeRock`）、随机缩放 / 旋转 / 半埋 | ≥0.85m 的大石加 AABB 近似碰撞（可作掩体） | 星港防波堤 / 南岸礁石、星河陨石坑缘 / 台地散石、雾隐南岸礁石群 / 北丘乱石 |
+| `decal` 地表贴花 | 平面贴花（opacity + polygonOffset 防闪烁），clone 材质单独设透明度 | 无 | 砾石滩 / 雨渍 / 沙地 / 焦痕 / 草甸 / 泥沼 |
+
+- **程序化贴图**（`canvasTex` 缓存）：`texConcrete`（混凝土 + 伸缩缝 + 裂缝）、`texRock(key,基/暗/亮)`（岩层条带 + 裂隙）、`texGrass`（草叶短划 5200 根）、`texSand`（风成沙纹正弦波）、`texPlank`（8 行木板 + 板缝 + 钉子）、`texGravel`、`texMud`、`texPuddle`（透明底水洼 + 高光水纹）、`texScorch`（放射喷溅焦痕）、`texWet`（湿渍）。材质按地图配色 `matLib(mapId)` 缓存（harbor 冷灰钢蓝 / space 红岩橙沙 / foghold 苔绿暗石）。
+- **`physics.js` 新增圆柱静态碰撞**：`init()` 在 `rampCols` 循环之后遍历 `map.cylCols` → `RAPIER.ColliderDesc.cylinder((y1-y0)/2, r).setTranslation(x,(y0+y1)/2,z).setFriction(0.92)`，逐个 `world.createCollider` 并登记 `bodyOwner`；每条回填 `c._rcol` 供测试核对；单条失败只 `console.warn` 不抛。**`mapmgr.js` 的 `MapManager.info(G)` 增加 `terrain` 统计**（features / platforms / ramps / cylinders / cylColliders / boxes / tiers / rocks / pools / reeds / boardwalks / decals / lamps / colliders / rampCols / meshes / tris / skipped / names）。
+
+### 2. 三张地图的地形布局（坐标取自 v4.69 空闲地块扫描 `/home/user/v470/*.scan`）
+
+- **⚓ 星港 · 集装箱码头**（9 项）：
+  - 港区砾石滩贴花（96, 298 · 64×30m）· 港区雨渍（132, 248 · 44×30m）· 码头湿渍（20, 222 · 34×28m）
+  - **潮汐装卸高台**（128, 225 · 22×16m · 高 1.8m · 混凝土 · 钢结构）：斜坡 N（5.2m 宽，z 209.3→217）+ 斜坡 S（5.2m 宽，z 233→240.7），四角夜灯 + 顶边一圈黄色警示条 + 钢护栏
+  - **防波堤乱石堆**（46, 301 · 半径 10m · 16 块 · 0.8~1.9m）· 南岸礁石（104, 306 · 半径 7m · 8 块）
+  - 东港积水洼（147, 204 · 5.2×3.6m）· 南岸积水洼（82, 297 · 4.4×2.8m）· 堆场西积水（99, 306 · 3.4×2.2m）
+- **🚀 星河 · 航天基地**（8 项）：
+  - 南戈壁沙地贴花（-20, -312 · 112×46m）· 戈壁砾石（40, -222 · 30×18m）
+  - **红岩台地**（-12, -314 · 半径 15m · 高 2.3m · 红岩材质 · 坡底灯）：两条放射斜坡 北（90° 朝北 · 4.6m 宽 · 14°）+ 东偏南（18° · 4m 宽 · 15°）
+  - **西沙丘**（-60, -320 · 长 22m · 宽 8m · 高 1.55m · 沙纹材质）· **东沙丘**（40, -222 · 长 20m · 宽 6.5m · 高 1.45m）
+  - **陨石坑**（-48, -297）：焦痕贴花 22×20m + 坑缘 20 块乱石（半径 10.5m · 中空 5.2m）· 台地散石 12 块
+- **🌫 雾隐岛 · 忘川镇**（10 项）：
+  - 北原草甸贴花（1205, -448 · 86×44m）· 南丘草甸（1150, -196 · 56×44m）· 忘川沼泽泥地贴花（1178, -300 · 40×26m）
+  - **忘川北丘**（1208, -450）：第一层 r17 / h1.6 + 第二层 r9.5 / h3.0，斜坡：第一层朝南（90°）+ 第二层朝东（0°），坡底灯
+  - **沼泽水塘**（1178, -300 · 17×10m · 卵石圈 16 块 + 芦苇 46 丛）+ **沼泽木栈道**（(1152,-300)→(1204,-300) · 宽 2.4m · 高 0.36m · 8 根灯柱）+ 观景台支栈道（(1180,-300)→(1180,-288)）
+  - **南岸草丘**（1148, -196）：r15 / h1.7 + r8.5 / h3.1，斜坡：第一层朝北（-90°）+ 第二层朝西（180°）
+  - 南岸礁石群（1212, -190 · 半径 9m · 14 块 · 0.7~1.8m）· 北丘乱石（1252, -438 · 7 块）
+
+### 3. 联机地图管理 2.0
+
+**服务端 `server.js`**
+- `Room` 新增 `hostIp`、`mapChangedAt`；`hostOf()`（Map 顺序第一个非观战玩家）、`hostPlayer()`（按 `hostIp` 找，找不到则退回 `hostOf()` 并重置 `hostIp`）、`isHost(p)`。
+- `handleJoin`：首个非观战进房者记 `hostIp`（同 IP 顶号 / 重连保持房主）。`welcomeMsg` 增加 `host: room.isHost(p)`、`hostName`；`roster()` 每项增加 `host`。`getRooms()`、`/api/info` 房间列表带 `map`；`lan-discovery.js` 两处房间映射（UDP 广播解析 + `/api/info` 探测解析）补 `map` 字段。
+- 新消息 `case 'setmap'` → `room.changeMap(p, map)`：校验地图合法（`MAP_IDS`）/ 必须房主 / `room.phase !== 'live'` / 不能与当前相同；通过后更新 `room.map`，若新图非 `neon` 且模式是 `tomb` / `trench` → `room.mode = 'classic'`（`forcedMode`）；广播 `{ t:'roommap', map, mapName, mode, forcedMode, by, byId, time }` + 一条 `sys` 文案，并 `roomsChanged()`；失败只给请求者回 `sys` 原因（「只有房主可以切换房间地图」/「回合进行中不能切换地图」/「未知地图」/「房间已经是这张地图」）。
+
+**客户端 `main.js`**
+- `saveAutoJoin(mapId, join)`：写 `sessionStorage.cs3d_autojoin`（地图 + 房间 / 昵称 / 队伍 / 职业 / 模式 / 观战 + 时间戳，60 秒内一次性有效）+ `cs3d_menu_view='lan'` + `cs3d_menu_msg` → `MapManager.select(mapId)`（写 LS + URL `?map=`）→ `location.reload()`；`takeAutoJoin()` / `restoreAutoJoin(aj)` 在 `boot()` 菜单显示后恢复表单并自动 `enterGame(false)`。
+- `enterGame`：开头若 `G.mapDef.id !== MapManager.currentId` → 先把进房参数存进 `cs3d_autojoin` 并重载（世界按所选地图重建后自动回来继续进房）；同时把进房参数写入 `G._lastJoin`（切图重连 / 房间换图后自动重连用）。
+- `welcome`：记录 `G.isHost / G.hostName / G.roomMap / G.roomId`，清除 `cs3d_mapsw_*` 一次性标记，刷新暂停面板。`roster`：按服务端 `host` 标记实时刷新 `G.isHost / G.hostName`。
+- `net.on('roommap')`：更新 `G.roomMap / G.roomMode / G.mode(forcedMode)`；顶部弹出提示条 `#map-switch`（`showMapSwitch`：文案 + 「立即切换并重连」`#ms-go` + 「留在此图」`#ms-later` + 倒计时），**房主 0.4 秒后、其他玩家 1.6 秒后自动 `saveAutoJoin(新地图, _lastJoin)` 切图重连**。
+- `net.on('err')`：`code === 'map'` 且当前世界图 ≠ 房间地图 → 自动 `saveAutoJoin(roomMap, _lastJoin)` 重连一次（`sessionStorage.cs3d_mapsw_<房间>` 防死循环）；再失败才 `backToMenu` 提示。
+- **暂停面板** `#pause-mp` 新增「🗺 房间地图」行：`#pm-map-cur`（当前房间地图）+ `#pm-map-sel`（4 张地图下拉，仅房主且非 `live` 可点）+ `#pm-map-tip`（房主 / 非房主 / 进行中三种提示）；`change` → `mpSend({ t:'setmap', map })`，下拉先还原，等 `roommap` 广播回包才真正切换。
+- **联机大厅**：`lanRoomRow` 对**所有**房间显示 `🗺 图标 + 地图短名`（`.lr-map`）；`lan-view` 新增「开房地图」下拉 `#lan-map-sel`（= `MapManager.currentId`，切换 → 写 `cs3d_menu_view='lan'` + 提示 + `MapManager.select` + `reload`）；「加入本机」→ 查 `_lanData.self.rooms` 中该房地图，**不同则自动切图重载并直接进房**，相同则直接 `enterGame`；远程「加入」链接改为 `http://host/?room=..&map=<房间地图>&autojoin=1[&spec=1]`。
+- **主菜单选图即生效**：`mapmgr.js` 的地图按钮 / 管理器卡片 / 恢复默认，在主菜单（`!G.active`）下点击即写入 LS + URL + `_reloadForMap`（`sessionStorage.cs3d_menu_msg` 提示 + 若当前在联机大厅则 `cs3d_menu_view='lan'` 刷新后回到大厅）；在局内只记录不打断对局。`mountMenu` 把跨刷新提示暂存 `window.__cs3dMenuMsg`，由 `boot()` 在清空 `#menu-error` 之后再写回（修复切换地图提示被启动流程清空的问题）。
+- **新增 UI**：`index.html` 顶部 `#map-switch` 提示条、`#lan-map-sel`、暂停面板 `#pm-map-row`；`style.css` 追加 `#map-switch / .pm-map-* / .lan-map-sel / .lr-map` 样式（琥珀色警示条 + 主按钮）。
+
+### 4. 测试（`/home/user/v470/`）
+
+- **服务端 WS 测试** `ws470.js`（`PORT=8232 node server.js`，各客户端用不同 loopback 源地址 `127.0.0.2…` 模拟多台电脑）：
+  - A 以 `harbor` 建 `rm1` → `welcome.host=true / hostName='A' / map='harbor'`；B 以 `space` 进 `rm1` → `err code=map / roomMap='harbor' / yourMap='space'`；C 以 `harbor` 进 → `welcome.host=false / hostName='A'`；roster 中 A `host:true`、C `host:false`。
+  - C（非房主）`setmap foghold` → `sys`「无法切换地图：只有房主可以切换房间地图」，无 `roommap` 广播。
+  - A4 单独在 `rm4` 以 `harbor` 建房 → `setmap foghold` → `roommap { map:'foghold', mapName:'雾隐岛 · 忘川镇', mode:'classic', forcedMode:false, by:'A4' }` + `sys` 文案；`/api/info` 与 `/api/lan` 的 `self.rooms` 均显示 `rm4.map='foghold'`；旧图 `harbor` 加入被拒（`code=map, roomMap='foghold'`），新图 `foghold` 加入成功（`host:false, hostName:'A4'`）；同图 `setmap foghold` 不广播。
+  - 房主 A4 断开 → D 加入 `rm4` → `welcome.host=false / hostName='B3'`，roster 中 B3 `host:true`、D `host:false`（房主自动顺延）。
+  - `rm2`：E 以 `neon` + 寻墓模式建房 → `setmap space` → `roommap { map:'space', mode:'classic', forcedMode:true }` + `sys`「…战区只支持经典团战，模式已切回经典团战」；`setmap atlantis` → 「未知地图」。
+  - `rm3`：F/G 两人 ready 进入 `live` → 房主 `setmap neon` → 无 `roommap`，回 `sys`「回合进行中不能切换地图（等本局结束进入等待期 / 结算期再切）」。
+- **无头测试**（见 §5 结果）：`/home/user/v470/v470_map.py <harbor|space|foghold>`（Chromium + SwiftShader · CPU 画质档 · `?map=` 深链 · 单张顺序运行）：地形统计 / 水面 / 圆柱碰撞绑定 / 贴图数，并用**冻结 rAF 的逐帧行走模拟** `__walk(start, wps, maxSec)`（每帧 `p.update(1/60,t)+physics.update(1/60)`）实测：
+  - 星港：南斜坡走上去 → 高台顶 y≈1.8；台顶横穿不掉落；北→南走下来回到地面；从西侧撞高台侧壁被挡在 x<117.4。
+  - 星河：北斜坡登上红岩台地 → y≈2.3；台顶横穿；走下来；从东侧撞台地被挡；东西两条沙丘都能从坡底走到脊顶（y≈1.5）。
+  - 雾隐：北丘第一层斜坡 → y≈1.6；第二层斜坡 → y≈3.0；丘顶行走；沼泽木栈道从 x1148 走到 x1198 全程 y≈0.36（不落水、不卡木桩）；南岸草丘斜坡 → y≈1.7。
+- **实拍** `v470-screenshots/`：`harbor_01_platform`（潮汐装卸高台 + 双斜坡 + 护栏夜灯）· `harbor_02_platform_top`（台顶视角）· `harbor_03_breakwater`（防波堤乱石堆）· `harbor_04_pool`（东港积水洼 + 卵石圈）；`space_01_mesa`（红岩台地 + 斜坡）· `space_02_mesa_top`（台顶）· `space_03_dune`（西沙丘）· `space_04_crater`（陨石坑焦痕 + 坑缘乱石）；`foghold_01_mound` / `foghold_02_mound_top`（忘川北丘双层草丘）· `foghold_03_boardwalk`（沼泽木栈道 + 灯柱）· `foghold_04_swamp`（沼泽水塘 + 芦苇）· `foghold_05_south_mound`（南岸草丘）；`menu_select_reload`（主菜单选图即重建世界）· `lan_map_panel`（联机大厅开房地图 + 房间地图列）· `pause_map_row`（暂停面板房间地图行）。
+
+### 5. 测试结果（实测记录）
+
+- **服务端 WS（`ws470.js`，PORT=8232，全部通过）**：A 以 `harbor` 建 `rm1` → `welcome{host:true, hostName:'A', map:'harbor'}`；B 以 `space` 加入 → `err{code:'map', roomMap:'harbor', yourMap:'space'}`；C 以 `harbor` 加入 → `welcome.host=false, hostName:'A'`；roster 中 A `host:true`、C `host:false`；非房主 C 发 `setmap foghold` → 回 `sys`「无法切换地图：只有房主可以切换房间地图」且无 `roommap` 广播；A4 在 `rm4` 从 `harbor` 切 `foghold` → `roommap{map:'foghold', forcedMode:false, by:'A4'}` + `sys`；`/api/info`、`self.rooms` 同步显示 `map:'foghold'`；旧图 `harbor` 加入被拒、`foghold` 加入成功；A4 断开后 D 加入 → `hostName:'B3'`（房主顺延）；E 在 `neon` + 寻墓模式 `setmap space` → `roommap{map:'space', mode:'classic', forcedMode:true}`；`setmap atlantis` → 「未知地图」；F/G 对局进行中（`live`）房主 `setmap` → 被拒「回合进行中不能切换地图」。
+- **无头地形测试（`v470_map.py`，Chromium + SwiftShader / CPU 画质档，单张顺序运行，三图均 0 pageerror / 0 console error；版本 chip 均为 v4.70，主菜单地图按钮 4 个且当前图高亮，`#lan-map-sel` 4 项且值 = 当前图）**：
+
+| 地图 | boot / 就绪 / 总耗时 | 地形统计（features · 关键数量 · 网格/三角） | 行走模拟 |
+|---|---|---|---|
+| ⚓ 星港 · 集装箱码头 `harbor` | 74.8s / 168.0s / 215.4s | 9 项：1 高台 · 2 斜坡 · 1 盒碰撞 · 24 石 · 3 水洼 · 3 贴花 · 4 灯 · 碰撞体 22 · rampCols 2 · 112 网格 / 2862 三角 | **4/4**：南斜坡上行 y 0.05→**1.85**（262 帧）；台顶横穿 y 1.85 不掉落（121 帧）；走回地面 y→**0.05**；从西侧撞侧壁停在 x=116.61（侧壁面 x=117，`concrete[117..139]×[0..1.8]×[217..233]`） |
+| 🚀 星河 · 航天基地 `space` | 74.0s / 164.8s / 220.0s | 8 项：3 平台（台地 2 层 + 2 沙丘）· 6 斜坡 · 1 圆柱 · 21 石 · 3 贴花 · 2 灯 · 碰撞体 10 · rampCols 6 · 56 网格 / 1882 三角 | **6/6**：北斜坡上台地 y 0.05→**2.35**（373 帧）；台顶横穿（170 帧）；北下坡 →**0.03**（268 帧）；东侧撞台地圆柱停在 x=3.39（d=15.39 ≥ r15）；西沙丘登顶 **1.55**（261 帧）；东沙丘登顶 **1.49**（95 帧） |
+| 🌫 雾隐岛 · 忘川镇 `foghold` | 75.9s / 168.8s / 226.8s | 10 项：2 平台（北丘 2 层 + 南丘 2 层）· 4 斜坡 · 4 圆柱（cylColliders 4）· 2 盒碰撞 · 21 石 · 1 水塘 · 46 芦苇 · 2 栈道 · 3 贴花 · 13 灯 · 碰撞体 15 · rampCols 4 · 258 网格 / 7464 三角 | **5/5**：北丘一阶斜坡 y→**1.65**（163 帧）；二阶斜坡 →**3.05**（203 帧）；丘顶行走（109 帧）；沼泽木栈道从 x=1148 走到 x=1197.46 全程 y≈**0.41**（623 帧，不落水不卡木桩）；南岸草丘斜坡 y→**1.75**（226 帧） |
+
+- **UI / 联机地图管理流程（`v470_ui.py` + `v470_ui2.py`，0 pageerror，`out_ui.json`）**：① 联机大厅：`#lan-local-rooms` 列出 `lan1 ⚔ 经典团战 · 等待中 🗺 🌫 雾隐岛 1 人 加入本机`（房间行显示地图徽标）→ `lan_map_panel.png`；② `#lan-map-sel` 改 `space` → 自动刷新 `?map=space`、`MapManager` 当前图 `space`，留在联机大厅并提示「开房地图已切换为「星河 · 航天基地」，世界已按该地图重建」；③ 返回主菜单点 `#map-btns [data-map=harbor]` → `?map=harbor`、按钮高亮、描述切换、提示「正在载入地图「星港 · 集装箱码头」并重建世界…」→ `menu_select_reload.png`；④ 打开地图管理器点 `space` 卡片 → `?map=space`、面板关闭、回主菜单；⑤ 以 `space` 单机进入后模拟联机暂停面板：房主时 `#pm-map-sel` 可用、值 `space`、4 项 `[neon,harbor,space,foghold]`、当前显示「🚀 星河 · 航天基地」、提示「👑 你是房主：换图后房间内所有玩家自动切图并重新加入…」；非房主时 `disabled` + 提示「👑 只有房主可以换图（当前房主：夜鹰）…」；回合进行中 `disabled` + 提示「回合进行中不能换图 —— 等本局结束进入等待期 / 结算期再切」→ `pause_map_row.png`。
+- 实拍已核对：`harbor_04_pool` 水面改为亮蓝半透明水洼（卵石圈 + 芦苇清晰）、`space_01_mesa` 可见北坡 + 分层红岩台地 + 坡底夜灯、`foghold_03_boardwalk` 夜景木栈道 + 灯柱；雾隐岛为设计夜景，整体画面偏暗（已做一次性测试补光后重拍 5 张）。
+
+### 6. 版本号与交付
+
+- 版本号升 **4.70**：`server.js`（头注 + `VERSION`）· `package.json`（4.70.0 + description）· `package-lock.json` ×2 · `start.js` 兜底 · `electron/main.js`（头注 + `CLIENT_VER`）· `electron/preload.js` · `public/index.html`（ver-chip / footer / 关于当前版本段）· `public/js/mapmgr.js`（`MAP_VERSION` + 头注）· 新模块 `terrainpro.js`（`TERRAIN_VERSION`）。
+- 打包：`CS3D-LAN-v4.70.zip` · `CS3D-Client-Windows-x64-v4.70.zip` · `CS3D-Client-Linux-x64-v4.70.zip`，同步 GitHub `zyf375/CS3D` main 并核验。

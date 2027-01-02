@@ -199,7 +199,7 @@ class LanDiscovery {
     n.seen = now;
     if (Array.isArray(msg.rooms)) n.rooms = msg.rooms.slice(0, 24).map((r) => ({
       id: String(r.id || 'main').slice(0, 16), players: r.players | 0, specs: r.specs | 0, phase: String(r.phase || 'waiting'),
-      round: r.round | 0, mode: String(r.mode || 'classic'),
+      round: r.round | 0, mode: String(r.mode || 'classic'), map: String(r.map || 'neon'),   // v4.70：房间地图（neon | harbor | space | foghold）
     }));
     // 第一次见到 / 每次收到广播时，顺便测一次 HTTP 延迟 + 拿权威房间列表
     if (!n.probing && now - n.lastProbe > PROBE_EVERY - 500) this._probe(n);
@@ -224,7 +224,7 @@ class LanDiscovery {
         n.name = (r.data.lan && r.data.lan.name) || n.name;
         if (Array.isArray(r.data.rooms)) n.rooms = r.data.rooms.slice(0, 24).map((x) => ({
           id: String(x.id || 'main').slice(0, 16), players: x.players | 0, specs: x.specs | 0, phase: String(x.phase || 'waiting'),
-          round: x.round | 0, mode: String(x.mode || 'classic'),
+          round: x.round | 0, mode: String(x.mode || 'classic'), map: String(x.map || 'neon'),   // v4.70：房间地图
         }));
       }
     });

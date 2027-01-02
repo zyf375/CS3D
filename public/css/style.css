@@ -1357,3 +1357,19 @@ body.cpu-mode .pause-box, body.cpu-mode #pause-overlay { backdrop-filter: none !
 .mm-note { flex: 1 1 280px; font-size: 12px; color: #8fa9bd; }
 .mm-acts { display: flex; gap: 8px; }
 .mm-acts .btn { width: auto; margin: 0; padding: 7px 12px; font-size: 12.5px; border-radius: 9px; }
+
+
+/* ══════════════════ v4.70：联机地图管理（切图提示条 / 暂停面板换图 / 大厅开房地图） ══════════════════ */
+#map-switch { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 9500; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; background: linear-gradient(135deg, rgba(8, 22, 38, .96), rgba(12, 34, 56, .96)); border: 1px solid rgba(255, 190, 90, .65); box-shadow: 0 12px 40px rgba(0, 0, 0, .6), 0 0 26px -8px rgba(255, 190, 90, .55); color: #f2f7ff; font-size: 13px; max-width: min(760px, 94vw); }
+#map-switch.hidden { display: none; }
+#map-switch .ms-ico { font-size: 18px; }
+#map-switch .ms-text { flex: 1 1 auto; line-height: 1.45; }
+#map-switch .ms-btn { flex: 0 0 auto; padding: 6px 11px; border-radius: 8px; font-size: 12px; border: 1px solid rgba(140, 180, 210, .45); background: rgba(6, 16, 28, .8); color: #cfe4f5; cursor: pointer; }
+#map-switch .ms-btn.primary { border-color: rgba(255, 190, 90, .85); background: linear-gradient(135deg, #c77a1a, #f0a53a); color: #1a0f02; font-weight: 800; }
+#map-switch .ms-btn:hover { filter: brightness(1.12); }
+.pm-map-row { align-items: center; }
+.pm-map-cur { font-size: 12.5px; font-weight: 700; color: #ffe2a6; white-space: nowrap; margin-right: 6px; }
+.pm-map-sel, .lan-map-sel { background: rgba(5, 14, 24, .9); color: #dcefff; border: 1px solid rgba(110, 160, 195, .45); border-radius: 8px; padding: 4px 8px; font-size: 12px; max-width: 230px; }
+.pm-map-sel:disabled { opacity: .55; cursor: not-allowed; }
+.lan-map-sel { flex: 0 0 auto; padding: 7px 8px; font-size: 12px; max-width: 190px; }
+.lr-map { font-size: 11.5px; color: #ffd58a; white-space: nowrap; }
