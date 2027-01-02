@@ -507,6 +507,7 @@ export class BuildSystem {
     this.team = 'T';
     this.valid = false; this.why = '';
     this.target = { x: 0, z: 0, yaw: 0 };
+    this._outline = null; this._snapTxt = ''; this._focus = null; this._focusT = 0;   // v4.63：占地轮廓 / 吸附提示 / 待拆除目标
     this.building = null;     // 施工中：{ t, dur, bp, x, z, yaw, px, pz }
     this.cooldown = 0; this._domT = 0; this._lastSel = -1;
     this.dom = document.getElementById('build-hud');
@@ -542,7 +543,13 @@ export class BuildSystem {
         return;
       }
       if (!this.active) return;
-      if (e.code === 'Escape') { if (!this.building) this.toggle(false); e.preventDefault(); return; }
+      if (e.code === 'Escape') {
+        if (this.building) { this.building = null; this._hideGhost(); this._msg('已取消施工', ''); }   // v4.63：施工中可按 Esc 取消（未结算材料）
+        else this.toggle(false);
+        e.preventDefault(); return;
+      }
+      // v4.63：F 拆除准星对准的掩体 / 己方阵地工事（掩体全额返还材料，工事返还 50% 资金）
+      if (e.code === 'KeyF') { if (!this.building) this._tryDismantle(); e.preventDefault(); return; }
       if (e.code === 'KeyG') { this.tryPlace(); e.preventDefault(); return; }
       if (e.code === 'KeyR') { if (!this.building) this.rot = (this.rot + Math.PI / 4) % (Math.PI * 2); e.preventDefault(); return; }
       const m = /^Digit([1-9])$/.exec(e.code);
@@ -577,10 +584,10 @@ export class BuildSystem {
       this._makeGhost();
       this._refreshList();
       this.why = '';
-      this._msg(this.mode === 'trench' ? '移动准星选位置 · 1-9 / [ ] 选工事 · R 旋转 · G 修筑' : '移动准星选位置 · R 旋转 · G 搭建', '');
+      this._msg(this.mode === 'trench' ? '移动准星选位置 · 1-9 / [ ] 选工事 · R 旋转 · G 修筑 · F 拆除己方工事' : '移动准星选位置（自动对齐 0.5m 网格 · 邻近掩体端到端吸附）· R 旋转 · G 搭建 · F 拆除', '');
       this.sfx.play('click', { vol: 0.6 });
     } else {
-      this._hideGhost();
+      this._hideGhost(); if (this._outline) this._outline.visible = false; this._focus = null;
       this.building = null;
       if (this.msgEl) this.msgEl.textContent = '';
     }
@@ -715,6 +722,107 @@ export class BuildSystem {
     return { ok: true, why: '按 G 搭建', box };
   }
 
+  /* ───────────── v4.63：占地轮廓（贴地矩形，绿=可放 / 红=不可放） ───────────── */
+  _ensureOutline() {
+    if (this._outline) return this._outline;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, -0.5, 0.5, 0, -0.5, 0.5, 0, 0.5, -0.5, 0, 0.5], 3));
+    const m = new THREE.LineBasicMaterial({ color: 0x5dff8a, transparent: true, opacity: 0.95, depthTest: false });
+    const o = new THREE.LineLoop(g, m); o.renderOrder = 3; o.visible = false; o.frustumCulled = false;
+    this.scene.add(o); this._outline = o; return o;
+  }
+
+  /* ───────────── v4.63：智能吸附（0.5m 网格 + 邻近掩体端到端 / 并排对齐） ───────────── */
+  _snap(bp, x, z, yaw) {
+    if (this.mode === 'trench') {       // 阵地战：1/4m 轻网格（保持与其它工事的间距规则）
+      return { x: Math.round(x * 4) / 4, z: Math.round(z * 4) / 4, yaw, txt: '网格 0.25m' };
+    }
+    let best = null, bd = 1.45;
+    const D = this.destruct, pieces = D ? D.pieces : null;
+    if (pieces) for (const p of pieces.values()) {
+      if (!p || p.destroyed || !p.cover || !p.bp) continue;
+      const nbp = BLUEPRINTS[p.bp]; if (!nbp) continue;
+      const dx0 = x - p.x, dz0 = z - p.z; if (dx0 * dx0 + dz0 * dz0 > 36) continue;
+      const ny = p.yaw || 0;
+      const ax = Math.cos(ny), az = -Math.sin(ny);      // 邻近掩体宽度方向
+      const zx = Math.sin(ny), zz = Math.cos(ny);       // 邻近掩体厚度方向
+      const wGap = nbp.w / 2 + bp.w / 2;                    // 接续：延宽度方向首尾相接
+      const dGap = nbp.d / 2 + bp.w / 2 + 0.06;            // 并排：旋转 90° 后新件宽度落在邻座厚度方向上（不重叠）
+      const cands = [
+        { x: p.x + ax * wGap, z: p.z + az * wGap, yaw: ny, k: '接续' },
+        { x: p.x - ax * wGap, z: p.z - az * wGap, yaw: ny, k: '接续' },
+        { x: p.x + zx * dGap, z: p.z + zz * dGap, yaw: ny + Math.PI / 2, k: '并排' },
+        { x: p.x - zx * dGap, z: p.z - zz * dGap, yaw: ny + Math.PI / 2, k: '并排' },
+      ];
+      for (const c of cands) {
+        const d = Math.hypot(c.x - x, c.z - z);
+        if (d < bd) { bd = d; best = c; }
+      }
+    }
+    if (best) {
+      const ny2 = ((best.yaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+      return { x: +best.x.toFixed(2), z: +best.z.toFixed(2), yaw: +ny2.toFixed(3), txt: `已吸附：与相邻掩体${best.k}对齐` };
+    }
+    return { x: Math.round(x * 2) / 2, z: Math.round(z * 2) / 2, yaw, txt: '网格 0.5m 对齐' };
+  }
+
+  // 吸附后的目标点 + 合法性（update 与 tryPlace 共用）
+  _resolve(bp) {
+    const t = this._aimTarget();
+    const s = this._snap(bp, t.x, t.z, this.rot);
+    const ev = this._eval(bp, s.x, s.z, s.yaw);
+    return { x: s.x, z: s.z, yaw: s.yaw, txt: s.txt, ev };
+  }
+
+  /* ───────────── v4.63：拾取准星对准的可拆除件（掩体 / 己方阵地工事，6.5m 内） ───────────── */
+  _pickPiece() {
+    const D = this.destruct; if (!D) return null;
+    const cam = this.player.camera; cam.getWorldDirection(this._dir);
+    const o = cam.position, dx = this._dir.x, dy = this._dir.y, dz = this._dir.z;
+    let best = null, bt = 1e9;
+    for (const p of D.pieces.values()) {
+      if (!p || p.destroyed || !p.box) continue;
+      if (!p.cover) {
+        if (!p.tb || p.tbKind === 'hq' || p.team !== this.team) continue;
+      }
+      const b = p.box;
+      const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2, cz = (b.minZ + b.maxZ) / 2;
+      const vx = cx - o.x, vy = cy - o.y, vz = cz - o.z;
+      const t = vx * dx + vy * dy + vz * dz;
+      if (t < 0.2 || t > 7.0) continue;
+      const l2 = vx * vx + vy * vy + vz * vz - t * t;
+      const rad = Math.max(0.85, Math.max(b.maxX - b.minX, b.maxZ - b.minZ) * 0.52);
+      if (l2 > rad * rad) continue;
+      if (t < bt) { bt = t; best = p; }
+    }
+    return best;
+  }
+
+  _tryDismantle() {
+    if (!this.active || this.building) return false;
+    const piece = this._pickPiece();
+    if (!piece) { this._msg('准星对准 6.5m 内要拆除的掩体或己方工事，再按 F', 'bad'); this.sfx.play('deny', { vol: 0.5 }); return false; }
+    const b = piece.box, cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
+    if (piece.tb) {
+      const cn = (TRENCH_BUILDS[piece.tbKind] && TRENCH_BUILDS[piece.tbKind].name) || piece.tbKind;
+      if (!this.netSend) { this._msg('离线模式不能拆除阵地工事', 'bad'); return false; }
+      this.netSend({ t: 'tbSell', id: piece.id });
+      this._msg(`正在拆除己方「${cn}」（返还 50% 资金）…`, 'work');
+      this.sfx.play('click', { vol: 0.6 });
+      return true;
+    }
+    const bp = BLUEPRINTS[piece.bp]; if (!bp) return false;
+    // 全额返还材料
+    if (this.items && this.items.inv) for (const [mid, need] of (bp.cost || [])) this.items.inv.add(mid, need);
+    if (this.destruct) this.destruct.destroy(piece, { remote: true, silentNet: true, dismantle: true });
+    if (this.effects && this.effects.smokeCloud) { try { this.effects.smokeCloud([cx, 0.5, cz], 1.3, 3); } catch (e) {} }
+    if (this.netSend) this.netSend({ t: 'unbuild', id: piece.id });
+    this.sfx.play('click', { vol: 0.65 });
+    this._msg(`已拆除「${bp.name}」，全额返还材料（${bp.cost.map(([m, n]) => `${MAT_NAMES[m] || m} ×${n}`).join('、')}）`, 'ok');
+    this._focus = null; this._refreshList();
+    return true;
+  }
+
   /* ───────────── 主循环 ───────────── */
   update(dt) {
     if (this.cooldown > 0) this.cooldown -= dt;
@@ -748,30 +856,43 @@ export class BuildSystem {
       return;
     }
 
-    // —— 预览 ——
-    const t = this._aimTarget();
-    const ev = this._eval(bp, t.x, t.z, this.rot);
-    this.valid = ev.ok; this.why = ev.why;
-    this.target.x = t.x; this.target.z = t.z; this.target.yaw = this.rot;
+    // —— 预览（v4.63：智能吸附 + 占地轮廓 + 拆除焦点） ——
+    const res = this._resolve(bp);
+    const t = { x: res.x, z: res.z, yaw: res.yaw }, ev = res.ev;
+    this.valid = ev.ok; this.why = ev.why; this._snapTxt = res.txt;
+    this.target.x = res.x; this.target.z = res.z; this.target.yaw = res.yaw;
     if (this.ghost) {
       this.ghost.visible = true;
       this.ghost.scale.set(1, 1, 1);
-      this.ghost.position.set(t.x, 0.02, t.z); this.ghost.rotation.set(0, this.rot, 0);
+      this.ghost.position.set(t.x, 0.02, t.z); this.ghost.rotation.set(0, t.yaw, 0);
       const mat = ev.ok ? this.ghostMat : this.ghostMatBad;
       this.ghost.traverse(o => { if (o.isMesh) o.material = mat; });
     }
-    this._msg(ev.ok ? `G 修筑「${bp.name}」 · R 旋转 45° · [ ] 换工事 · V 退出` : ev.why, ev.ok ? 'ok' : 'bad');
+    const ol = this._ensureOutline();
+    ol.visible = true;
+    ol.position.set(t.x, 0.07, t.z); ol.rotation.set(0, t.yaw, 0); ol.scale.set(bp.w + 0.12, 1, bp.d + 0.12);
+    ol.material.color.setHex(ev.ok ? 0x5dff8a : 0xff4d4d);
+    this._focusT -= dt;
+    if (this._focusT <= 0) { this._focusT = 0.1; this._focus = this._pickPiece(); }
+    let tail = '';
+    if (this._focus) {
+      const fo = this._focus;
+      const fn = fo.tb ? ((TRENCH_BUILDS[fo.tbKind] && TRENCH_BUILDS[fo.tbKind].name) || fo.tbKind) : ((BLUEPRINTS[fo.bp] || {}).name || '掩体');
+      tail = ` ｜ F 拆除「${fn}」${fo.tb ? '（返还 50% 资金）' : '（返还材料）'}`;
+    }
+    if (ev.ok) this._msg(`G ${this.mode === 'trench' ? '修筑' : '搭建'}「${bp.name}」（${res.txt}）· R 旋转 · V 退出${tail}`, 'ok');
+    else this._msg(ev.why + tail, 'bad');
   }
 
   /* ───────────── 按 G 开始搭建（消耗材料在完成时结算） ───────────── */
   tryPlace() {
     if (!this.active || this.building || this.cooldown > 0) return;
     const bp = this._bp();
-    const t = this._aimTarget();
-    const ev = this._eval(bp, t.x, t.z, this.rot);
+    const res = this._resolve(bp);
+    const t = { x: res.x, z: res.z, yaw: res.yaw }, ev = res.ev;
     if (!ev.ok) { this._msg(ev.why, 'bad'); this.sfx.play('deny', { vol: 0.6 }); return; }
     // 施工期间玩家不能移动太多，锁定以当前点为准
-    this.building = { t: 0, dur: bp.buildT || 1.2, bp, x: t.x, z: t.z, yaw: this.rot, px: this.player.pos.x, pz: this.player.pos.z };
+    this.building = { t: 0, dur: bp.buildT || 1.2, bp, x: t.x, z: t.z, yaw: t.yaw, px: this.player.pos.x, pz: this.player.pos.z };
     this.sfx.play('draw', { vol: 0.7 });
     this._msg(`正在修筑「${bp.name}」…（别走开）`, 'work');
   }
@@ -791,7 +912,7 @@ export class BuildSystem {
     }
     for (const [mid, need] of bp.cost) this.items.inv.remove(mid, need);
     const id = 'c' + Math.random().toString(36).slice(2, 10);
-    if (this.destruct) this.destruct.addCover({ id, bp: bp.id, x: b.x, z: b.z, yaw: b.yaw });
+    if (this.destruct) this.destruct.addCover({ id, bp: bp.id, x: b.x, z: b.z, yaw: b.yaw, by: (this.player && this.player.id) || '' });
     if (this.netSend) this.netSend({ t: 'build', id, bp: bp.id, x: +b.x.toFixed(2), z: +b.z.toFixed(2), yaw: +b.yaw.toFixed(3) });
     this.sfx.play('buy', { vol: 0.8 });
     this._msg(`「${bp.name}」修筑完成！耐久 ${bp.hp}`, 'ok');
@@ -801,7 +922,18 @@ export class BuildSystem {
   /* ───────────── 联机 ───────────── */
   onNet(msg) {
     if (!msg || !msg.id || !BLUEPRINTS[msg.bp]) return;
-    if (this.destruct) this.destruct.addCover({ id: String(msg.id), bp: msg.bp, x: +msg.x, z: +msg.z, yaw: +msg.yaw || 0 }, { remote: true });
+    if (this.destruct) this.destruct.addCover({ id: String(msg.id), bp: msg.bp, x: +msg.x, z: +msg.z, yaw: +msg.yaw || 0, by: msg.by || '' }, { remote: true });
+  }
+
+  // v4.63：其他玩家拆除了掩体
+  onNetRemove(msg) {
+    if (!msg || !msg.id || !this.destruct) return;
+    const p = this.destruct.pieces.get(String(msg.id));
+    if (!p || p.destroyed) return;
+    const b = p.box;
+    this.destruct.destroy(p, { remote: true, silentNet: true, dismantle: true });
+    if (this.effects && this.effects.smokeCloud) { try { this.effects.smokeCloud([(b.minX + b.maxX) / 2, 0.5, (b.minZ + b.maxZ) / 2], 1.2, 3); } catch (e) {} }
+    if (this.hud) this.hud.notify(`${msg.byName || '玩家'} 拆除了一个掩体`, '');
   }
 
   applyWelcome(builds) {

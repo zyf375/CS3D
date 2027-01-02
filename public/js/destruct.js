@@ -103,7 +103,7 @@ export class DestructSystem {
   damage(piece, dmg, opts = {}) {
     if (!piece || piece.destroyed) return false;
     if (piece.tb) {                 // v2.6：阵地建筑 —— 本地只做受击特效/预览扣血，真正 HP 由服务端 tb hit 广播同步；摧毁由服务端判定
-      if (opts.hp != null) { piece.hp = opts.hp; return false; }
+      if (opts.hp != null) { piece.hp = opts.hp; if (piece.maxHp == null) piece.maxHp = piece.hp; this.applyDamageVisual(piece); return false; }
       if (!opts.remote) {
         piece.hp = Math.max(0, piece.hp - dmg);
         const b = piece.box;
@@ -141,6 +141,8 @@ export class DestructSystem {
       }
     }
     if (piece.hp <= 0) { this.destroy(piece, opts); return true; }
+    // v4.63：掩体 / 工事受损外观 —— 跌破 67% / 34% 时倾斜 + 压暗 + 裂纹 + 掉屑（applyDamageVisual 内部置 piece.stage，旧的贴花块自动跳过）
+    this.applyDamageVisual(piece);
     // v4.31：分阶段裂痕 —— 血量跌破 67% / 34% 时在受击面烙裂纹贴花 + 额外掉屑 + 音效，视觉上逐级破损
     const ratio = piece.hp / Math.max(1, piece.maxHp);
     const stage = ratio <= 0.34 ? 2 : ratio <= 0.67 ? 1 : 0;
@@ -170,6 +172,47 @@ export class DestructSystem {
       }
     }
     return false;
+  }
+
+  /* ───────────── v4.63：受损外观（掩体 / 阵地工事共用）—— 血量 ≤67% 轻微倾斜压暗，≤34% 明显倾斜 + 裂纹 + 烟尘 ───────────── */
+  applyDamageVisual(piece) {
+    if (!piece || piece.destroyed) return;
+    const maxHp = piece.maxHp != null ? piece.maxHp : (piece.maxHp = (piece.hp || 1));
+    const ratio = Math.max(0, Math.min(1, piece.hp / Math.max(1, maxHp)));
+    const stage = ratio <= 0.34 ? 2 : ratio <= 0.67 ? 1 : 0;
+    if (stage <= (piece.visStage || 0)) return;
+    piece.visStage = stage;
+    if (!piece.stage || stage > piece.stage) piece.stage = stage;
+    const g = piece.mesh;
+    const cx0 = (piece.box.minX + piece.box.maxX) / 2, cz0 = (piece.box.minZ + piece.box.maxZ) / 2, cy0 = (piece.box.minY + piece.box.maxY) / 2;
+    if (g) {
+      if (piece._baseY == null) piece._baseY = g.position.y;
+      const sgn = (Math.abs((piece.yaw || 0) % 2) < 1) ? 1 : -1;
+      const lean = stage === 2 ? 0.085 : 0.04;
+      g.rotation.z = sgn * lean * 0.7;
+      g.rotation.x = lean * 0.45;
+      g.position.y = piece._baseY - (stage === 2 ? 0.06 : 0.015);
+      const shade = stage === 2 ? 0.58 : 0.79;
+      g.traverse(o => {
+        if (o.isMesh && o.material && o.material.color && !Array.isArray(o.material)) {
+          if (!o.userData._c0) o.userData._c0 = o.material.color.clone();
+          o.material.color.copy(o.userData._c0).multiplyScalar(shade);
+        }
+      });
+      // 受损烟尘
+      if (this.effects && this.effects.smokeCloud) { try { this.effects.smokeCloud([cx0, cy0 + 0.3, cz0], 1.1 + stage * 0.5, 3 + stage * 2); } catch (e) {} }
+    }
+    const m = DMAT[piece.mat] || DMAT.brick;
+    const f = this._faceOf(piece.box, cx0, cy0, cz0);
+    if (this.effects && this.effects.decal) {
+      try {
+        this.effects.decal(f.point, f.normal, 'crack', 0.62 + stage * 0.42, piece);
+        if (stage >= 2) { this.effects._tmpO.rotation.z = Math.random() * 3.14; this.effects.decal(f.point, f.normal, 'crack', 0.7, piece); }
+      } catch (e) {}
+    }
+    if (this.physics && this.physics.spawnDebris) {
+      try { this.physics.spawnDebris(f.point[0], f.point[1], f.point[2], 3 + stage * 3, m.color, 2.8, m.debris); } catch (e) {}
+    }
   }
 
   /* ───────────── 摧毁一件（移除视觉 + 碰撞 + 碎屑） ───────────── */
@@ -228,7 +271,7 @@ export class DestructSystem {
       this.stats.broken++;
     }
     // 5) 联机广播（阵地建筑由服务端 tb destroy 广播，不走 destr）
-    if (!opts.remote && !opts.silentNet && this.netSend && !piece.tb) this.netSend({ t: 'destr', id: piece.id, kind: piece.kind });
+    if (!opts.remote && !opts.silentNet && !opts.dismantle && this.netSend && !piece.tb) this.netSend({ t: 'destr', id: piece.id, kind: piece.kind });
     if (piece.tb && this.onTbDestroyed) { try { this.onTbDestroyed(piece, opts); } catch (e) {} }
     // 6) 塌楼判定
     if (piece.bld && !piece.bld.collapsed) this._checkCollapse(piece.bld, opts);
@@ -336,7 +379,7 @@ export class DestructSystem {
     const c = Math.abs(Math.cos(yaw)), s = Math.abs(Math.sin(yaw));
     const hx = c * bp.w / 2 + s * bp.d / 2, hz = s * bp.w / 2 + c * bp.d / 2;
     const box = this.map.addBox(cfg.x - hx, 0, cfg.z - hz, cfg.x + hx, bp.h, cfg.z + hz, bp.mapMat);
-    const piece = this._add({ id, kind: 'cover', mat: bp.mat, hp: bp.hp, box, mesh, cover: true, bp: bp.id });
+    const piece = this._add({ id, kind: 'cover', mat: bp.mat, hp: bp.hp, box, mesh, cover: true, bp: bp.id, x: cfg.x, z: cfg.z, yaw, by: cfg.by || opts.by || '' });
     box.destr = piece;
     if (this.physics && this.physics.addStaticCollider) this.physics.addStaticCollider(box);
     // 该掩体在本端出现之前就已被毁（迟加入）→ 立即补销毁

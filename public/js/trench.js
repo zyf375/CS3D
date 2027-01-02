@@ -122,7 +122,17 @@ export class TrenchSystem {
       const r = this.tb.get(msg.id); if (!r) return;
       r.hp = msg.hp;
       const piece = this.destruct && this.destruct.pieces.get(msg.id);
-      if (piece && !piece.destroyed) piece.hp = msg.hp;
+      if (piece && !piece.destroyed) { piece.hp = msg.hp; if (this.destruct.applyDamageVisual) this.destruct.applyDamageVisual(piece); }   // v4.63：受损外观（倾斜/压暗/裂纹/烟尘）
+      this._renderHud();
+      return;
+    }
+    if (msg.act === 'remove') {      // v4.63：己方主动拆除（返还 50% 资金）
+      const r = this.tb.get(msg.id); if (!r) return;
+      r.alive = false; r.hp = 0;
+      const piece = this.destruct && this.destruct.pieces.get(msg.id);
+      if (piece && !piece.destroyed) this.destruct.destroy(piece, { remote: true, silentNet: true, dismantle: true });
+      if (this.hud && r.team === this.playerTeam()) this.hud.notify(`🔧 己方拆除了「${KIND_CN[r.kind] || r.kind}」，返还 $${msg.refund || 0}`, 'info');
+      if (this.sfx && this.sfx.spatial) this.sfx.spatial('click', r.x, 1, r.z, { vol: 0.7, maxDist: 60 });
       this._renderHud();
       return;
     }
@@ -260,7 +270,7 @@ export class TrenchSystem {
         <span class="tb-ic">🏪 ${shops}/${TRENCH.shop.limit} · 🚩 ${spawns}/${TRENCH.spawn.limit} · 🧱 工事 ${forts}</span>
       </div>`;
     }
-    html += `<div class="tb-tip">V 修筑工事（己方光圈内 · 16 种蓝图 · [ ] 换工事） · B 购物（己方阵地内或野战商店 9m 内） · 拆掉敌方指挥所获胜</div>`;
+    html += `<div class="tb-tip">V 修筑工事（己方光圈内 · 16 种蓝图 · [ ] 换工事 · 自动对齐网格） · V 建造模式里对准己方工事按 <b>F</b> 拆除（返还 50% 资金）· B 购物 · 拆掉敌方指挥所获胜</div>`;
     this.hudEl.innerHTML = html;
   }
 }

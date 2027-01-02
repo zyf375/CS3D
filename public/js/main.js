@@ -961,6 +961,7 @@ function bindWorldInput() {
     }
     if (e.code === 'KeyF') {
       if (G.hud.buyOpen) return;
+      if (G.build && G.build.active) return;     // v4.63：建造模式里 F 由 BuildSystem 接管（拆除准星对准的掩体 / 己方工事）
       // v2.6：故事模式对话 / 任务交互；寻墓模式圣物拾取 / 祭坛交付
       if (G.quest && G.quest.active && G.quest.interact()) return;               // v4.18：《潮汐之钥》对话 / 任务交互
       if (G.quest && !G.quest.active && G.quest.tryFreeUse()) return;            // v4.18：细胞回廊入口 / 无名守桥人 / 深渊之门
@@ -1561,6 +1562,7 @@ function wireNet(net) {
   // v2.0：可破坏场景 / 搭建掩体同步
   net.on('destr', (m) => { G.destruct.onNet(m); });
   net.on('build', (m) => { G.build.onNet(m); G.hud.notify(`${m.name || '玩家'} 搭建了掩体`, ''); });
+  net.on('unbuild', (m) => { G.build.onNetRemove(m); });     // v4.63：拆除掩体同步
   // v2.6：寻墓模式圣物 / 阵地战建筑 广播
   net.on('relic', (m) => { if (G.tomb) G.tomb.onNet(m); });
   net.on('tb', (m) => { if (G.trench) G.trench.onNet(m); });

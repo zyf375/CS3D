@@ -6030,3 +6030,40 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 
 - 版本号升 **4.62**：`server.js`（头注 + `VERSION`）· `package.json`（version / description）· `package-lock.json` ×2 · `start.js` 兜底 · `electron/main.js` · `electron/preload.js` · `public/index.html`（ver-chip / menu-foot / 关于段落）
 - 实拍 `v462-screenshots/`：01 主菜单 v4.62 · 02 内城街道（行道树 + 黄色网格路口 + 信号灯 + 车流）· 03 街道平视车流 · 04 街角口袋花园（圆铺装/花坛/长椅/路灯/小树）· 05 跑车尾灯刹车高亮 + 头灯光束照在黄色网格路口
+
+---
+
+## 九十一、v4.63 阵地工事 2.0 · 智搭布局 · 可拆可碎
+
+> 「优化玩家自身摆放、修建的阵地布局，以及可以拆除、可以被打碎。」—— 玩家搭建的掩体与阵地工事：放得整齐（0.5m 网格 + 邻近掩体自动接续/并排对齐 + 贴地占地轮廓线），拆得回来（建造模式按 F 拆除：掩体全额返还材料、己方阵地工事服务端返还 50% 资金），打得稀碎（受损分级外观 + 归零炸成按体积缩放的碎块）。
+
+### 一、实现 —— `build.js` / `destruct.js` / `trench.js` / `main.js` / `server.js` / `index.html`
+
+| 项目 | 实现 |
+|---|---|
+| 智能吸附（`build.js._snap`） | 经典空地：目标点自动对齐 **0.5m 网格**；靠近已有掩体 1.45m 内时枚举 4 个吸附位 —— 左右两端「**接续**」（与邻座同向、端到端齐平，首尾相接成一道墙）与前后两面「**并排**」（旋转 90° 紧贴邻座），取最近且合法的吸附位并自动归正朝向；提示条实时显示「已吸附：与相邻掩体接续对齐 / 并排对齐 / 网格 0.5m 对齐」。阵地战：**0.25m 网格**对齐 |
+| 占地轮廓线（`build.js._ensureOutline`） | 幽灵下方贴地 `LineLoop` 矩形轮廓，按蓝图宽/深 + 旋转实时缩放：绿色 = 可放，红色 = 不可放（越界 / 被挡 / 材料或资金不足 / 间距 & 上限）；`depthTest:false` 始终可见，`update` 与 `tryPlace` 共用同一 `_resolve()` 结果（预览即所得） |
+| 施工取消 | 施工读条中按 **Esc** 取消（未结算材料/资金），按 V 退出仍会取消当前施工；`_finish` 时经典掩体记录 `by`（建造者） |
+| F 拆除（`build.js._pickPiece / _tryDismantle`） | 建造模式中准星对准 **7m 内**掩体或己方工事（按视线夹角 + 包围半径拾取最近件），提示条并入「F 拆除「X」（返还材料 / 返还 50% 资金）」；按 **F**：① 经典掩体 → 全额返还蓝图材料（沙袋 ×2 等）+ 静默移除网格 / 碰撞盒 / Rapier 静态碰撞 + 少量扬尘，并联机广播 `{t:'unbuild', id}`；② 己方阵地工事（非指挥所、同阵营）→ 发送 `{t:'tbSell', id}`，等服务器 `tb remove` 权威结算 |
+| 服务端（`server.js`） | 新增 `unbuild`：仅建造者本人（`rec.by === p.id`）可拆自己的掩体，从 `room.builds` 删除并记入 `destroyed`，广播 `unbuild`；新增 `tbSell`：阵地战 live 阶段校验 `rec.team === p.team` 且 `kind !== 'hq'`，250ms 节流，置 `alive=false / hp=0`，按 `floor(TRENCH.tbCost[kind] × 0.5)` 返还资金（上限 16000）并单发 `money`，广播 `{t:'tb', act:'remove', id, kind, team, by, byName, refund}` + 系统消息 |
+| 联机接收（`build.js` / `trench.js` / `main.js`） | `net.on('unbuild')` → `build.onNetRemove` 静默移除对方拆掉的掩体并提示；`trench.onNet('remove')` → 标记 `alive=false`、静默移除工事 + 通知「🔧 己方拆除了「X」，返还 $n」；`main.js` KeyF 在建造模式激活时让位给 BuildSystem（不再触发场景交互） |
+| 受损分级外观（`destruct.js.applyDamageVisual`） | 掩体与阵地工事共用：耐久 ≤67% → **一阶段**（整体倾斜 ~0.03rad、压暗 ×0.79、裂纹贴花 + 掉屑 + 烟尘）；≤34% → **二阶段**（倾斜加倍 ~0.06rad、明显下沉 6cm、压暗 ×0.58、交叉双裂纹 + 更多碎块 + 浓烟）；掩体受击（子弹 / 爆炸）、阵地工事收到服务端 `tb hit` 广播时都会触发；归零后 `destroy` 按体积与开裂阶段炸出更多碎块、清裂纹贴花、移除碰撞与 Rapier 静态碰撞，已开裂件碎块数 +42%/档 |
+| 面板提示（`index.html` / `trench.js`） | 建造面板底部提示更新为：1-9 / [ ] 选蓝图 · R 旋转 · G 修筑（Esc 取消）· 自动吸附网格 / 邻近掩体对齐 · F 拆除（掩体返还材料 / 工事返还 50% 资金）· 会被子弹 / 爆炸打碎；阵地 HUD 底部提示同步 |
+
+### 二、实测（`/home/user/v463/v463_t.py` · 真实 Chromium + swiftshader · CPU 档 · 1280×720）
+
+| 项目 | 结果 |
+|---|---|
+| 版本 / 报错 | `v4.63` · **0 pageerror / 0 错误日志** |
+| 布局吸附 | 孤立场目标偏移 (0.13, 0.13) → 吸到 **(67.5, -1)** 0.5m 网格、提示「网格 0.5m 对齐」；靠近邻座偏 (0.77, 0.42) 且 rot 0.55 → 吸到 **(69.9, -1)**（= 首座 67.5 + 2.4）、yaw 归 **0**、提示「已吸附：与相邻掩体接续对齐」、valid true；并排探针：瞄准邻座正前方 1.05m（乱角度）→ 吸到 **(67.5, 0.65)**、yaw **1.571**（π/2）、提示「已吸附：与相邻掩体并排对齐」，z 偏移与公式 0.39+1.2+0.06 一致；越界目标 → valid false 且轮廓色 0xff4d4d（有效时 0x5dff8a） |
+| 施工取消 | G 开始施工 → `building` 存在；Esc → `building` 清空且建造模式仍开启，材料未扣（持有 20） |
+| 连排落成 | 沙袋 + 木板两座落成，木板自动落在 (69.9, -1) 与沙袋齐平（yaw 0） |
+| F 拆除掩体 | 准星对准沙袋 → 焦点命中该件 → F：`destroyed true`、沙袋材料 **18 → 20**（全额返还）、广播 `['unbuild']`、碰撞盒移除且 `map.colliders` 不再包含 |
+| 可被打碎（经典） | 钢板 750 → 450：stage1 倾斜 rotZ **0.028**、颜色压暗；→ 150：stage2 rotZ **0.059**；→ 击杀：`destroyed / mesh 移除 / Rapier 碰撞移除 / 碎块 +19`，`stats.broken 1` |
+| 阵地工事 | 注入 HESCO 记录 → `tb hit hp 400`（62.5%）：visStage 1、rotZ 0.028；`hp 180`（28%）：visStage 2、rotZ 0.059；建造模式对准它按 F → 发送 `['tbSell:tbT99']` 且本地未销毁；收到 `tb remove` 后：`destroyed / alive false / 碰撞移除`；阵地战吸附网格 0.25m（-18.87→**-18.75**，264.12→**264**） |
+| 回归 | 碰撞体 28,380 · 载具 136 / parked 74 / AI 车 26 · 城市布局 6.0 在位 · 远古封印门在位 · 建造面板提示含 F · `unbuild` 事件已接 |
+
+### 三、版本号与打包
+
+- 版本号升 **4.63**：`server.js`（头注 + `VERSION`）· `package.json`（version / description）· `package-lock.json` ×2 · `start.js` 兜底 · `electron/main.js` · `electron/preload.js` · `public/index.html`（ver-chip / menu-foot / 关于段落）
+- 实拍 `v463-screenshots/`：01 主菜单 v4.63 · 02 建造预览（沙袋幽灵 + 绿色占地轮廓 + 网格吸附提示）· 03 连排掩体（沙袋/木板/钢板接续对齐 + 下一座吸附幽灵）· 04 拆除提示（准星对准木板掩体，提示条「F 拆除」）· 05 受损分级（沙袋 stage2 明显歪斜、钢板 stage1 轻微倾斜压暗 + 裂纹贴花/弹孔）
