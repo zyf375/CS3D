@@ -6585,3 +6585,104 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 
 - 版本号升 **4.71**：`server.js`（头注 + `VERSION`）· `package.json`（4.71.0 + description）· `package-lock.json` ×2 · `start.js` 兜底 · `electron/main.js`（头注 + `CLIENT_VER`）· `electron/preload.js` · `public/index.html`（版本角标 / 页脚 / 关于段）· `mapmgr.js`（`MAP_VERSION`）· `zonebld.js`（`ZONEBLD_VERSION`）。
 - 打包：`CS3D-LAN-v4.71.zip` · `CS3D-Client-Windows-x64-v4.71.zip` · `CS3D-Client-Linux-x64-v4.71.zip`，同步 GitHub `zyf375/CS3D` main 并核验。
+
+## 一百、v4.72 新地图道路细节 2.0（三图差异化路网）· 统一物理 / 渲染引擎层 EngineCore
+
+> 一句话：三张战区地图的路面从「一条贴图带」升级成完整道路系统 —— 星港 6 条湿沥青港区路（斑马线 / 减速带 / 龙门路牌 / 波形护栏 / 路名牌 / 防撞柱），航天基地 4 条红土混凝土干道（伸缩缝 / 红色警示路缘 / 风沙贴花 / 红白防撞柱），雾隐岛 9 条湿石板古道（石板边界 / 青苔落叶 / 水洼 / 灯笼点光 / 木牌门楼 / 指路木牌 / 木栅栏）；同时新增 `engcore.js` 把物理与渲染收拢到一个统一管理层（静态碰撞去重 + 材质摩擦表 + 自适应求解迭代 + 灯光预算 + 贴图 / 材质缓存 + 渲染统计 + 画质联动）。
+
+### 1. 新模块 `public/js/roadpro.js`（`ROADPRO_VERSION = '4.72'`）
+
+- 导出 `ROADPRO_VERSION`、`class RoadPro`（`RoadPro.build(map, def)` 在 `mapmgr.setup` 的 `TerrainPro.build` 之后调用），结果写入 `map.roadRt = { stats, group, lights, version }`，`mapmgr.info(G)` 输出 `out.road = { version, ...stats }`，并挂在 `G.map.roadRt` 上供 HUD / 测试读取。
+- **程序化贴图 TEX（全 Canvas 生成零外部资源）**：`asphalt_wet`（湿沥青）、`concrete_rd`（混凝土板）、`cobble`（湿石板）、`manhole`、`drain`、`patch`、`crack`、`puddle`、`tire`、`arrow`、`oil`、`dust`、`bump`、`leaf`、`moss`、`texText`（路面文字）、`texSign`（路名牌）。全部走 `ecTex('rp_*', …)` 缓存，跨图 / 跨场景复用（`ecore cache.tex = 22`、`mat = 33`、`texMB ≈ 4.8–5.8MB`）。
+- **通用道路构造 `buildRoad(map, rt, spec)`**（spec: `{ ax, az, bx, bz, w, style, name, … }`）：
+  - 用 `GeoBatch` 合批：路面 / 边线 / 虚线 / 路缘 / 箭头 / 文字 / 斑马线 / 减速带 → 每图只产生 16–17 个 mesh、1000–1200 个实例（`geom.meshes / instanced / tris` 见下表）。
+  - **净空裁剪**：`makeColQuery(map)` 建碰撞查询索引（跳过 `maxY ≤ 0.12` 的地面），沿路线扫出被建筑 / 坡道 / 栈桥 / 岩台占据的区间，`subtractIntervals` 自动切掉交叉口（`junction band`）与障碍段，并在断口附近跳过路灯 / 井盖 / 雨棚 / 路牌（`nearCut` 改为由 `gaps` 的补集判断，修掉初版「全跳过」的 bug）。
+  - **碰撞**：路灯柱（metal，高 3.2）、路牌立柱、护栏薄盒（高 0.95）、防撞柱、木灯柱（wood，高 2.0）、门楼立柱都通过 `map.addBox` 注册，走 Rapier 静态碰撞与 `engcore` 材质摩擦表。
+- **门楼 `buildGate`**：横跨整幅路面的龙门架（双立柱 + 横梁 + 悬挂式路名牌 + 顶部警示灯）。
+- **路名牌 `texSign`**：每块独立材质 `signMat(key, tex, ei)`（避免共享材质串图），共 20 块（星港 7 + 航天 6 + 雾隐岛 6，各图 1 块因净空/冲突跳过）。
+
+#### 1.1 三图路网配置（`NET.harbor` / `NET.space` / `FOG_CFG`）
+
+| 图 | 道路 | 线位（世界坐标） | 宽 | 风格要点 |
+|---|---|---|---|---|
+| ⚓ 星港 `harbor` | R1 北港大道 | (10,160)→(148,160) | 7.0 | 双向 4 车道标线、斑马线 ×4、减速带 s30/110、龙门架 s=8.5、路名牌「北港大道」 |
+| | R2 东堆场路 | (78,204.6)→(141,204.6) | 4.4 | 白虚线 + 白边线、油渍 / 轮胎印 / 修补块 |
+| | R3 东港路 | (108,142)→(108,209) | 4.6 | 与 R2 形成堆场十字路口（自动裁剪交叉口） |
+| | R4 港区西路 | (30,160)→(30,285) | 5.4 | 黄色警示路缘段、减速带 s44/104、路名牌「港区西路」 |
+| | R5 港区南连接路 | (−10,292.5)→(38,292.5) | 4.6 | 北侧 2 段波形护栏（18 根立柱）、路名牌 |
+| | W1 西港联络路 | (−44,210)→(−8,210) | 4.6 | 通往冷链仓库的支路、路名牌、黄黑防撞柱 |
+| 🚀 航天基地 `space` | A 东干线 | (22,−310)→(22,−144) | 4.8 | 混凝土板 + 伸缩缝、减速带 s162、路名牌 |
+| | B 西干线 | (−76,−236)→(−76,−118) | 4.8 | 混凝土板、伸缩短缝、红色路缘 |
+| | C 中部横路 | (−134,−164)→(92,−164) | 4.6 | 龙门架 s=112（x=−22）、减速带 s106、斑马线 ×4 |
+| | D 南横路 | (−76,−153)→(−32,−153) | 4.4 | 连接 B 干线的短路，风沙 dust 贴花 |
+| 🌫 雾隐岛 `foghold` | 9 条湿石板古道 | 读 `map.roadBelts`（`bridge.js` 的 `belt()` 新增 `push { ax, az, bx, bz, w, mesh }`） | 原宽 + 0.6m | 湿石板贴图铺在 y=0.045（高于旧 belt 0.03 避免 Z-fighting），交叉口 / 水塘区段 `fogCut` 自动裁剪（共切 48.6m），沿路 16 盏灯笼点光 + 71 根木灯柱，6 块带距离的木指路牌，门楼「忘川镇」在 belt0 s=16，belt6 末 14m 木栅栏，belt0 / belt8 两端石墩 |
+
+#### 1.2 三图实测统计（`G.map.roadRt.stats` / `out_<map>.json`）
+
+| 指标 | ⚓ 星港 | 🚀 航天基地 | 🌫 雾隐岛 |
+|---|---|---|---|
+| 道路条数 / 总长 | 6 / 460.4m | 4 / 542.0m | 9 条 belt / 1050.4m |
+| 路缘石 curbs | 890 | 1050 | 1957 |
+| 中心虚线 dashes | 61 | 88 | — |
+| 斑马线 cross / 减速带 bumps | 4 / 4 | 4 / 2 | — |
+| 井盖 / 雨水箅 | 26 / 23 | 33 / 28 | — |
+| 修补块 / 裂缝 | 22 / 22 | 17 / 16 | 青苔 45 / 落叶 40 |
+| 水洼 / 油渍 / 胎痕 | 28 / 11 / 14 | 3 / 6 / 9 | 34 / — / — |
+| 路面箭头 / 路面文字 | 12 / 7 | 10 / 6 | — |
+| 路灯 / 点光 | 18 / 8 | 18 / 9 | 71 / 17（16 盏灯笼 + 门楼） |
+| 路名牌 signs（跳过） | 7（0） | 6（1） | 6（1） |
+| 门楼 gates | 1 | 1 | 1 |
+| 防撞柱 bollards（护栏立柱 railPosts） | 21（18，护栏 2 段） | 21（0） | 4（6，木栅栏） |
+| 净空裁剪长度 cut / fogCut | 16.6m | 12.0m | 48.6m |
+| 合批后几何（meshes / instanced / tris） | 16 / 1059 / 558 | 17 / 1163 / 536 | 4 / 2239 / 258 |
+| 路面射线高度（命中 y） | 0.036–0.041 | 0.036–0.043 | 0.045（水塘 / 建筑处为 null，符合预期） |
+
+### 2. 新模块 `public/js/engcore.js`（`EC_INFO.version = '4.72'`，统一物理 / 渲染引擎管理层 `G.ecore`）
+
+| 能力 | 说明 |
+|---|---|
+| 静态材质摩擦表 `EC_STATIC_MAT` | 13 类材质摩擦 / 弹性：`concrete .84/.03`、`brick .86/.03`、`metal .58/.10`、`container .62/.08`、`wood .74/.05`、`sand .95/.01`、`rock .92/.06`、`stone .88/.05`、`glass .38/.12`、`ground 1/0`、`dirt .93/.02`、`asphalt .90/.02`、`default .80/.05`；`physics.addStaticBox` 按 `b.mat` 取表设摩擦 / 弹性，`init` 时注入 `physics._ecMat` |
+| 静态碰撞审计 / 去重 `auditColliders(map)` | 启动时扫描 `map.colliders`：剔除被建筑外壳 / 室内盒重复覆盖的冗余盒（`_ecSkip`，三图均跳过 **67** 个：`brick 32 / concrete 13 / glass 11 / metal 8 / wood 3`），`physics.addStaticBox` 与 `syncStaticColliders` 双侧跳过，`stats()` 同步给出 `audited / skipped / eligible / registered` |
+| 物理预算 `EC_PHYS_BUDGET` | 随画质给碎块 / 弹壳上限：`low 70/20`、`medium 90/28`、`high 130/38`、`ultra 170/48`、`cpu 70/20`（实测三图 `debrisCap 53–70`、`casingCap 15–20`，低档生效） |
+| 自适应求解 `stepPhysics(dt)` | 包装 `physics.update`，按 1.2s 窗口 EMA 耗时 `_emaMs` 自动在 solver 4↔2、CCD 2/1 之间调节（`>6.5ms` 降、`<3.2ms` 升），结果写入 `physics.solverIters / _maxCcd`，`physics.stats().maxCcdSubsteps` 改为读 `_maxCcd`；实测 `world.numSolverIterations` 可外写 3 ✓ |
+| 灯光预算 `EC_LIGHT_BUDGET` | 按画质限制激活点光数量：`cpu 0 / low 4 / medium 7 / high 11 / ultra 15`；`_scanLights` 遍历整棵场景树（不看 `visible`，兼容 CPU 档 cpufast 已把灯 `visible=false` 的情况），维护 `lights.known` 集合、每 300ms 轮转 `_pickLights(near)` 按到玩家距离优先点亮；**只有显式 `userData.ecDyn` 的动态光（枪火等）才排除在预算外** |
+| 画质联动 `setQuality(k)` | `main.js` 的 `applyRender` 末尾调用 `G.ecore.setQuality(k)`；`low/medium/high/ultra` 走托管预算（实测三图 high on=11 / medium on=7 / low on=4，`managed=true`），`cpu` 交回 `cpufast.limitLights` 统一限流（`managed=false, on=0`，切回时先把灯恢复可见再立刻让 cpufast 重新 `scan→limitLights` 到 1 盏） |
+| 贴图 / 材质缓存 | `ecTex(key,w,h,draw,opts)` 程序化 Canvas 贴图缓存、`ecMat(key,make)` 材质缓存、`ecCacheStats()` 统计（三图 `tex 22 / mat 33 / 4.8–5.8MB`）、`ecDisposeCache()` 释放 |
+| 渲染统计 `render()` | 包装 `engine.render`，采集 `renderer.info`：`frames / calls / tris / points / programs / geometries / textures / renderMs / physicsSteps / solver / ccd / solverChanges`；`text()` 输出一行 HUD 摘要，`updateCullHud` 追加显示（F10 HUD） |
+| 接线 | `main.js`：`import { EngineCore }`；boot 中 `G.ecore = new EngineCore(G); G.physics = new Physics(); await G.ecore.initPhysics(G.physics)`；`G.perf.rebase()` 之后 `G.ecore.attachSystems()`；帧循环 `G.ecore.stepPhysics(dt)` / `G.ecore.frame(now, dt)` / `G.ecore.render()`；`applyRender` 调 `G.ecore.setQuality(k)` |
+
+**三图 EngineCore 实测（`__CS3D.ecore.info()`）**
+
+| 指标 | ⚓ 星港 | 🚀 航天基地 | 🌫 雾隐岛 |
+|---|---|---|---|
+| 审计碰撞 audited / skipped / registered | 23242 / 67 / 23641 | 23224 / 67 / 23628 | 23265 / 67 / 23670 |
+| 引擎侧 colliders / bodies / ramps（cyl） | 25584 / 1347 / 125（0） | 25571 / 1347 / 129（1） | 25611 / 1345 / 127（4） |
+| 场景点光 total（预算 high） | 73（11） | 74（11） | 82（11） |
+| 画质 high / medium / low / cpu 点亮 | 11 / 7 / 4 / 0 | 11 / 7 / 4 / 0 | 11 / 7 / 4 / 0 |
+| 缓存 tex / mat / texMB | 22 / 33 / 4.9 | 22 / 33 / 4.8 | 22 / 33 / 5.8 |
+| 启动帧渲染 calls / tris | 1099 / 826,838 | 263 / 335,599 | 184 / 40,736 |
+
+### 3. 改动文件
+
+- `public/js/roadpro.js`：**新建**（904 行）。
+- `public/js/engcore.js`：**新建**（281 行）。
+- `public/js/physics.js`：`init` 记 `_maxCcd = 2`；`addStaticBox` 跳过 `_ecSkip` 并按 `_ecMat[b.mat]` 设摩擦 / 弹性；`syncStaticColliders` 同样跳过 `_ecSkip`；`stats().maxCcdSubsteps` 读 `this._maxCcd || 2`。
+- `public/js/mapmgr.js`：import `RoadPro / ROADPRO_VERSION`；`setup` 在 `TerrainPro.build` 之后 `rt.road = RoadPro.build(map, def)`；`info(G)` 追加 `out.road`；`MAP_VERSION = '4.72'`。
+- `public/js/bridge.js`：`belt()` 收集 `map.roadBelts.push({ ax, az, bx, bz, w, mesh })`。
+- `public/js/main.js`：EngineCore 接线（见上表）+ HUD 追加 `G.ecore.text()`。
+- 版本号升 **4.72**：`server.js`（头注 + `VERSION`）· `package.json`（4.72.0 + description）· `package-lock.json` ×2 · `start.js` 兜底 · `electron/main.js`（头注 + `CLIENT_VER`）· `electron/preload.js` · `public/index.html`（版本角标 / 页脚 / 关于段）· `mapmgr.js` · `roadpro.js` · `engcore.js`。
+
+### 4. 无头测试（`/home/user/v472/v472_map.py`，Chromium + SwiftShader / CPU 画质档，三图顺序单跑，均 0 pageerror / 0 console error）
+
+| 地图 | 启动耗时 | 走行（`__walk` 真实按键 W，含 v4.71 建筑门 + 新增道路行走） | 结果 |
+|---|---|---|---|
+| ⚓ 星港 | 241s | 冷链仓库东门、大厅→冷藏库、调度中心北门（含终端提示）、加油站南门 + **road_R1_east（北港大道向东）· road_R4_south（港区西路向南）** | **6 / 6 PASS**，stuckFrames 0 |
+| 🚀 航天基地 | 260s | 7 个 v4.71 建筑门 + **road_C_west（中部横路向西）· road_A_south（东干线向南）** | **9 / 9 PASS**，stuckFrames 0 |
+| 🌫 雾隐岛 | 229s | 岗亭西门、6 间民居、修道院西门+东门、档案馆南门+西门（11 条）+ **road_belt0_town（石板古道进忘川镇过门楼）· road_belt2_archive** | **13 / 13 PASS**，stuckFrames 0 |
+
+- 实拍截图（`v472-screenshots/` 共 18 张，每图 6 张）：`harbor_01_gate_r1 · 02_r1_avenue · 03_junction_r4 · 04_r3_yard · 05_r5_south · 06_w1_cfs`；`space_01_gate_c · 02_c_corridor · 03_a_trunk · 04_b_west · 05_a_north · 06_junction_ca`；`foghold_01_gate · 02_belt0 · 03_town_hub · 04_belt2 · 05_belt1 · 06_belt7`。
+- 过程中修掉的坑：① `nearCut` / `nearIntervals` 语义写反（判断「邻近允许区间」而非「断口」）→ 改为由 `gaps` 补集判断；② 交叉口 band 只在 z 向加 `w/2`（纵向路 x 向宽 0）→ 两向都 ±w/2，星港 `roadLen` 477 → 460.4；③ 招牌共享材质 `matSolid('signm_'+style)` 串图 → 每块牌独立 `signMat`；④ roadpro 灯误标 `userData.ecDyn=true` 不计入预算 → 去掉；⑤ `_scanLights` 原本 `if(!o.visible) return` 导致 CPU 档只扫到 1 盏 → 遍历整棵树 + `lights.known`；⑥ 渲染报错 / 索引候选只在 `c.minX` 首格找容器 → 遍历覆盖的所有格并 `tried` 去重。
+
+### 5. 打包与交付
+
+- 打包：`CS3D-LAN-v4.72.zip` · `CS3D-Client-Windows-x64-v4.72.zip` · `CS3D-Client-Linux-x64-v4.72.zip`，同步 GitHub `zyf375/CS3D` main 并核验（`server.js` `VERSION = '4.72'`）。

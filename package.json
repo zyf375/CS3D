@@ -1,7 +1,7 @@
 {
   "name": "cs3d-lan",
-  "version": "4.71.0",
-  "description": "CS3D · 局域网 3D 反恐精英 v4.71 新地图可进入建筑（zonebld.js）：三张战区地图建筑室内化（雾隐岛 10 栋空心屋 / 星港港务货运站·冷链仓库 / 航天基地 4 栋）+ F 键交互终端系统 ZoneBldSystem + 战利品 / NPC / 灯光 / 程序化屏幕",
+  "version": "4.72.0",
+  "description": "CS3D · 局域网 3D 反恐精英 v4.72 新地图道路细节 2.0 + 统一物理/渲染引擎（roadpro.js / engcore.js）：星港 6 条湿沥青港区路 / 航天基地 4 条混凝土干道 / 雾隐岛 9 条湿石板古道（斑马线·减速带·井盖·水洼·路灯·路名牌·门楼·护栏·防撞柱）+ EngineCore 静态碰撞去重 / 材质摩擦表 / 自适应求解 / 灯光预算 / 贴图材质缓存 / 渲染统计",
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",

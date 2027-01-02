@@ -75,6 +75,7 @@ export class Physics {
     world.timestep = this._step;
     // v4.62：CCD 子步上限 2（高速载具/投掷物防穿墙，同时限制极端帧的 CCD 求解开销）；求解迭代保持默认 4
     try { world.maxCcdSubsteps = 2; this.solverIters = world.numSolverIterations || 4; } catch (e) { this.solverIters = 4; }
+    this._maxCcd = 2;   // v4.72：EngineCore 自适应求解预算读取
     this.world = world;
     this.eventQueue = new RAPIER.EventQueue(true);
 
@@ -145,13 +146,16 @@ export class Physics {
   // 单个静态碰撞盒 → Rapier 世界（幂等：已有 _rcol / dyn / noRapier 直接跳过；退化尺寸标 noRapier 防报错）
   addStaticBox(b) {
     if (!this.world || !this.R || !b) return null;
-    if (b._rcol || b.dyn || b.noRapier) return b._rcol || null;
+    // v4.72：统一物理引擎（engcore）审计出的「被更大静态盒完全包含」的冗余盒不再注册 Rapier
+    if (b._rcol || b.dyn || b.noRapier || b._ecSkip) return b._rcol || null;
     const hx = (b.maxX - b.minX) / 2, hy = (b.maxY - b.minY) / 2, hz = (b.maxZ - b.minZ) / 2;
     if (!(hx > 0.004 && hy > 0.004 && hz > 0.004) || !isFinite(hx + hy + hz)) { b.noRapier = true; return null; }
     const R = this.R;
+    // v4.72：统一静态材质物理表（engcore.EC_STATIC_MAT）—— 缺省 0.80 / 0.05
+    const em = this._ecMat && (this._ecMat[b.mat] || null);
     const cd = R.ColliderDesc.cuboid(hx, hy, hz)
       .setTranslation((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, (b.minZ + b.maxZ) / 2)
-      .setFriction(0.8).setRestitution(0.05);
+      .setFriction(em ? em.f : 0.8).setRestitution(em ? em.r : 0.05);
     const col = this.world.createCollider(cd);
     this.bodyOwner.set(col.handle, { kind: 'static', ref: b });
     b._rcol = col;      // v2.0：记住静态碰撞的 Rapier 句柄（可破坏墙体 / 掩体被摧毁时要移除）
@@ -161,7 +165,7 @@ export class Physics {
   syncStaticColliders() {
     if (!this.world || !this.map) return 0;
     let n = 0;
-    for (const b of this.map.colliders) { if (!b._rcol && !b.dyn && !b.noRapier) { if (this.addStaticBox(b)) n++; } }
+    for (const b of this.map.colliders) { if (!b._rcol && !b.dyn && !b.noRapier && !b._ecSkip) { if (this.addStaticBox(b)) n++; } }
     return n;
   }
 
@@ -747,7 +751,7 @@ export class Physics {
       ragdolls: this.ragdolls.length, severed: this.severed.length, propSleeping: sleeping,
       stepMs: +this._stepMs.toFixed(3), emaMs: +this._emaMs.toFixed(3), stepsLast: this._stepsLast, frames: this._frames,
       loadScale: +this._loadScale.toFixed(2), debrisCap: Math.max(36, Math.round(this._debrisCap * this._loadScale)), casingCap: Math.max(12, Math.round(this._casingCap * this._loadScale)),
-      budgetDrops: this._budgetDrops, solverIters: this.solverIters || 4, maxCcdSubsteps: 2,
+      budgetDrops: this._budgetDrops, solverIters: this.solverIters || 4, maxCcdSubsteps: this._maxCcd || 2,
     };
   }
   update(dt) {

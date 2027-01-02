@@ -14,9 +14,10 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import * as THREE from 'three';
 import { extraSDF } from './bridge.js';
-import TerrainPro, { TERRAIN_VERSION } from './terrainpro.js';   // v4.70：新地图地形系统 2.0（高台 / 台地 / 沙丘 / 积水洼 / 木栈道 / 乱石滩 / 地表贴花）
+import TerrainPro, { TERRAIN_VERSION } from './terrainpro.js';
+import { RoadPro, ROADPRO_VERSION } from './roadpro.js';   // v4.72：新地图道路细节系统（沥青 / 混凝土 / 湿石板路 + 标线 / 贴花 / 路灯 / 护栏 / 路牌）   // v4.70：新地图地形系统 2.0（高台 / 台地 / 沙丘 / 积水洼 / 木栈道 / 乱石滩 / 地表贴花）
 
-export const MAP_VERSION = '4.71';
+export const MAP_VERSION = '4.72';
 const LS_KEY = 'cs3d_map';
 
 /* ══════════════════════════════ 地图注册表 ══════════════════════════════ */
@@ -192,6 +193,8 @@ export const MapManager = {
       out.crates = rt.crates || 0; out.cover = rt.cover || 0; out.vehicles = rt.vehicles || 0; out.posts = rt.posts || 0;
       const tr = G.map && G.map.terrainRt;
       out.terrain = (tr && tr.stats) ? tr.stats : null;
+      const rd = G.map && G.map.roadRt;   // v4.72：道路细节统计
+      if (rd) out.road = Object.assign({ version: ROADPRO_VERSION }, rd.stats);
     }
     // v4.71：新地图可进入建筑 + 交互终端（雾隐岛 / 星港 / 航天；任意地图都可查询）
     const zb = G && G.map && G.map.zbData;
@@ -217,6 +220,7 @@ export const MapManager = {
       };
       const rt = this._buildZone(map, def);
       rt.terrain = TerrainPro.build(map, def);   // v4.70：地形系统 2.0（高台 / 台地 / 沙丘 / 水塘 / 栈道 / 乱石 / 贴花；colliders / rampCols / cylCols 在 physics.init 时统一注册）
+      rt.road = RoadPro.build(map, def);   // v4.72：道路细节系统（在 TerrainPro 之后、physics.init 之前；护栏 / 灯柱 / 路牌碰撞盒同步 addBox）
       G.maprtData = rt;
       map.zoneInfo = rt;
     } else {

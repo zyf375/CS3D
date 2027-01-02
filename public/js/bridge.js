@@ -288,6 +288,9 @@ export function buildBridge(map) {
     const belt = (ax, az, bx, bz, w, mat = M.stoneWet) => {
       const L = Math.hypot(bx - ax, bz - az), m = new THREE.Mesh(new THREE.PlaneGeometry(L, w), mat);
       m.rotation.x = -Math.PI / 2; m.rotation.z = -Math.atan2(bz - az, bx - ax); m.position.set((ax + bx) / 2, 0.03, (az + bz) / 2); g.add(m);
+      if (!map.roadBelts) map.roadBelts = [];   // v4.72：记录雾隐岛石板路条带（RoadPro 在其上铺细节层）
+      map.roadBelts.push({ ax, az, bx, bz, w, mesh: m });
+      return m;
     };
     belt(990, -262, 1040, -222, 6); belt(1040, -222, 1118, -392, 5); belt(1040, -222, 1258, -232, 5);
     belt(1258, -232, 1245, -334, 5); belt(1245, -334, 1245, -362, 8);

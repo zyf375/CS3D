@@ -10,6 +10,7 @@ import { Hud } from './hud.js';
 import { Net } from './net.js';
 import { P2PManager } from './p2p.js';   // v3.2：P2P 直连网络层（WebRTC DataChannel · 房间信令）
 import { Physics } from './physics.js';
+import { EngineCore } from './engcore.js';   // v4.72：统一物理 / 渲染引擎管理层（静态碰撞去重 · 材质摩擦表 · 自适应求解 · 灯光预算 · 渲染统计）
 import { WEAPONS, WEAPON_IDS } from './weapons.js';
 import { ItemSystem } from './items.js';
 import { ROLES, ROLE_ORDER, DEFAULT_ROLE } from './roles.js';
@@ -107,6 +108,7 @@ function applyRender(key, opts = {}) {
   if (G.cyber && G.cyber.setLite) G.cyber.setLite(k === 'cpu');
   if (G.effects && G.effects.setLite) G.effects.setLite(k === 'cpu');
   if (G.perf) G.perf.rebase();   // v4.58：渲染加速 3.0 —— 换画质档后重算覆盖层（分辨率 / 阴影间隔 / 视距 / LOD 倍率 / 自动降档）
+  if (G.ecore) G.ecore.setQuality(k);   // v4.72：统一物理 / 渲染引擎 —— 物理预算 + 静态灯光预算 + 求解预算随画质档统一切换
   syncGpuBar();
   if (G._tuneRefresh) G._tuneRefresh();
   if (!opts.silent && G.active && G.hud) G.hud.notify(k === 'cpu' ? '⚡ 已切到 CPU 极速档（软件渲染 · 5~10+ FPS）' : `🖥 已切到 GPU 渲染 · 画质：${QUALITY_LABEL[k]}`, 'info');
@@ -544,8 +546,9 @@ async function boot() {
   G.sfx = new Sfx();
 
   await step(78, '初始化 Rapier3D 真实物理引擎（刚体世界 · 胶囊角色控制器 · 关节布娃娃）…');
+  G.ecore = new EngineCore(G);   // v4.72：统一物理 / 渲染引擎管理层（auditColliders 去重 → physics.init → 材质摩擦表 / 预算）
   G.physics = new Physics();
-  await G.physics.init(engine.scene, G.map);
+  await G.ecore.initPhysics(G.physics);
   G.map._physics = G.physics;   // v4.50：此后所有 map.addBox 自动注册进 Rapier 物理世界（玩家 ↔ NPC 碰撞数据统一）
   G.physics.onBounce = (g, speed) => G.sfx.spatial('bounce', g.pos.x, g.pos.y, g.pos.z, { vol: Math.min(1, 0.25 + speed / 9), maxDist: 45 });
   G.physics.onPropImpact = (pr, speed) => {
@@ -758,6 +761,7 @@ async function boot() {
   /* —— v4.58：渲染加速 3.0 · 性能总管（自适应帧率降档）+ 全能参数台（34 项实时参数） —— */
   G.perf = new PerfGovernor(G, { onChange: () => { if (G._tuneRefresh) G._tuneRefresh(); } });
   G.perf.rebase();
+  G.ecore.attachSystems();   // v4.72：静态灯光登记 + 首次灯光预算（cpu 档交回 cpufast）
   G.tune = initTunables(G);
   G.tune.applyAll();
   G.toggleCullHud = toggleCullHud;
@@ -2286,7 +2290,7 @@ function frame(now) {
     if (G.speedo && cad2) G.speedo.update(dt2, t);       // v4.40：载具速率表（km/h / 速度弧 / 挡位 / 转速 / 油门刹车手刹 / 氮气瓶）
     if (cad2 && G.projectiles) G.projectiles.update(dt2, t);   // v4.30：弹射物引擎（火箭弹 / 榴弹 推进 · 重力 · 跳弹 · 引信 · 命中起爆）
     if (cad2 && G.hazard) G.hazard.update(dt2, t);   // v4.31：燃烧（火格蔓延 / 燃料 / 可燃物 / 油桶殉爆）+ 爆炸连锁队列
-    if (cpuQ ? cad3 : cad2) G.physics.update(cpuQ ? dt3 : dt2);   // Rapier 固定步长 1/60 求解（v4.36：CPU 档 1/3 频，单次 41ms 是剩余 JS 最大头）
+    if (cpuQ ? cad3 : cad2) G.ecore.stepPhysics(cpuQ ? dt3 : dt2);   // v4.72：统一物理步进（Rapier 固定步长 1/60 + 自适应求解预算）
     if (G.vehfx && cad2) G.vehfx.update(dt2, t);   // v4.41：载具加速动画（俯仰/侧倾/氮气火焰/轮胎烟/镜头 FOV），必须在 physics.update 之后（物理四元数已刷新）
     if (cad2) G.items.update(dt2, t);         // 搜刮容器标记旋转 + 最近容器检测 + 单人容器刷新
     if (G.trade && cad3) G.trade.update(dt3);   // v4.13：NPC 货摊补货 + 交易面板按钮状态刷新
@@ -2341,13 +2345,14 @@ function frame(now) {
     }
   }
   if (G.cpu) G.cpu.frame();                        // v4.22：CPU 档材质同步 / 点光限流 / 新物体自动降级
+  if (G.ecore) G.ecore.frame(now, dt);             // v4.72：统一引擎每帧维护（静态灯光预算轮转）
   if (G.fast) G.fast.frame(dt);                    // v4.22：角色 LOD / 可破坏件与小物件视距剔除
   if (G.cull) G.cull.frame(G.engine.camera, dt);   // v4.20：视锥 + 距离剔除（只渲染可能可见的）
   // v4.28：首页（未进入对局）背景画面隔帧渲染，省一半 GPU / CPU；对局中或画质测速时每帧渲染
   const benchOn = _bench.on;
   let _doRender = G.active || benchOn || (_fc & 1) === 0;
   if (_doRender && G.perf && !benchOn && !G.perf.shouldRender(now)) _doRender = false;   // v4.58：帧率上限（跳帧渲染，逻辑不跳）
-  if (_doRender) G.engine.render();
+  if (_doRender) G.ecore.render();   // v4.72：统一渲染帧（engine.render + draw call / 面数 / 程序数统计）
   if (G.cull) { G.cull.afterRender(); updateCullHud(now); }
   if (G.perf && settingsOpen() && now - (G._tuneStatT || 0) > 400) {   // 设置页参数台顶部的实时状态行
     G._tuneStatT = now; const ts = $('tune-status'); if (ts && !$('tune-pane')?.classList.contains('hidden')) ts.textContent = G.perf.text();
@@ -2373,6 +2378,7 @@ function updateCullHud(now) {
     + ' · 阴影 ' + (G.engine && G.engine.sun && G.engine.sun.castShadow ? '开/每 ' + (G.engine._shadowEvery || 1) + ' 帧' : '关')
     + ' · 后期 ' + (G.engine.usePost ? '开' : '关') + ' · 比 ' + (G.engine.renderInfo ? G.engine.renderInfo().dpr : '?') + '×'
     + '\n显卡：' + (((G.gpu && G.gpu.name) || '') ? String(G.gpu.name).slice(0, 68) : '未知') + ' · ' + ((G.gpu && G.gpu.tier) || 'soft')
+    + (G.ecore ? '\n' + G.ecore.text() : '')
     + (G.perf ? '\n' + G.perf.text() : '');
 }
 // 调试/自动化测试钩子：手动推进一帧（无头浏览器里 rAF 可能不触发）
