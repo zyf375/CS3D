@@ -55,6 +55,8 @@ import { C4System } from './c4.js';                // v3.7：C4 爆破系统（�
 import { HazardSystem } from './hazard.js';        // v4.31：燃烧 / 爆炸 / 打碎 统一危险系统（火格蔓延 · 预设爆炸 · 破片 · 连锁 · 裂痕）
 import { buildCoastPro } from './coastpro.js';   // v4.11：周边地标 2.0（岬角 / 离岛 / 远海岛屿群 / 海上设施）
 import { buildCyberpunk } from './cyberpunk.js';   // v4.9：赛博朋克城市层（霓虹灯带 / 错落楼冠 / 全息招牌 / 天轨车流 / 霓虹雨 / 双语路牌 / 导视光柱）
+import { PerfGovernor, PERF_INFO, PERF_PRESETS, PERF_PRESET_LIST } from './perf.js';   // v4.58：渲染加速 3.0 · 性能总管
+import { initTunables, TUNE_INFO, TUNE_GROUPS, TUNE_PRESETS } from './tunables.js';     // v4.58：全能参数台
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('game');
@@ -72,6 +74,7 @@ const G = {
   mode: 'classic', tomb: null, trench: null, story: null,   // v2.6：玩法模式（classic/tomb/trench/solo/story）
   p2p: null, p2pWanted: true, netPanelOpen: false, netHudT: 0,   // v3.2：P2P 直连 / 网络面板
   spec: false, spectator: null,                                   // v3.3：观战模式（spec 席位 + 观战相机）
+  perf: null, tune: null, netHz: 20, _cullHudWanted: false,       // v4.58：性能总管 / 全能参数台 / 状态上报频率
 };
 
 /* ══════════════════════ v4.28：GPU 渲染 / 首页画质调整（顶部渲染条 + 实测帧率自动选档） ══════════════════════ */
@@ -97,7 +100,9 @@ function applyRender(key, opts = {}) {
   // v4.36：CPU 档关闭全屏雨丝 / 浮尘粒子（每帧 2 个全屏透明叠加层在软件渲染里很贵）
   if (G.cyber && G.cyber.setLite) G.cyber.setLite(k === 'cpu');
   if (G.effects && G.effects.setLite) G.effects.setLite(k === 'cpu');
+  if (G.perf) G.perf.rebase();   // v4.58：渲染加速 3.0 —— 换画质档后重算覆盖层（分辨率 / 阴影间隔 / 视距 / LOD 倍率 / 自动降档）
   syncGpuBar();
+  if (G._tuneRefresh) G._tuneRefresh();
   if (!opts.silent && G.active && G.hud) G.hud.notify(k === 'cpu' ? '⚡ 已切到 CPU 极速档（软件渲染 · 5~10+ FPS）' : `🖥 已切到 GPU 渲染 · 画质：${QUALITY_LABEL[k]}`, 'info');
 }
 
@@ -194,6 +199,7 @@ function openSettings(tab) {
   page.classList.remove('hidden');
   switchSettingsTab(tab || 'render');
   syncGpuBar();
+  if (G._tuneRefresh) G._tuneRefresh();
 }
 function closeSettings() { const page = $('settings-page'); if (page) page.classList.add('hidden'); }
 const settingsOpen = () => { const p = $('settings-page'); return !!(p && !p.classList.contains('hidden')); };
@@ -245,6 +251,8 @@ function resetSettings() {
   G.stunWanted = false; LS.set('stun', false); const sc = $('stun-check'); if (sc) sc.checked = false;
   if (G.p2p) G.p2p.setStun(false);
   const sp = $('spec-check'); if (sp) sp.checked = false;
+  if (G.tune) G.tune.reset();   // v4.58：全能参数台也一起回默认
+  if (G._tuneRefresh) G._tuneRefresh();
   const tip = $('bench-tip'); if (tip) tip.textContent = '已恢复默认设置（昵称 / 房间 / 存档已保留）';
 }
 function setupSettings() {
@@ -262,11 +270,208 @@ function setupSettings() {
   document.querySelectorAll('#st-nav button').forEach((b) => b.addEventListener('click', () => switchSettingsTab(b.dataset.tab)));
   const fovInp = $('fov-input'); if (fovInp) fovInp.addEventListener('input', (e) => applyFov(e.target.value));
   const fpsCk = $('showfps-check'); if (fpsCk) fpsCk.addEventListener('change', () => applyShowFps(fpsCk.checked));
+  buildTunePane();   // v4.58：全能参数台（性能 / 画面 / 界面 / 声音 / 联机 全量参数）
   // Esc：优先关闭设置页（捕获阶段拦截，避免同时触发游戏内 Esc 释放鼠标等逻辑）
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && settingsOpen()) { e.stopImmediatePropagation(); e.preventDefault(); closeSettings(); }
   }, true);
   setMenuView('home');
+}
+
+/* ══════════════════════ v4.58：全能参数台 UI（设置页「🎛 参数」页签） ══════════════════════ */
+let _tuneRows = {};        // id → { row, ctl, valEl }
+function _tuneFmt(t, v) {
+  if (t.fmt) return t.fmt(v);
+  if (t.type === 'check') return v ? '开' : '关';
+  if (t.type === 'select') { const o = (t.opts || []).find((x) => String(x[0]) === String(v)); return o ? o[1] : String(v); }
+  if (t.type === 'range') return (typeof v === 'number' ? (Math.abs(v) < 1 && t.step < 0.01 ? (+v).toFixed(4) : (t.step < 0.01 ? (+v).toFixed(3) : (+v).toFixed(2))) : v) + (t.unit ? ' ' + t.unit : '');
+  return String(v);
+}
+function _buildTuneRow(t) {
+  const row = document.createElement('div'); row.className = 'tune-row'; row.dataset.id = t.id;
+  row.dataset.search = (t.label + ' ' + (t.hint || '') + ' ' + t.id).toLowerCase();
+  const lbl = document.createElement('div'); lbl.className = 'tune-lbl';
+  lbl.innerHTML = `<b>${t.label}</b>${t.hint ? `<em>${t.hint}</em>` : ''}`;
+  const ctlBox = document.createElement('div'); ctlBox.className = 'tune-ctl';
+  const valEl = document.createElement('span'); valEl.className = 'tune-val';
+  let ctl;
+  const cur = G.tune.get(t.id);
+  if (t.type === 'range') {
+    ctl = document.createElement('input'); ctl.type = 'range'; ctl.min = t.min; ctl.max = t.max; ctl.step = t.step; ctl.value = cur;
+    ctl.addEventListener('input', () => {
+      const v = +ctl.value; valEl.textContent = _tuneFmt(t, v); row.classList.add('changed');
+      clearTimeout(row._t); row._t = setTimeout(() => G.tune.set(t.id, v), 45);
+    });
+  } else if (t.type === 'check') {
+    ctl = document.createElement('input'); ctl.type = 'checkbox'; ctl.checked = !!cur;
+    ctl.addEventListener('change', () => { G.tune.set(t.id, ctl.checked); valEl.textContent = _tuneFmt(t, ctl.checked); row.classList.add('changed'); });
+  } else {
+    ctl = document.createElement('select');
+    for (const [v, txt] of (t.opts || [])) { const o = document.createElement('option'); o.value = v; o.textContent = txt; ctl.appendChild(o); }
+    ctl.value = cur;
+    ctl.addEventListener('change', () => {
+      const v = (t.type === 'select' && (t.opts || []).length && typeof (t.opts[0][0]) === 'number') ? +ctl.value : ctl.value;
+      G.tune.set(t.id, v); valEl.textContent = _tuneFmt(t, v); row.classList.add('changed');
+    });
+  }
+  valEl.textContent = _tuneFmt(t, cur);
+  ctlBox.appendChild(ctl); ctlBox.appendChild(valEl);
+  row.appendChild(lbl); row.appendChild(ctlBox);
+  _tuneRows[t.id] = { row, ctl, valEl, t };
+  return row;
+}
+function _tuneRefresh() {
+  if (!G.tune) return;
+  for (const id of Object.keys(_tuneRows)) {
+    const r = _tuneRows[id]; if (!r) continue;
+    const v = G.tune.get(id);
+    if (r.t.type === 'check') r.ctl.checked = !!v; else r.ctl.value = v;
+    r.valEl.textContent = _tuneFmt(r.t, v);
+  }
+  const ts = $('tune-status'); if (ts && G.perf) ts.textContent = G.perf.text();
+  const cnt = $('tune-count'); if (cnt) cnt.textContent = `共 ${G.tune.list.length} 项参数 · 已自定义 ${G.tune.changedCount()} 项`;
+  document.querySelectorAll('.tune-preset').forEach((b) => b.classList.toggle('on', false));
+}
+function buildTunePane() {
+  const host = $('tune-body'); if (!host || !G.tune) return;
+  host.innerHTML = ''; _tuneRows = {};
+  // 预设按钮行
+  const pre = document.createElement('div'); pre.className = 'tune-presets';
+  for (const p of TUNE_PRESETS) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'tune-preset'; b.textContent = p.label;
+    b.addEventListener('click', () => {
+      G.tune.applyPreset(p.key); _tuneRefresh();
+      document.querySelectorAll('.tune-preset').forEach((x) => x.classList.toggle('on', x === b));
+      if (G.hud) G.hud.notify(`已应用参数预设：${p.label}`, 'info');
+    });
+    pre.appendChild(b);
+  }
+  const rb = document.createElement('button'); rb.type = 'button'; rb.className = 'tune-preset danger'; rb.textContent = '↺ 恢复全部默认';
+  rb.addEventListener('click', () => { G.tune.reset(); _tuneRefresh(); if (G.hud) G.hud.notify('全能参数台已恢复全部默认', 'info'); });
+  pre.appendChild(rb);
+  host.appendChild(pre);
+  // 搜索框
+  const srch = document.createElement('input'); srch.id = 'tune-search'; srch.type = 'search'; srch.placeholder = '🔍 搜索参数（如：阴影 / 分辨率 / 雷达 / 视距 / 帧率 / 联机）…';
+  srch.addEventListener('input', () => {
+    const q = srch.value.trim().toLowerCase();
+    for (const id of Object.keys(_tuneRows)) {
+      const r = _tuneRows[id]; r.row.classList.toggle('hidden', !!q && !r.row.dataset.search.includes(q));
+    }
+    host.querySelectorAll('.tune-group').forEach((g) => {
+      const any = [...g.querySelectorAll('.tune-row')].some((r) => !r.classList.contains('hidden'));
+      g.classList.toggle('hidden', !!q && !any);
+    });
+  });
+  host.appendChild(srch);
+  // 分组
+  for (const g of TUNE_GROUPS) {
+    const items = G.tune.list.filter((t) => t.group === g.id);
+    const sec = document.createElement('section'); sec.className = 'tune-group';
+    const h = document.createElement('h5'); h.textContent = `${g.name} · ${items.length} 项`; sec.appendChild(h);
+    for (const t of items) sec.appendChild(_buildTuneRow(t));
+    host.appendChild(sec);
+  }
+  const foot = document.createElement('div'); foot.className = 'tune-foot';
+  foot.innerHTML = '💡 所有参数改动立即生效并自动保存在本机；鼠标灵敏度 / 视野 / 载具速率 / 主音量 / P2P 在「操作与声音」页签。';
+  host.appendChild(foot);
+  G._tuneRefresh = _tuneRefresh;
+  _tuneRefresh();
+}
+
+/* ══════════════════════ v4.58：联机暂停面板（改名 / 换队 / 转职 / 成员 / 请求平衡） ══════════════════════ */
+function mpSend(obj) {
+  if (G.net && G.net.connected) { try { G.net.send(obj); return true; } catch (e) {} }
+  if (G.hud) G.hud.notify('未连接服务器，操作未发送', 'warn');
+  return false;
+}
+function refreshPauseMp() {
+  const box = $('pause-mp'); if (!box) return;
+  const on = !!(G.active && !G.solo && !G.spec && G.net);
+  box.classList.toggle('hidden', !on);
+  if (!on) return;
+  const roster = G._roster || [];
+  const me = roster.find((p) => p.id === G.myId);
+  if (me) { if (me.team && me.team !== 'SPEC') G.team = me.team; if (me.name) G.myName = me.name; }
+  const team = (me && me.team) || G.team;
+  const pend = (me && me.pendingTeam) || '';
+  const inp = $('pm-name'); if (inp) { inp.value = ''; inp.placeholder = `当前：${G.myName || ''}（新昵称 ≤12 字）`; }
+  document.querySelectorAll('#pm-teams button').forEach((b) => {
+    const t = b.dataset.team;
+    b.classList.toggle('on', t === team && !pend);
+    b.classList.toggle('pend', t === pend);
+    b.classList.toggle('dim', t !== team && t !== pend);
+  });
+  const tip = $('pm-team-tip');
+  const alive = !!(G.player && G.player.alive);
+  if (tip) {
+    if (pend) tip.textContent = `⏳ 已预约 → ${pend === 'T' ? '恐怖分子 T' : '反恐精英 CT'}（阵亡重生 / 下一局生效）· 再点一次本方阵营可取消`;
+    else if (G.phase === 'live' && alive) tip.textContent = '回合进行中：换队从阵亡重生 / 下一局起生效（立即改扣命，不瞬移）';
+    else tip.textContent = '现在换队立即生效（手动选边后不再被自动平衡搬走）';
+  }
+  const rolesBox = $('pm-roles');
+  if (rolesBox) {
+    const roleOk = (G.phase === 'waiting' || G.phase === 'end' || !alive);
+    const cur = (me && me.role) || (G.player && G.player.role) || DEFAULT_ROLE;
+    rolesBox.querySelectorAll('button').forEach((b) => {
+      b.classList.toggle('on', b.dataset.role === cur);
+      b.disabled = !roleOk;
+      b.title = roleOk ? '点击转职' : '只能在等待期 / 结算期 / 阵亡等待重生时转职';
+    });
+    const rt = $('pm-role-tip');
+    if (rt) rt.textContent = roleOk ? '点击即转职（立即生效）' : '存活对局中不能转职 · 阵亡重生后或下一局可转';
+  }
+  const pc = $('pm-count');
+  if (pc) { const tN = roster.filter((q) => q.team === 'T').length, cN = roster.filter((q) => q.team === 'CT').length; pc.textContent = `T ${tN} : ${cN} CT`; }
+  const info = $('pm-room-info');
+  if (info) {
+    const mi = (typeof MODE_INFO !== 'undefined' && MODE_INFO[G.mode]) ? MODE_INFO[G.mode] : null;
+    const rtt = (G.net && G.net.rtt) ? Math.round(G.net.rtt) + 'ms' : '—';
+    info.textContent = `房间 ${G.hud.roomId || '?'} · ${mi ? mi.icon + ' ' + mi.name : G.mode} · ${G.phase === 'live' ? '对战中' : G.phase === 'end' ? '结算中' : '等待中'} · RTT ${rtt} · ${roster.length} 人`;
+  }
+  const list = $('pm-members');
+  if (list) {
+    const arr = roster.slice().sort((a, b) => (a.team === b.team ? (b.score - a.score) : (a.team === 'T' ? -1 : 1)));
+    list.innerHTML = arr.map((p) => {
+      const rd = ROLES[p.role] || ROLES[DEFAULT_ROLE] || {};
+      const cls = p.team === 'T' ? 'tm-t' : 'tm-ct';
+      const self = p.id === G.myId ? ' self' : '';
+      const tags = (p.bot ? ' 🤖' : '') + (p.auto && p.id !== G.myId ? ' <i class="pm-tag auto">自动分配</i>' : '') + (p.pendingTeam ? ` <i class="pm-tag pend">→${p.pendingTeam}</i>` : '') + (!p.alive && p.id !== G.myId ? ` <i class="pm-tag dead">阵亡${p.respawnIn ? ' ' + p.respawnIn + 's' : ''}</i>` : '');
+      return `<div class="pm-member${self}"><span class="pm-tm ${cls}">${p.team}</span><span class="pm-mn">${escHtml ? escHtml(p.name) : p.name}</span><span class="pm-mr">${rd.icon || ''} ${rd.name || p.role || ''}</span><span class="pm-mk">${p.kills || 0}/${p.deaths || 0}</span>${tags}</div>`;
+    }).join('');
+  }
+}
+function setupPauseMp() {
+  const box = $('pause-mp'); if (!box) return;
+  // 职业按钮
+  const rolesBox = $('pm-roles');
+  if (rolesBox && !rolesBox.children.length) {
+    for (const id of ROLE_ORDER) {
+      const rd = ROLES[id]; if (!rd) continue;
+      const b = document.createElement('button'); b.type = 'button'; b.dataset.role = id; b.className = 'pm-role';
+      b.innerHTML = `${rd.icon} ${rd.name}`;
+      b.addEventListener('click', () => { if (b.disabled) return; mpSend({ t: 'role', role: id }); });
+      rolesBox.appendChild(b);
+    }
+  }
+  // 阵营按钮
+  document.querySelectorAll('#pm-teams button').forEach((b) => {
+    b.addEventListener('click', () => {
+      const t = b.dataset.team;
+      const me = (G._roster || []).find((p) => p.id === G.myId);
+      if (me && me.team === t && me.pendingTeam) { mpSend({ t: 'team', team: t }); return; }   // 点本方 = 取消预约
+      mpSend({ t: 'team', team: t });
+    });
+  });
+  const ap = $('pm-name-apply');
+  if (ap) ap.addEventListener('click', () => {
+    const inp = $('pm-name'); const nm = (inp && inp.value || '').trim().replace(/[<>\r\n]/g, '').slice(0, 12);
+    if (!nm) { if (G.hud) G.hud.notify('请输入新昵称（1–12 字）', 'warn'); if (inp) inp.focus(); return; }
+    if (nm === G.myName) { if (G.hud) G.hud.notify('新昵称与当前相同', 'info'); return; }
+    if (mpSend({ t: 'rename', name: nm }) && inp) inp.value = '';
+  });
+  const ni = $('pm-name'); if (ni) ni.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (ap) ap.click(); } });
+  const bal = $('pm-balance');
+  if (bal) bal.addEventListener('click', () => { if (mpSend({ t: 'balance' })) { if (G.hud) G.hud.notify('已请求服务器按智能方案重新平衡人数', 'info'); } });
 }
 
 /* ══════════════════════════ 启动 ══════════════════════════ */
@@ -475,6 +680,13 @@ async function boot() {
   G.cpu = new CpuFast(G); G.cpu.setEnabled(quality === 'cpu');   // v4.22：CPU 极速档自动降级材质 / 限流点光
   G.fast = new FastWorld(G);   // v4.22：极速世界（首帧 applyStatic：静态合批 / 角色 LOD / 视距剔除）
   applyRender(G.quality, { silent: true });   // v4.36：把角色/行人距离 LOD、雨丝/浮尘精简开关按当前画质档同步到 remote / npcs / cyber / effects
+  /* —— v4.58：渲染加速 3.0 · 性能总管（自适应帧率降档）+ 全能参数台（40 项实时参数） —— */
+  G.perf = new PerfGovernor(G, { onChange: () => { if (G._tuneRefresh) G._tuneRefresh(); } });
+  G.perf.rebase();
+  G.tune = initTunables(G);
+  G.tune.applyAll();
+  G.toggleCullHud = toggleCullHud;
+  if (G._cullHudWanted && typeof _cullHudOn !== 'undefined' && !_cullHudOn) toggleCullHud();
   G.hud.c4 = G.c4;
   G.vehicles.police = G.police;      // 撞人 → reportCrime('runover')
   // v1.6：联机时本地通缉等级变化 → 上报服务器（服务器再广播给全房间，所有客户端的警察都会追捕被通缉的玩家）
@@ -515,6 +727,7 @@ async function boot() {
 
   bindMenu();
   setupSettings();   // v4.37：设置页 + 主菜单视图切换
+  setupPauseMp();    // v4.58：联机暂停面板（改名 / 换队 / 转职 / 成员列表 / 请求平衡）
   bindPointer();
   G.hud.onBuyToggle = (open) => {
     if (open) { if (document.pointerLockElement) document.exitPointerLock(); }
@@ -892,6 +1105,7 @@ function showPause(title, sub) {
     else if (G.spec) { st.textContent = '👁 观战模式'; st.className = 'pause-state off'; }
     else { st.textContent = '联机对战 · 不存档'; st.className = 'pause-state off'; }
   }
+  refreshPauseMp();   // v4.58：联机暂停面板（改名 / 换队 / 转职 / 成员列表）
   el.classList.remove('hidden');
 }
 function hidePause() { $('pause-overlay').classList.add('hidden'); }
@@ -1284,6 +1498,19 @@ function wireNet(net) {
   net.on('roster', (m) => {
     G.hud.setRoster(m.players);
     G._roster = m.players || [];   // v4.24：缓存名单（运行中开关 P2P 时用它重建）
+    // v4.58：同步自己的阵营 / 昵称（暂停面板换队、改名、被服务器智能平衡搬队后立即反映到本地）
+    if (G.myId) {
+      const me = G._roster.find((q) => q.id === G.myId);
+      if (me) {
+        if (me.team && me.team !== 'SPEC' && me.team !== G.team) {
+          G.team = me.team; G.hud.myTeam = me.team;
+          if (G.player) G.player.team = me.team;
+          try { G.remote.setLocalTeam(me.team); } catch (e) {}
+        }
+        if (me.name && me.name !== G.myName) { G.myName = me.name; const ni = $('name-input'); if (ni) ni.value = me.name; }
+      }
+    }
+    refreshPauseMp();
     if (G.p2p) G.p2p.updateRoster(m.players);   // v3.2：玩家进出 → 建立 / 关闭 P2P 直连
     const ids = new Set(m.players.map(p => p.id));
     for (const p of m.players) if (p.id !== G.myId) G.remote.upsert(p.id, p);
@@ -1293,6 +1520,13 @@ function wireNet(net) {
     }
     for (const p of m.players) if (p.id !== G.myId) G.police.setRemoteWanted(p.id, p.wanted || 0);
   });
+  // v4.58：暂停面板 —— 改名成功 / 服务器智能平衡通知
+  net.on('renamed', (m) => {
+    G.myName = m.name; const ni = $('name-input'); if (ni) ni.value = m.name; LS.set('name', m.name);
+    if (G.hud) G.hud.notify(`✏ 已改名为「${m.name}」`, 'info');
+    refreshPauseMp();
+  });
+  net.on('balance', () => { refreshPauseMp(); });
   // v1.6：服务器广播的通缉等级（全房间可见 → 每个人的本地警力都会去追捕被通缉的玩家）
   net.on('wanted', (m) => {
     if (m.id === G.myId) return;
@@ -1638,7 +1872,7 @@ function sendState() {
  *     🩺 网络诊断 · 🔄 重建 P2P · 🔌 重连服务器 · 📋 复制报告 · P2P 开/关（运行中热切换）
  */
 function netQualityInfo(net) {
-  const q = net.connected ? net.quality() : 'offline';
+  const q = (net && net.connected && typeof net.quality === 'function') ? net.quality() : 'offline';
   const map = { good: ['优秀', '#6dff9c'], fair: ['一般', '#ffc23d'], poor: ['差', '#ff5d5d'], offline: ['离线', '#ff5d5d'] };
   return { q, label: map[q][0], color: map[q][1] };
 }
@@ -1782,6 +2016,7 @@ function bindNetUi() {
 
 function frame(now) {
   requestAnimationFrame(frame);
+  if (G.perf) G.perf.frame(now);                         // v4.58：性能总管 —— 真实帧间隔 EMA → 自动升降档（仅改渲染参数，不跳逻辑）
   const cpuQ = G.quality === 'cpu';                      // v4.22：CPU 极速档（分频更新重逻辑）
   const dt = Math.min(cpuQ ? 0.2 : 0.05, Math.max(0.0001, (now - G.last) / 1000));
   G.last = now;
@@ -1812,7 +2047,7 @@ function frame(now) {
     }
     if (!G.solo) {
       stateSent += dt;
-      if (stateSent >= 0.05) { stateSent = 0; sendState(); }
+      if (stateSent >= 1 / (G.netHz || 20)) { stateSent = 0; sendState(); }   // v4.58：上报频率可调（默认 20Hz，参数台 5–30Hz）
     }
     if (G.police && (cpuQ ? cad3 : cad2)) G.police.update(cpuQ ? dt3 : dt2, t);   // 警力：寻路 / 巡逻 / 追捕 / 枪战 / 通缉衰减（先于 remote.update 应用坐标）；v4.36 CPU 档 1/3 频
     G.remote.update(dt, now, G.player.pos, G.player.yaw, t);
@@ -1878,8 +2113,13 @@ function frame(now) {
   if (G.cull) G.cull.frame(G.engine.camera, dt);   // v4.20：视锥 + 距离剔除（只渲染可能可见的）
   // v4.28：首页（未进入对局）背景画面隔帧渲染，省一半 GPU / CPU；对局中或画质测速时每帧渲染
   const benchOn = _bench.on;
-  if (G.active || benchOn || (_fc & 1) === 0) G.engine.render();
+  let _doRender = G.active || benchOn || (_fc & 1) === 0;
+  if (_doRender && G.perf && !benchOn && !G.perf.shouldRender(now)) _doRender = false;   // v4.58：帧率上限（跳帧渲染，逻辑不跳）
+  if (_doRender) G.engine.render();
   if (G.cull) { G.cull.afterRender(); updateCullHud(now); }
+  if (G.perf && settingsOpen() && now - (G._tuneStatT || 0) > 400) {   // 设置页参数台顶部的实时状态行
+    G._tuneStatT = now; const ts = $('tune-status'); if (ts && !$('tune-pane')?.classList.contains('hidden')) ts.textContent = G.perf.text();
+  }
   if (benchOn) _benchTick(now);                    // v4.28：首页「实测帧率 · 自动选画质」采样
 }
 // v4.20：F10 渲染面板（剔除块数 / 隐藏条目 / draw call / 三角面 / FPS / 自适应分辨率）
@@ -1900,10 +2140,18 @@ function updateCullHud(now) {
     + '\n渲染：' + (G.quality === 'cpu' ? 'CPU 极速（软件渲染）' : 'GPU 渲染 · 画质 ' + (QUALITY_LABEL[G.quality] || G.quality))
     + ' · 阴影 ' + (G.engine && G.engine.sun && G.engine.sun.castShadow ? '开/每 ' + (G.engine._shadowEvery || 1) + ' 帧' : '关')
     + ' · 后期 ' + (G.engine.usePost ? '开' : '关') + ' · 比 ' + (G.engine.renderInfo ? G.engine.renderInfo().dpr : '?') + '×'
-    + '\n显卡：' + (((G.gpu && G.gpu.name) || '') ? String(G.gpu.name).slice(0, 68) : '未知') + ' · ' + ((G.gpu && G.gpu.tier) || 'soft');
+    + '\n显卡：' + (((G.gpu && G.gpu.name) || '') ? String(G.gpu.name).slice(0, 68) : '未知') + ' · ' + ((G.gpu && G.gpu.tier) || 'soft')
+    + (G.perf ? '\n' + G.perf.text() : '');
 }
 // 调试/自动化测试钩子：手动推进一帧（无头浏览器里 rAF 可能不触发）
 G._tick = () => { try { frame(performance.now()); } catch (e) { console.error(e); } };
+// v4.58：界面钩子（无头测试 / 截图用：暂停面板、参数台、设置页）
+G._ui = {
+  showPause: (a, b) => showPause(a || '已暂停', b || ''), hidePause: () => hidePause(), refreshPauseMp: () => refreshPauseMp(),
+  refreshTune: () => { if (G._tuneRefresh) G._tuneRefresh(); }, buildTunePane: () => buildTunePane(),
+  openSettings: (t) => openSettings(t || 'render'), closeSettings: () => closeSettings(), switchSettingsTab: (t) => switchSettingsTab(t),
+  toggleCullHud: () => toggleCullHud(), perfPreset: (k) => { if (G.perf) G.perf.setPreset(k); if (G._tuneRefresh) G._tuneRefresh(); },
+};
 
 boot().catch((e) => {
   console.error(e);

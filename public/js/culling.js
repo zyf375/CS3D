@@ -31,6 +31,10 @@ export class CullSystem {
     this._v = new THREE.Vector3();
     this.enabled = true;
     this.distScale = 1;           // 由画质设定：low 0.55 / medium 0.75 / high 1.0 / ultra 1.25
+    this.baseDistScale = 1;       // v4.58：画质原始视距系数
+    this.distMul = 1;             // v4.58：PerfGovernor / 参数台叠加的视距倍率
+    this.resMul = 1;              // v4.58：PerfGovernor / 参数台叠加的内部渲染分辨率倍率
+    this.autoRes = true;          // v4.58：自带自适应分辨率开关（PerfGovernor 接管时关闭）
     this.baseDist = 560;          // 分块实例的距离上限（× distScale）
     this.dynDist = 320;           // 动态条目缺省距离上限（× distScale）
     this._frameN = 0;
@@ -178,8 +182,20 @@ export class CullSystem {
   setQuality(key) {
     const q = this.engine.constructor && this.engine.qualityKey;
     const s = { cpu: 0.22, low: 0.55, medium: 0.75, high: 1.0, ultra: 1.25 }[q] || 1.0;   // v4.22：CPU 档视距；v4.36：0.30 → 0.22（配合更浓的雾，远景不再画）
-    this.distScale = s;
-    this.stats.distScale = s;
+    this.baseDistScale = s;
+    this.distScale = s * (this.distMul || 1);
+    this.stats.distScale = this.distScale;
+  }
+
+  /* ═══════════════ v4.58：外部视距 / 分辨率倍率（PerfGovernor · 全能参数台） ═══════════════ */
+  setDistMul(m) {
+    this.distMul = Math.max(0.1, Math.min(2.5, +m || 1));
+    this.distScale = (this.baseDistScale || 1) * this.distMul;
+    this.stats.distScale = this.distScale;
+  }
+  setRes(mul) {
+    this.resMul = Math.max(0.25, Math.min(2, +mul || 1));
+    this._applyRes();
   }
 
   /* ═══════════════ ④ 每帧剔除 ═══════════════ */
@@ -216,7 +232,7 @@ export class CullSystem {
     this.stats.hidden = hidden; this.stats.visible = this.entries.length - hidden; this.stats.cullFrames++;
 
     // 自适应分辨率（只降不轻易升；2 秒评估一次）—— CPU 极速档固定 dpr 0.5，不自适应（避免反复 setSize 重建帧缓冲的尖峰）
-    if (this.engine.qualityKey !== 'cpu' && dt > 0 && dt < 0.5) {
+    if (this.autoRes && this.engine.qualityKey !== 'cpu' && dt > 0 && dt < 0.5) {
       this._resT += dt; this._ftAvg = this._ftAvg * 0.92 + dt * 0.08;
       if (this._resT > 1.6) {
         this._resT = 0;
@@ -233,10 +249,10 @@ export class CullSystem {
   _applyRes() {
     const eng = this.engine, q = eng.constructor;
     const targetDpr = Math.min(window.devicePixelRatio || 1, { cpu: 0.4, low: 1, medium: 1, high: 1.5, ultra: 2 }[eng.qualityKey] || 1);
-    const dpr = Math.max(eng.qualityKey === 'cpu' ? 0.3 : 0.5, targetDpr * this._resScale);
+    const dpr = Math.max(0.22, targetDpr * this._resScale * (this.resMul || 1));   // v4.58：下限 0.22（PerfGovernor 自动降档可低至 480×270 级别）
     eng.renderer.setPixelRatio(dpr);
     if (eng.composer) { eng.composer.setPixelRatio(dpr); eng.composer.setSize(eng.width, eng.height); }
-    this.stats.resScale = Math.round(this._resScale * 100) / 100;
+    this.stats.resScale = Math.round(this._resScale * (this.resMul || 1) * 100) / 100;
     this.stats.dpr = Math.round(dpr * 100) / 100;
   }
   // 渲染后采集 renderer.info（draw call / 三角面数）

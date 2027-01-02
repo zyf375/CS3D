@@ -12,6 +12,7 @@
  *  - v4.22：CPU 极速渲染 —— engine.js detectGPU() 自动识别软件渲染并默认切到 cpu 画质档；新建 public/js/cpufast.js（Standard/Phong → Lambert 降级、点光限流 3 盏、扫描跳过不可见子树）；新建 public/js/fastworld.js（静态合批按 40m 格子烘成顶点色大网格 + 大地图三角按格拆块 + 角色远近 LOD 替身（远景单网格、原模型移出场景图）+ 动态刚体道具融成单网格 + 可破坏墙件碎后重烘 + 小物件组/可破坏件/上层楼体距离与视锥剔除）；main.js 主循环在 cpu 档对重逻辑分频（2/3 帧一次，累加 dt）；culling.js cpu 档关闭自适应分辨率**
  *  - v4.23：毒品 / 戒断系统 + 掺毒假药 + CT 补偿 —— status.js 新增 high_coke / high_meth / high_heroin / withdraw / nausea 与 DRUGS 表；items.js 新增可卡因 / 冰毒 / 海洛因 / 纳洛酮 / 掺毒止痛药（按阵营显示：T 识破 ⚠，CT 伪装成普通止痛药），T 产业楼室内加黑帮补给柜；player.js 毒瘾窗口 / 戒断到期（恶心 · 眩晕 · 掉血）· 复吸缓解 · CT 制式火力（伤害 +15% / 射速 +10% / 备弹 +40%）；copbuddy.js CT 城内警力支援（按 J 呼叫巡警跟班，最多 4 名）
  *  - v4.35：换弹动作与人物动作大升级 —— 第一人称新增 reloadanim.js（双臂持枪 + 按枪型分阶段换弹：步枪/狙击/冲锋枪/手枪抽匣→取新匣→推入→拍匣底→拉栓/套筒；霰弹逐发装填 + 泵动；RPG 装火箭弹；M79 折管装 40mm 榴弹；双持手枪下压交替；弹匣为真独立模型并从枪身弹出掉落；切枪旋转、冲刺倾枪、横移侧倾、蹲姿内收、落地缓冲）· 第三人称人物动作 2.0（remote.js _animateChar：基于位移速度的步态步频/摆腿/髋部起伏/躯干反向扭转/冲刺腾空摆臂，冲刺前倾、蹲姿、腾空/落地缓冲、换弹（flags bit5 左手摸匣→装匣→拉栓 + 枪身倾斜下压）、瞄准（bit6 双臂收拢）、开枪后坐 onShot()、转向侧倾、待机呼吸、头部随俯仰；server.js flags 掩码 0x3f→0x7f）
+ *  - v4.58：渲染加速 3.0 + 全能参数台 + 联机分配与暂停面板 2.0 —— 新建 public/js/perf.js（PerfGovernor：帧时间 EMA 自动降/升档：内部渲染分辨率缩放 → 阴影刷新间隔 → 视距倍率 → 关 AO/SMAA/泛光/后期；手动覆盖 resScale/shadowEvery/distMul/lodMul/fpsLimit；引擎覆盖层 shadows/posts/fog/far）+ public/js/tunables.js（40+ 项实时参数：性能 / 画面 / 启动 / 操控 / 声音 / 界面 / 联机，全部存本机并即时生效）+ 服务器智能分配（按人数 → 战力 → 职业结构给「自动」玩家选边，开局自动平衡人数差 ≥2 的一方把人少的队补上，手动换队不再被自动平衡搬走）+ 暂停面板联机区（改名 / 换队（存活时预约，阵亡或下一局生效）/ 转职 / 房间成员列表 / 请求平衡）。
  *  - v4.57：全城房间陈设 2.0 + 市民外观 3.0 —— 新建 public/js/roomdress.js（buildRoomDress → m.roomdress：扫描塔楼 136 间 + 市政 11 间 + 医院 11 间共 158 间功能房，逐间探测四面实墙空段、避开门洞/已有碰撞盒/搜刮点/NPC 站位，按房型主题池摆入 727 件功能家具——饮水机/茶水柜/打印复印机/碎纸机/白板/书架/储物柜/保险柜/保管箱柜/药品推车/输液架/轮椅/氧气瓶/医疗废物桶/屏风/服务器机柜/UPS/工具车/托盘货架/哑铃架/瑜伽垫筐/零食柜/实验台/微波炉柜/行李架/落地灯/沙发/长凳/衣帽架/伞架/电风扇/冰箱/排队柱/纸箱堆/灭火器/绿植等 38 种程序化模型；每间房 +1 个可搜刮容器（m.lootSpots 前缀 rd_，156 个）、+ 地毯 86 块 + 挂钟 158 只；按材质合批 45 个 Mesh / 40.3 万三角面，碰撞盒 noRapier=true。public/js/remote.js 市民外观 3.0：新增 _citizenWardrobeHead（渔夫帽/空顶遮阳帽/贝雷帽/针织毛线帽/口罩/头戴式耳机/围巾）与 _citizenWardrobeBody（双肩背包/斜挎包/单肩托特包/前置腰包/折叠挂伞/腰侧双联工具包）按造型 key 哈希稳定分配，poseNpcArms 新增 takeaway（外带杯）/ umbrella（长柄伞）/ parcel（抱快递箱）三种手部姿态。map.js 在 cityscape 之后调用 buildRoomDress(this)。
  *  - v4.56：城市布局 5.0 + 载具外观 2.0 —— 新建 public/js/cityscape.js（路名体系：内城 5 横 5 纵 + 内环四路；45 个信号路口 43 块双向路名牌（绿底白字 + 英文 + 方向箭头）；内环 20 个出入口蓝底指路牌（3 行目的地 + 箭头 + 距离）；明珠大道 / 滨海大道中央隔离护栏 25 段 160m（立柱 + 双横梁 + 反光片，分段避让路口与车辆）；内城 25 路口 168 枚进口道地面导向箭头（左转 / 直行，按行驶方向旋转）；全部物件先净空校验 108 碰撞盒）；载具外观 2.0：skybridge.js AI 车流重做 3 种车身（三厢轿车 / SUV / 两厢小车）× 7 色（轮眉 / 门缝 / 把手 / 后视镜 / 牌照 / 轮毂 / 日行灯 / 贯穿尾灯）；vehicles.js 轮毂 / 卡钳按车种着色（RIM_STYLE 9 种）；fastworld.js 保护 AI 车流不参与静态合批（修复车模被烘进静态块的问题）
  *  - v4.55：天桥网络 + 城市交通系统 2.0 —— 新建 public/js/skybridge.js（9 座造型各异的人行天桥：钢桁架 / 帆塔斜拉 / 钢拱 / 玻璃廊桥 / 观景塔梯 / 风雨廊桥 / 无障碍坡道 / 钢箱梁下穿高架 / 悬索；每座 = 桥面 + 护栏 + 两端楼梯或坡道 + 桥名牌 + 搜刮点 + 站立 NPC + 桥面行人路线 + 小地图雷达条；45 个路口协同信号灯（内城 5×5 + 环路 20 个，28s 两相位 + 东西 2.7s/街 绿波带，540 颗灯泡 1 次实例化绘制）；14 辆 AI 地面车流（右侧车道、红灯停 / 黄灯判断 / 跟车保距 / 礼让玩家 / 路口随机转向）；main.js 主循环接线 m.traffic.update；map.js 在 buildMunicipal 之后调用 buildSkybridges）
@@ -98,7 +99,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { LanDiscovery, lanIPs, lanInfos, lanBroadcasts } = require('./lan-discovery');
 
-const VERSION = '4.57';
+const VERSION = '4.58';
 const PORT = parseInt(process.env.PORT || '8090', 10);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const TICK_MS = 50;               // 20Hz 逻辑帧
@@ -334,6 +335,9 @@ const rooms = new Map();
 
 function newId() { return crypto.randomBytes(6).toString('hex'); }
 
+/* v4.58：智能分配用的单人战力（击杀权重最高 + 得分） */
+function teamPower(q) { return 1 + (q.kills | 0) * 1.5 + (q.score | 0) * 0.5; }
+
 class Room {
   constructor(id) {
     this.id = id;
@@ -536,6 +540,8 @@ class Room {
         resumed: !!p.resumed,                                                                        // v3.2：本局续接席位进来的
         lives: p.lives === undefined ? LIVES_PER_PLAYER : p.lives,                                   // v2.3：剩余命数
         respawnIn: (!p.alive && p.respawnAt) ? Math.max(0, Math.ceil((p.respawnAt - Date.now()) / 1000)) : 0,
+        auto: p.auto !== false,                                                                      // v4.58：自动分配（可被智能平衡搬队）
+        pendingTeam: p.pendingTeam || '',                                                            // v4.58：预约换队（阵亡 / 下一局生效）
         charms: Array.isArray(p.charms) ? p.charms : [],                                              // v3.5：佩戴的徽章（v4.7：最多 2 枚）
       });
     }
@@ -587,6 +593,11 @@ class Room {
     this.winnerName = '';
     this.c4Reset();   // v3.7：新的一局 → 清掉上一局 C4
     this.hzones = [];   // v4.0：清空上一局残留火区 / 毒气 / 烟雾
+    // v4.58：新一局生效的预约换队 + 智能平衡（只动人少那队的「自动」玩家，手动选边的不动）
+    let _pend = [];
+    for (const p of this.players.values()) if (!p.spec && p.pendingTeam) { p.team = p.pendingTeam; p.pendingTeam = null; p.auto = false; _pend.push(p); this.saveSeat(p); }
+    if (_pend.length) this.broadcast({ t: 'sys', text: `🔄 预约换队生效：${_pend.map(q => `${q.name}→${q.team === 'T' ? 'T' : 'CT'}`).join('、')}` });
+    this.autoBalance();
     this.assignSpawns();
     for (const p of this.players.values()) {
       if (p.spec) continue;   // v3.3：观战者不参加回合
@@ -707,6 +718,13 @@ class Room {
     p.respawnAt = 0;
     p.alive = true;
     p.hp = MAX_HP;
+    // v4.58：预约换队 —— 阵亡重生时生效（换到目标阵营并被分配到新队出生点）
+    if (p.pendingTeam && (p.pendingTeam === 'T' || p.pendingTeam === 'CT')) {
+      const nt = p.pendingTeam; p.pendingTeam = null; p.team = nt; p.auto = false;
+      this.assignSpawns(); this.saveSeat(p);
+      this.broadcast({ t: 'sys', text: `🔄 ${p.name} 换队生效 → ${nt === 'T' ? '恐怖分子 T' : '反恐精英 CT'}` });
+      this.broadcast({ t: 'roster', players: this.roster() });
+    }
     p.limbDmg = {}; p.severed = {};   // v3.9：重生恢复被打断的手脚（客户端 resetBody / spawnAt 同步清空）
     p.status = {}; p.lastAttacker = 0; p.lastHurtAt = 0; p.stSyncAt = 0;   // v4.0：重生清空状态
     if (p.spec) return;
@@ -735,6 +753,70 @@ class Room {
     let n = 0;
     for (const p of this.players.values()) if (p.team === team) n++;
     return n;
+  }
+
+  /* ══════════════ v4.58：联机智能分配方案 ══════════════
+   *   入房「自动」→ 按 人数差 → 战力差（击杀 + 得分）→ 职业结构（缺的职业优先）三层打分选边；
+   *   开局 / 主动请求平衡时：人多的一队（差 ≥2）里把「自动」玩家（战力最低者优先）调去人少的一队；
+   *   手动选过阵营的玩家（auto=false）永远不会被自动平衡搬走。 */
+  teamStats() {
+    const st = { T: { n: 0, power: 0, roles: {} }, CT: { n: 0, power: 0, roles: {} }, spec: 0 };
+    for (const p of this.players.values()) {
+      if (p.spec) { st.spec++; continue; }
+      const s = st[p.team]; if (!s) continue;
+      s.n++; s.power += teamPower(p);
+      s.roles[p.role || DEFAULT_ROLE] = (s.roles[p.role || DEFAULT_ROLE] || 0) + 1;
+    }
+    return st;
+  }
+  pickSmartTeam(pw, role) {
+    const st = this.teamStats();
+    const scoreOf = (team) => {
+      const me = st[team], other = st[team === 'T' ? 'CT' : 'T'];
+      const dn = Math.abs((me.n + 1) - other.n);            // 人数平衡最重要
+      const dp = Math.abs((me.power + pw) - other.power);   // 战力其次
+      const need = me.roles[role] ? 1 : 0;                  // 本队还没有这个职业 → 优先补位
+      return dn * 100 + dp * 4 + need * 6 + me.n * 0.5;
+    };
+    const sT = scoreOf('T'), sCT = scoreOf('CT');
+    if (Math.abs(sT - sCT) < 0.001) return Math.random() < 0.5 ? 'T' : 'CT';
+    return sT < sCT ? 'T' : 'CT';
+  }
+  autoBalance(opts = {}) {
+    const moved = [];
+    for (let iter = 0; iter < 6; iter++) {
+      const st = this.teamStats();
+      const diff = st.T.n - st.CT.n;
+      if (Math.abs(diff) < 2) break;
+      const big = diff > 0 ? 'T' : 'CT', small = diff > 0 ? 'CT' : 'T';
+      const cands = [...this.players.values()].filter(q => !q.spec && q.team === big && q.auto !== false && !q.pendingTeam);
+      if (!cands.length) break;
+      cands.sort((a, b) => teamPower(a) - teamPower(b));
+      const q = cands[0];
+      q.team = small; q.pendingTeam = null; q.auto = true;
+      this.saveSeat(q);
+      moved.push(q);
+    }
+    if (!moved.length) return moved;
+    this.assignSpawns();
+    if (this.phase === 'live') {
+      for (const q of moved) {
+        if (!q.alive) continue;
+        // 回合进行中：被调队的玩家原地重新部署（4 秒后在新队出生点复活，不扣命）
+        q.alive = false; q.hp = 0; q.respawnAt = Date.now() + 4000;
+        this.send(q, { t: 'dead', respawnIn: 4, lives: q.lives, switched: q.team });
+      }
+    } else if (this.phase === 'waiting') {
+      for (const q of moved) if (q.alive) {
+        this.send(q, { t: 'spawn', x: q.spawn.x, y: q.spawn.y, z: q.spawn.z, yaw: q.spawn.yaw, reset: true, round: this.round, phase: this.phase, armor: q.armor, helmet: q.helmet, lives: q.lives });
+      }
+    }
+    const names = moved.map(q => `${q.name}→${q.team === 'T' ? 'T' : 'CT'}`).join('、');
+    this.broadcast({ t: 'sys', text: `⚖ 智能分配：${names} 调到人少的一方（保持两队人数 / 战力均衡）` });
+    this.broadcast({ t: 'roster', players: this.roster() });
+    this.broadcast({ t: 'balance', moved: moved.map(q => ({ id: q.id, name: q.name, team: q.team })) });
+    console.log(`[room ${this.id}] ⚖ 智能平衡：${names}`);
+    return moved;
   }
 
   // v3.7：C4 每 tick 处理 —— 拆弹完成 / 拆弹者离开或死亡则取消 / 到点引爆
@@ -981,11 +1063,14 @@ function handleJoin(ws, msg) {
   const resume = !!(seat && seat.round === room.round);
   let team = msg.team === 'T' || msg.team === 'CT' ? msg.team : null;
   if (resume && (seat.team === 'T' || seat.team === 'CT')) team = seat.team;
-  if (!team) team = room.teamCount('T') <= room.teamCount('CT') ? 'T' : 'CT';
+  const wantRole = (resume && ROLE_WEAPONS[seat.role]) ? seat.role : (ROLE_WEAPONS[msg.role] ? msg.role : DEFAULT_ROLE);
+  const isAutoTeam = !team;                                     // v4.58：没选阵营 / 选了「自动」→ 走智能分配
+  if (!team) team = room.pickSmartTeam((resume ? teamPower({ kills: seat.kills, score: seat.score }) : 1), wantRole);   // v4.58：人数 → 战力 → 职业结构智能选边
   const pid = (resume && seat.pId && !room.players.has(seat.pId)) ? seat.pId : newId();
   const p = {
     id: pid, ws, name: sanitizeName(msg.name), team, room,
-    role: (resume && ROLE_WEAPONS[seat.role]) ? seat.role : (ROLE_WEAPONS[msg.role] ? msg.role : DEFAULT_ROLE),
+    auto: resume ? false : isAutoTeam, pendingTeam: '',     // v4.58：自动分配标记（手动选边的不参与自动平衡）
+    role: wantRole,
     hp: MAX_HP, armor: resume ? (seat.armor | 0) : 0, helmet: resume ? !!seat.helmet : false,
     alive: true, money: resume ? Math.max(0, seat.money | 0) : START_MONEY,
     kills: resume ? Math.max(0, seat.kills | 0) : 0, deaths: resume ? Math.max(0, seat.deaths | 0) : 0, score: resume ? (seat.score | 0) : 0,
@@ -1012,7 +1097,7 @@ function handleJoin(ws, msg) {
     room.broadcast({ t: 'sys', text: `${p.name} 重新进入房间（续接第 ${room.round} 局 · 剩余 ${p.lives} 条命 · $${p.money}）` });
     console.log(`[room ${room.id}] ↻ ${p.name} 续接席位（ip ${ip} · 第 ${room.round} 局 · 剩余 ${p.lives} 条命 · $${p.money}）`);
   } else {
-    room.broadcast({ t: 'sys', text: `${p.name} 加入了房间（${team === 'T' ? '恐怖分子' : '反恐精英'} · ${ROLE_NAMES[p.role]} · ${modeName(room.mode)}）` });
+    room.broadcast({ t: 'sys', text: `${p.name} 加入了房间（${team === 'T' ? '恐怖分子' : '反恐精英'}${isAutoTeam ? ' · 智能分配' : ''} · ${ROLE_NAMES[p.role]} · ${modeName(room.mode)}）` });
   }
 
   // 已有对局进行中：直接给新玩家分配出生点
@@ -1042,6 +1127,7 @@ function handleJoin(ws, msg) {
     room.broadcast({ t: 'roster', players: room.roster() });
   }
   if (!alreadyRunning) {
+    if (!isAutoTeam) { room.autoBalance(); room.broadcast({ t: 'roster', players: room.roster() }); }   // v4.58：手动选边导致人数失衡时，把「自动」玩家补到人少的一方
     if (room.players.size < 2) room.send(p, { t: 'sys', text: '等待其他玩家加入…（至少需要 2 人，且 T / CT 双方都有玩家；聊天框输入 /t 或 /ct 可换阵营）' });
     else if (room.teamCount('T') === 0 || room.teamCount('CT') === 0) room.broadcast({ t: 'sys', text: '需要 T 和 CT 双方各至少 1 人才能开始回合（聊天框输入 /t 或 /ct 切换阵营）' });
   }
@@ -1086,7 +1172,7 @@ function onMessage(ws, raw) {
   p.lastSeen = Date.now();
 
   // v3.3：观战者只允许 聊天 / ping / 离开（state / hit / buy / build / boxDrop / lootState / p2p / rtc 等全部忽略）
-  if (p.spec && msg.t !== 'chat' && msg.t !== 'ping' && msg.t !== 'leave') return;
+  if (p.spec && msg.t !== 'chat' && msg.t !== 'ping' && msg.t !== 'leave' && msg.t !== 'rename') return;   // v4.58：观战者也能改名
 
   switch (msg.t) {
     case 'state': {
@@ -1526,15 +1612,26 @@ function onMessage(ws, raw) {
         room.send(p, { t: 'sys', text: '观战者不能换队 / 转职 / 搬人（可以聊天；输入 /room 新房间号 可换去别的房间观战）' });
         return;
       }
-      if ((cmd === '/t' || cmd === '/ct') && (room.phase === 'waiting' || room.phase === 'end' || !p.alive)) {
+      if (cmd === '/t' || cmd === '/ct') {
         const nt = cmd === '/t' ? 'T' : 'CT';
-        if (p.team !== nt) {
-          p.team = nt;
-          room.assignSpawns();
-          room.broadcast({ t: 'roster', players: room.roster() });
-          room.broadcast({ t: 'sys', text: `${p.name} 切换到了${nt === 'T' ? '恐怖分子 T' : '反恐精英 CT'}` });
-          if (p.alive) room.send(p, { t: 'spawn', x: p.spawn.x, y: p.spawn.y, z: p.spawn.z, yaw: p.spawn.yaw, reset: true, round: room.round, phase: room.phase });
+        if (p.team !== nt) {   // v4.58：存活时预约换队（阵亡重生 / 下一局生效），其余情况立即生效
+          p.auto = false; p.pendingTeam = '';
+          if (room.phase === 'waiting' || room.phase === 'end' || !p.alive) {
+            p.team = nt;
+            room.assignSpawns();
+            room.broadcast({ t: 'roster', players: room.roster() });
+            room.broadcast({ t: 'sys', text: `${p.name} 切换到了${nt === 'T' ? '恐怖分子 T' : '反恐精英 CT'}` });
+            if (p.alive) room.send(p, { t: 'spawn', x: p.spawn.x, y: p.spawn.y, z: p.spawn.z, yaw: p.spawn.yaw, reset: true, round: room.round, phase: room.phase });
+          } else {
+            p.pendingTeam = nt;
+            room.send(p, { t: 'sys', text: `已预约换队 → ${nt === 'T' ? '恐怖分子 T' : '反恐精英 CT'}（阵亡重生或下一局生效；再输一次 /撤换 可取消）` });
+            room.broadcast({ t: 'roster', players: room.roster() });
+          }
         }
+        return;
+      }
+      if (cmd === '/撤换' || cmd === '/cancel') {
+        if (p.pendingTeam) { p.pendingTeam = ''; room.send(p, { t: 'sys', text: '已取消预约换队' }); room.broadcast({ t: 'roster', players: room.roster() }); }
         return;
       }
       // v3.2：/room <新房间> 自己换房间；/move <玩家名> <新房间> 由服务器把某个玩家移到别的房间
@@ -1645,12 +1742,58 @@ function onMessage(ws, raw) {
       break;
     }
     case 'team': {
-      // v2.3：仅允许在等待期 / 阵亡等待重生时换队（活着时换队会瞬移，禁止）
-      if ((room.phase === 'waiting' || !p.alive) && (msg.team === 'T' || msg.team === 'CT') && msg.team !== p.team) {
-        p.team = msg.team;
+      // v4.58：暂停面板换队 —— 等待期 / 结算期 / 阵亡时立即生效；回合进行中且存活 → 预约换队（阵亡重生或下一局生效）
+      const nt = msg.team === 'T' || msg.team === 'CT' ? msg.team : null;
+      if (!nt) return;
+      p.auto = false;                                   // 手动换队 → 不再参与自动平衡
+      if (nt === p.team) { p.pendingTeam = ''; room.broadcast({ t: 'roster', players: room.roster() }); return; }
+      if (room.phase === 'waiting' || room.phase === 'end' || !p.alive) {
+        p.team = nt; p.pendingTeam = '';
         room.assignSpawns();
+        room.saveSeat(p);
+        room.broadcast({ t: 'roster', players: room.roster() });
+        room.broadcast({ t: 'sys', text: `🔄 ${p.name} 换队 → ${nt === 'T' ? '恐怖分子 T' : '反恐精英 CT'}` });
+        if (p.alive && room.phase !== 'end') room.send(p, { t: 'spawn', x: p.spawn.x, y: p.spawn.y, z: p.spawn.z, yaw: p.spawn.yaw, reset: true, round: room.round, phase: room.phase, armor: p.armor, helmet: p.helmet, lives: p.lives });
+      } else {
+        p.pendingTeam = nt;
+        room.send(p, { t: 'sys', text: `已预约换队 → ${nt === 'T' ? '恐怖分子 T' : '反恐精英 CT'}（你阵亡重生或下一局开始时生效）` });
         room.broadcast({ t: 'roster', players: room.roster() });
       }
+      break;
+    }
+    // ══════════ v4.58：暂停面板联机功能 —— 改名 / 转职 / 请求平衡 ══════════
+    case 'rename': {
+      let nm = sanitizeName(String(msg.name || '').replace(/[\u3000]/g, ' ').trim().slice(0, 12));
+      const taken = new Set([...room.players.values()].filter(x => x !== p).map(x => x.name));
+      if (taken.has(nm)) { let i = 2; while (taken.has(nm.slice(0, 11) + i)) i++; nm = nm.slice(0, 11) + i; }
+      if (!nm || nm === p.name) { room.broadcast({ t: 'roster', players: room.roster() }); break; }
+      const oldN = p.name; p.name = nm;
+      room.saveSeat(p);
+      if (room.boxes) for (const b of room.boxes.values()) if (b.owner === oldN) b.owner = nm;
+      if (Array.isArray(room.relics)) for (const r of room.relics) if (r.carrier === p.id) r.carrierName = nm;
+      room.broadcast({ t: 'roster', players: room.roster() });
+      room.broadcast({ t: 'sys', text: `✏ ${oldN} 改名为 ${nm}` });
+      room.send(p, { t: 'renamed', name: nm, old: oldN, team: p.team, pendingTeam: p.pendingTeam || '' });
+      break;
+    }
+    case 'role': {
+      const rid = String(msg.role || '').toLowerCase();
+      if (!ROLE_WEAPONS[rid]) { room.send(p, { t: 'sys', text: `可选职业：${Object.keys(ROLE_WEAPONS).join(' / ')}` }); return; }
+      if (room.phase !== 'waiting' && room.phase !== 'end' && p.alive) { room.send(p, { t: 'sys', text: '只能在等待期或阵亡等待重生时转职（存活时可在暂停面板改名 / 预约换队）' }); return; }
+      if (p.role === rid) { room.send(p, { t: 'reroll', role: rid }); return; }
+      p.role = rid;
+      room.saveSeat(p);
+      room.broadcast({ t: 'roster', players: room.roster() });
+      room.broadcast({ t: 'sys', text: `🎖 ${p.name} 转职为 ${ROLE_NAMES[rid]}` });
+      room.send(p, { t: 'reroll', role: rid });
+      break;
+    }
+    case 'balance': {
+      const now = Date.now();
+      if (now - (p.lastBalanceAsk || 0) < 8000) { room.send(p, { t: 'sys', text: '平衡请求太频繁，请 8 秒后再试' }); return; }
+      p.lastBalanceAsk = now;
+      const moved = room.autoBalance();
+      if (!moved.length) room.send(p, { t: 'sys', text: '当前两队人数已均衡（差 <2），或人数多的一方都是手动选边的玩家（只有「自动」玩家参与平衡）' });
       break;
     }
     // ══════════ v2.3：门禁门（客户端刷卡成功后上报，服务器校验位置并广播给全房间）══════════

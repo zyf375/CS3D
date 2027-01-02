@@ -117,6 +117,9 @@ export class Engine {
     /* ---------- 后期 ---------- */
     this.composer = null;
     this.post = {};
+    // v4.58：渲染覆盖层 —— 全能参数台 / PerfGovernor 在不改画质档位的前提下单独覆盖阴影 / 后期 / 雾 / 视距（null = 跟随画质档）
+    this.ov = { shadows: null, shadowSize: 0, shadowEvery: 0, post: null, ao: null, aoIntensity: 0, bloom: null, bloomStrength: -1, smaa: null, fog: 0, far: 0, exposure: -1 };
+    this._eff = null;
     this._buildComposer();
     this._applyQuality();
 
@@ -153,38 +156,62 @@ export class Engine {
 
   _applyQuality() {
     const q = QUALITY_PRESETS[this.qualityKey];
+    const ov = this.ov || {};
     const dpr = Math.min(window.devicePixelRatio || 1, q.dpr);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(this.width, this.height, false);
     this.camera.aspect = this.width / this.height;
-    this.camera.updateProjectionMatrix();
 
-    // v4.22：画质档位 → 远裁剪 / 雾密度 / 色调映射（CPU 档关 ACES，省掉逐片元色调映射）
-    this.camera.far = q.far || 1500;
+    // v4.22：画质档位 → 远裁剪 / 雾密度 / 色调映射（CPU 档关 ACES，省掉逐片元色调映射）；v4.58：覆盖层优先
+    const far = ov.far > 0 ? ov.far : (q.far || 1500);
+    const fog = ov.fog > 0 ? ov.fog : (q.fog || 0.0017);
+    this.camera.far = far;
     this.camera.updateProjectionMatrix();
-    if (this.scene.fog) { this.scene.fog.density = q.fog || 0.0017; this._fogDensity = this.scene.fog.density; }
+    if (this.scene.fog) { this.scene.fog.density = fog; this._fogDensity = fog; }
     this.renderer.toneMapping = q.tone === false ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = ov.exposure > 0 ? ov.exposure : 0.95;
     this.isCpuTier = this.qualityKey === 'cpu';
-    this.renderer.shadowMap.enabled = q.shadows;
-    const size = q.shadowSize;
+
+    // 阴影：ov.shadows = null 跟随预设；true / false 强制开 / 关（CPU 档也可强制打开，用软阴影 1024 以上）
+    const shadows = ov.shadows == null ? !!q.shadows : !!ov.shadows;
+    const size = ov.shadowSize > 0 ? ov.shadowSize : (q.shadowSize || 1024);
+    this.renderer.shadowMap.enabled = shadows;
     if (this.sun.shadow.mapSize.x !== size) {
       this.sun.shadow.mapSize.set(size, size);
       if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
-      this.sun.castShadow = q.shadows;
     }
-    this.sun.castShadow = q.shadows;
+    this.sun.castShadow = shadows;
     this.renderer.shadowMap.autoUpdate = false;   // v4.28：手动控制阴影更新（切档时强制刷一次）
     this.renderer.shadowMap.needsUpdate = true;
-    this._forceShadow = true; this._shadowEvery = Math.max(1, q.shadowEvery || 1); this._rf = 0;
+    this._forceShadow = true; this._shadowEvery = Math.max(1, ov.shadowEvery > 0 ? ov.shadowEvery : (q.shadowEvery || 1)); this._rf = 0;
 
+    // 后期链：post 总闸 + 单项覆盖（AO / Bloom / SMAA），关掉任何一项就跳过对应 pass
+    const postOn = ov.post == null ? !!q.post : !!ov.post;
+    const ao = postOn && (ov.ao == null ? !!q.ao : !!ov.ao);
+    const bloomOn = postOn && (ov.bloom == null ? q.bloom > 0 : !!ov.bloom);
+    const bloomStrength = ov.bloomStrength >= 0 ? ov.bloomStrength : (q.bloom || 0.2);
+    const smaa = postOn && (ov.smaa == null ? !!q.smaa : !!ov.smaa);
+    const aoIntensity = ov.aoIntensity > 0 ? ov.aoIntensity : 0.9;
+    this._eff = { shadows, shadowSize: size, shadowEvery: this._shadowEvery, post: postOn, ao, aoIntensity, bloom: bloomOn, bloomStrength, smaa, far, fog };
     if (!this.composer) return;
-    this.post.gtao.enabled = q.ao;
-    this.post.bloom.enabled = q.bloom > 0;
-    this.post.bloom.strength = q.bloom || 0.2;
-    this.post.smaa.enabled = q.smaa;
+    this.post.gtao.enabled = ao;
+    if (this.post.gtao) this.post.gtao.blendIntensity = aoIntensity;
+    this.post.bloom.enabled = bloomOn;
+    this.post.bloom.strength = bloomStrength;
+    this.post.smaa.enabled = smaa;
     this.composer.setPixelRatio(dpr);
     this.composer.setSize(this.width, this.height);
-    this.usePost = q.post;
+    this.usePost = postOn;
+  }
+
+  // v4.58：覆盖层接口（PerfGovernor / 全能参数台用）—— 传 {} 里的 null / 0 / -1 表示跟随画质档
+  setOverrides(o = {}) {
+    Object.assign(this.ov, o);
+    this._applyQuality();
+  }
+  clearOverrides() {
+    this.ov = { shadows: null, shadowSize: 0, shadowEvery: 0, post: null, ao: null, aoIntensity: 0, bloom: null, bloomStrength: -1, smaa: null, fog: 0, far: 0, exposure: -1 };
+    this._applyQuality();
   }
 
   /* v2.1：阴影相机跟随玩家（阴影范围 ±48m 始终罩住玩家附近，否则离开原点后没有影子） */
@@ -206,11 +233,12 @@ export class Engine {
 
   // v4.28：当前渲染模式文本（F10 面板 / 测试用）
   renderInfo() {
-    const q = QUALITY_PRESETS[this.qualityKey] || {};
+    const q = QUALITY_PRESETS[this.qualityKey] || {}, e = this._eff || {};
     return {
       key: this.qualityKey, label: q.label || this.qualityKey, gpuMode: q.gpu === true,
-      shadows: q.shadows === true, shadowEvery: this._shadowEvery || 1, post: this.usePost === true,
-      dpr: Math.round(this.renderer.getPixelRatio() * 100) / 100, far: this.camera.far,
+      shadows: e.shadows === true, shadowEvery: this._shadowEvery || 1, post: this.usePost === true,
+      ao: e.ao === true, bloom: e.bloom === true, smaa: e.smaa === true,
+      dpr: Math.round(this.renderer.getPixelRatio() * 100) / 100, far: this.camera.far, fog: this.scene.fog ? this.scene.fog.density : 0,
       gpuName: (this.gpu && this.gpu.name) || this.gpuName || '', tier: (this.gpu && this.gpu.tier) || 'soft',
     };
   }
@@ -230,8 +258,9 @@ export class Engine {
   }
 
   render() {
-    const rn = this.renderer, q = QUALITY_PRESETS[this.qualityKey];
-    if (q && q.shadows) {
+    const rn = this.renderer;
+    const shadowsOn = this._eff ? this._eff.shadows : !!(QUALITY_PRESETS[this.qualityKey] || {}).shadows;
+    if (shadowsOn) {
       // v4.28：阴影贴图节流 —— 高 / 中档每 2 帧才重算一次阴影（阴影 pass 通常是 GPU 上最贵的一遍），
       //         切档 / 瞬移后由 _forceShadow 立即刷新；极致档每帧刷新
       this._rf = (this._rf | 0) + 1;

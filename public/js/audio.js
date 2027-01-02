@@ -431,7 +431,7 @@ export class Sfx {
     const c = this.ctx;
     const src = c.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true;
     const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 260; f.Q.value = 0.3;
-    const g = c.createGain(); g.gain.value = 0.05;
+    const g = c.createGain(); g.gain.value = (this._ambGain !== undefined ? this._ambGain : 0.05);   // v4.58：环境风声增益可调（参数台）
     const lfo = c.createOscillator(); lfo.frequency.value = 0.11;
     const lfoG = c.createGain(); lfoG.gain.value = 0.025;
     lfo.connect(lfoG); lfoG.connect(g.gain);
@@ -439,5 +439,5 @@ export class Sfx {
     src.start(); lfo.start();
     this._amb = { src, g };
   }
-  setAmbient(v) { if (this._amb) this._amb.g.gain.value = v; }
+  setAmbient(v) { this._ambGain = v; if (this._amb) this._amb.g.gain.value = v; }
 }

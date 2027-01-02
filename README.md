@@ -5807,3 +5807,76 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 | 调试中修掉的问题 | ① 容器放置 0 成功：`bounds` 判定 `rect.z0 < IZ0 + 0.05` 与 `inset 0.04` 冲突导致全部候选被拒 → 容差改 0.012；② 家具先占墙位导致容器只剩 64/158 → 改为容器优先占位（156/158），家具不足 2 件时用 `findAnywhere` 自由位保底（empty 0 · min 2）；③ `cabinetLow` 一处 `b.box(...).valueOf` 笔误（返回 undefined）已删 |
 | 版本号 | 升 4.57（7 处：`server.js` 头注 + `VERSION`、`package.json` version + description、`package-lock.json`×2、`start.js` 兜底、`public/index.html` ver-chip / menu-foot / 关于段落、`electron/main.js` 头注 + `CLIENT_VER`、`electron/preload.js` version） |
 | 实拍 | `v457-screenshots/`：市政办公室 / 医院的诊疗室 / 酒店客房 / 机房 / 走廊 / 市民便装近景等（截图脚本 `/home/user/v457/v457_shots.py`） |
+
+## 八十六、v4.58 渲染加速 3.0 + 全能参数台 + 联机智能分配与暂停面板 2.0
+
+### 一、渲染加速 3.0 —— `public/js/perf.js`（`PerfGovernor` 性能总管）
+
+在 v4.20 剔除系统 + v4.22 CPU 极速档 + v4.36 渲染加速 2.0 之上，再加一层「按真实帧间隔自适应」的帧率稳压器：每帧测量真实 rAF 间隔 EMA（不夹取），约每秒评估一次；帧间隔高于 `1/目标帧率 ×1.16` 就按 8 级阶梯降档（超 2 倍直接跳 2 级），帧率连续富余（< 目标 ×0.70）才逐级回升（每级需连续 2 个富余评估窗、回升后冷却 1 窗，约 2 秒/级，从 7 档回到 0 档约 13 秒，避免临界点抖动）。**只改渲染参数，不跳逻辑。**
+
+| 自动降档等级 | 内部渲染分辨率 | 阴影刷新间隔 | 视距倍率 | 自动关闭的后期项 |
+|---|---|---|---|---|
+| 0 | ×1.00 | 画质原值 | ×1.00 | — |
+| 1 | ×0.90 | 画质原值 | ×1.00 | — |
+| 2 | ×0.82 | +1 帧 | ×1.00 | — |
+| 3 | ×0.76 | +2 帧 | ×1.00 | 关 AO（GTAO） |
+| 4 | ×0.70 | +3 帧 | ×1.00 | 关 SMAA |
+| 5 | ×0.66 | +4 帧 | ×0.88 | — |
+| 6 | ×0.62 | +4 帧 | ×0.88 | 关 Bloom |
+| 7 | ×0.56（不低于 minScale） | +6 帧 | ×0.78 | 关整个后期链（直接 renderer.render） |
+
+- 手动覆盖优先：`resScale`（内部渲染分辨率 0.4–1.5×）/ `shadowEvery`（阴影间隔 1–6 帧）/ `distMul`（视距倍率）/ `lodMul`（角色 / 行人 LOD 倍率）/ `fpsLimit`（帧率上限：`shouldRender` 跳帧渲染，逻辑照常推进）。
+- 新增「底覆盖层」：`engine.js` 新增 `ov` + `setOverrides()/clearOverrides()`，在不改画质档的前提下单独覆盖阴影开关 / 阴影贴图尺寸 / 阴影间隔 / 后期总闸 / AO(+强度) / Bloom(+强度) / SMAA / 雾密度 / 远裁剪 / 曝光，`_eff` 记录当前生效值（F10 / `renderInfo()` 可读）。
+- `culling.js` 新增 `resMul / distMul / autoRes` 与 `setRes()/setDistMul()`；`baseDistScale` 保存画质原始视距系数（PerfGovernor 接管自适应分辨率，`autoRes=false`），`_applyRes()` 下限 0.22、统计 `resScale = _resScale × resMul`。
+- `apply()` 一次把有效值同步到：`engine.setOverrides` → `cull.setRes/setDistMul` → `remote.lodNear2` / `npcs.far2` → `fastworld.tune(cellDist/smallDist/protDist/charNear/charFar)` → `cpu.lightCap + limitLights()` → `cyber/effects.setLite`。
+- `fpsLimit`：`shouldRender(now)` 不足最小帧间隔返回 false，`frame()` 跳过 `engine.render()` 但所有子系统照常 update。
+- 持久化 `localStorage['cs3d_perf']`；`diag()` / `text()` 供 F10 调试面板与无头测试读取。
+
+### 二、全能参数台 —— `public/js/tunables.js` + 设置页「🎛 参数」页签
+
+`TUNABLES` 定义表统一驱动 UI：`{ id, group, label, hint, type(range/check/select), min/max/step/opts, def, get(G), set(G,v) }`，设置页动态渲染出滑块 / 开关 / 下拉 + 当前值 + 提示，**改动 45ms 防抖后立即生效**，全部持久化到 `localStorage['cs3d_tune']`；顶部实时状态行（`G.perf.text()`，每 400ms 刷新）+ 搜索框（按名称 / 提示过滤）+ 4 个一键预设（🚀 流畅优先 / ⚖ 均衡 / 🎨 画质优先 / ⚡ 极限省电）+ ↺ 恢复全部默认。
+
+| 分组 | 参数 |
+|---|---|
+| ⚡ 性能与自动调节（12） | 自动性能调节 · 目标帧率 20–120 · 自动降分辨率下限 0.35–1 · 自动档可关后期 · 自动阴影间隔上限 1–8 · 内部渲染分辨率 0–1.5× · 阴影刷新间隔 0–6 · 视距倍率 0.4–1.5 · 角色/行人 LOD 倍率 0.4–1.5 · 帧率上限（不限/30/45/60/75/90/120/144）· CPU 档点光上限 0–4 · 强制轻量特效 |
+| 🖥 画面渲染（13） | 实时阴影（自动/开/关）· 阴影贴图（自动/1024/2048/4096）· 后期总闸 · GTAO 开关 · AO 强度 0–1.5 · Bloom 开关 · 泛光强度 0–0.8 · SMAA · 雾密度 0–0.006 · 远裁剪 0–1500m · 曝光 0–1.6 · 视锥+距离剔除开关 · 行人 LOD 距离 0–160m（共 13 项 + 强度两项 auto 值） |
+| 🧭 界面与 HUD（7） | 雷达大小 0.7–1.5× · 雷达不透明度 · 准星大小 0.6–1.8× · 准星不透明度 · HUD 整体不透明度 · 聊天字号 0.8–1.5×（均走 CSS 变量 `--radar-scale/--radar-op/--crosshair-scale/--crosshair-op/--hud-op/--chat-scale`）· 性能调试面板（F10）常显 |
+| 🔊 声音（1） | 环境风声增益 0–0.2（`audio.js` 新增 `_ambGain`，`startAmbient` 读取） |
+| 🌐 联机与网络（1） | 状态上报频率 5–30Hz（`main.js` `stateSent >= 1/netHz`，默认 20Hz） |
+
+- 操作类设置（鼠标灵敏度 / 视野 FOV / 载具速率 / 主音量 / P2P / STUN / 帧率角标）仍在其原有「操作与声音 / 联机与网络」页签；`resetSettings()` 同步 `G.tune.reset()`。
+- 调试钩子：`G._ui = { showPause, hidePause, refreshPauseMp, refreshTune, buildTunePane, openSettings, closeSettings, switchSettingsTab, toggleCullHud, perfPreset }`。
+
+### 三、联机智能分配 —— `server.js`
+
+| 项目 | 实现 |
+|---|---|
+| 智能选边 `pickSmartTeam(pw, role)` | 加入时选「自动」→ 按三层打分选边：人数差（×100，权重最高）→ 战力差（单人 `teamPower = 1 + 击杀×1.5 + 得分×0.5`，×4）→ 职业结构（该队还没有你选的职业 ×6，补缺）+ 本队人数 ×0.5；分数相同随机 |
+| `auto` 标记 | 没选阵营（"自动"）= `auto:true`；手动选 T/CT 或手动换队 / 转职后 → `auto:false`，`roster()` 新增 `auto` 与 `pendingTeam` 字段 |
+| 自动平衡 `autoBalance()` | 在「新一局开始」「手动选边者加入导致失衡」「玩家请求平衡」时运行：人数差 ≥2 时从人多一方挑 **auto=true 且战力最低** 的玩家调到人少一方（循环最多 6 次）；对局进行中且该玩家存活 → 原地重新部署（`dead` 4 秒后在新队出生点复活，不扣命）；等待期直接 `spawn` 到新队出生点；广播 `sys`「⚖ 智能分配：…」+ `roster` + `balance`；**手动选边的玩家永远不会被自动搬走** |
+| `team` 消息（暂停面板换队） | 等待期 / 结算期 / 阵亡：立即生效 + `assignSpawns` + `saveSeat` + sys「🔄 换队 →」+ `spawn`；对局中存活：写入 `pendingTeam`（预约），sys 提示；再次选本方阵营（`team === p.team`）清掉预约 |
+| 预约生效 | `respawn()`：阵亡重生前若有 `pendingTeam` → 换队 + `assignSpawns` + `saveSeat` + sys「🔄 换队生效」+ `roster`；`startRound()`：开局前统一生效并广播；聊天 `/t` `/ct` 同样支持预约，新增 `/撤换`（`/cancel`）取消 |
+| `rename` 消息 | `sanitizeName` 清洗 + 截 12 字；重名自动追加序号（`夜鹰NX2`）；更新 `p.name` / `saveSeat` / 掉落盒 `owner` / `roster` / sys「✏ 原名 改名为 新名」；回本人 `renamed {name, old, team, pendingTeam}`；观战者也能改名 |
+| `role` 消息 | 等待期 / 结算期 / 阵亡可转职：校验 `ROLE_WEAPONS` → `p.role` → `saveSeat` → `roster` → sys「🎖 转职为 …」→ 回 `reroll`；存活对局中拒绝并提示；等待期外 `chat /role` 行为不变 |
+| `balance` 消息 | 玩家主动请求智能平衡（8 秒限流）；已均衡或人多一方全是手动玩家时提示无需调整 |
+
+### 四、联机暂停面板 2.0 —— `public/index.html` / `style.css` / `main.js`
+
+`#pause-overlay` 内新增 `#pause-mp`（仅 `G.active && !G.solo && !G.spec && G.net` 显示；单机 / 观战时自动隐藏）：
+
+- **✏ 改名**：输入框 + 「改名」按钮（Enter 提交）→ `{t:'rename'}`；回 `renamed` 后提示并同步本地 `G.myName` / 主菜单昵称框 / `localStorage`。
+- **🔄 换队**：`🔫 恐怖分子 T` / `🛡 反恐精英 CT` 两个按钮，当前方高亮；存活对局中点对方 → 虚线黄色脉冲显示「⏳ 已预约 → CT（阵亡重生 / 下一局生效）」，再点本方取消；提示行实时说明「立即生效 / 预约生效」。
+- **🎖 转职**：`ROLE_ORDER` 全职业按钮（`ROLES[*].icon + name`），点击 `{t:'role'}`；存活对局中全部禁用并给出原因提示（`disabled` + title）。
+- **👥 房间成员**：`#pm-members` 全量名单（按阵营 → 得分排序）：阵营徽章（T 橙 / CT 蓝）、名字（自己高亮描边）、职业图标名、`击杀/阵亡`、标签 `🤖` / `自动分配` / `→CT`（预约）/ `阵亡 Ns`；标题右侧 `T n : m CT` + 房间号 · 玩法 · 阶段 · RTT · 人数。
+- **⚖ 请求智能平衡**：`{t:'balance'}`，服务器 `autoBalance()` 后广播 `balance` → 面板自动刷新。
+- 接线：`showPause()` 末尾调用 `refreshPauseMp()`；`wireNet` `roster` 处理器同步自己的 `team` / `name`（换队 / 改名 / 被智能平衡搬队立即反映到 `G.team / G.player.team / G.remote.setLocalTeam / HUD`）并刷新面板；新增 `net.on('renamed')` 与 `net.on('balance')`。
+
+### 五、测试与回归
+
+| 项目 | 结果 |
+|---|---|
+| 服务器协议测试 `/home/user/v458/v458_srv_test.mjs` | 4 个房间 20 项检查全过：自动选边 4 人 2:2 · welcome auto 标记 · 改名（renamed + 名册 + sys）· 重名去重 `夜鹰NX2` · 存活中禁转职 · 存活中换队 → 预约 pendingTeam 不瞬移 + auto=false · `/撤换` 取消 · 等待期转职 sniper + reroll · 观战改名 · 4 自动 2:2 · 2 手动挤 T 成 4:2 不强行拆 · 请求平衡 → 3:3 且手动玩家不动 · balance 广播 · 已均衡提示 · 自动玩家补人少一方（2:0 → CT）（测试用 `localAddress 127.0.0.x` 避免同 IP 顶号） |
+| 浏览器无头测试 `/home/user/v458/v458_t.py`（真实 Chromium + swiftshader · CPU 档 · 800×450） | **0 pageerror / 0 错误日志**；version=v4.58 · 参数台 34 行 / 5 组 / 5 预设 · 搜索「阴影」6/34 · **34 项全部可写 0 异常** · overrides（后期/AO/阴影/远裁剪/雾/曝光/阴影间隔/分辨率 0.5/视距 0.6/帧率上限/角色距离/调试 HUD/雷达 CSS 变量/上报频率）全 true · fpsLimit `shouldRender` 真/假/真 · 8 级阶梯数据 `ladderOk` · 预设 fps（post=false, dist 0.8, lite）/ quality（post+ao+smaa+bloom=true, res 1.1, dist 1.2）/ reset（changed=0, lvl 0, dist 1）· 持久化 · F10 面板含「性能总管」· 联机暂停面板（可见 / 3 成员 / 5 职业 / 存活禁转职 / 改名+换队+转职+平衡 4 消息发出 / 单机隐藏）全过 · 回归 roomdress 158 房 727 家具 156 容器 · colliders 28233 · bridges 9 · signals 45 · cars 14 |
+| PerfGovernor Node 单测 `/home/user/v458/perf_node_test.mjs` | 自动降档 0→7（res 0.60 · 阴影 6 帧 · 后期链全关）· 帧间隔恢复后逐级回升 **7→0**（res 1 · dist 1 · 后期/阴影还原）· 手动覆盖优先 · 帧率上限跳渲染不跳逻辑：`slowDegrades / fastRecovers / manualOverride / fpsLimit` 全 true |
+| 版本号 | 升 4.58（`server.js` 头注 + `VERSION` + package.json version/description + package-lock ×2 + start.js 兜底 + index.html ver-chip / menu-foot / 关于段落 + electron/main.js 头注与 CLIENT_VER + electron/preload.js） |
+| 实拍 | `v458-screenshots/`：01 主菜单 v4.58 · 02 参数台顶部（状态行 + 预设 + 性能 12 项）· 03 画面渲染 13 项 · 04 界面 / 声音 / 联机 · 05 联机暂停面板（存活 · 预约换队 → T · 3 人）· 06 联机暂停面板（等待期 6 人 · 自动分配 / 预约 / 阵亡倒计时 · T 3:3 CT）· 07 F10 渲染面板 + 性能总管（自动降档 3 级）· 08 城市街景回归（截图脚本 `/home/user/v458/v458_shots.py`） |
