@@ -919,7 +919,7 @@ export function buildCivicPro(m) {
       B.col(0.62, -0.74, 0.74, 0.74, 0, 2.55, 'metal');
       B.col(-0.78, -0.78, 0.78, 0.78, 2.45, 3.2, 'metal');
       const id = 'booth_' + boothInfo.length;
-      addPt(id, 'phone', '公用电话亭', 0, 0.15, { r: 2.6, y: 0.02, extra: { booth: boothInfo.length } });
+      addPt(id, 'phone', '公用电话亭', 0, 0.15, { F, r: 2.6, y: 0.02, extra: { booth: boothInfo.length } });
       boothInfo.push({ x: bo.x, z: bo.z, yaw: rot, front: [bo.x + bo.dx * 1.4, bo.z + bo.dz * 1.4] });
       stats.booths++;
     }
