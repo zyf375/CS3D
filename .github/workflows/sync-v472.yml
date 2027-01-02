@@ -15,7 +15,7 @@ jobs:
           fetch-depth: 0
       - name: 下载 v4.72 LAN 包并解压
         run: |
-          curl -fL --retry 5 --retry-delay 5 --retry-all-errors -o /tmp/cs3d.zip "https://aka.doubaocdn.com/s/4bbBaIcllh"
+          curl -fL --retry 8 --retry-delay 5 --retry-all-errors -o /tmp/cs3d.zip "https://aka.doubaocdn.com/s/4bbBaIcllh"
           unzip -tq /tmp/cs3d.zip | tail -2
           mkdir -p /tmp/x && cd /tmp/x && unzip -q /tmp/cs3d.zip && ls | head
       - name: 同步到 main
@@ -27,3 +27,4 @@ jobs:
           git add -A
           git commit -m "v4.72 新地图道路细节 2.0 + 统一物理/渲染引擎（roadpro.js / engcore.js）"
           git push origin HEAD:main || (git pull --rebase origin main && git push origin HEAD:main)
+# retrigger
