@@ -12,6 +12,7 @@
  *  - v4.22：CPU 极速渲染 —— engine.js detectGPU() 自动识别软件渲染并默认切到 cpu 画质档；新建 public/js/cpufast.js（Standard/Phong → Lambert 降级、点光限流 3 盏、扫描跳过不可见子树）；新建 public/js/fastworld.js（静态合批按 40m 格子烘成顶点色大网格 + 大地图三角按格拆块 + 角色远近 LOD 替身（远景单网格、原模型移出场景图）+ 动态刚体道具融成单网格 + 可破坏墙件碎后重烘 + 小物件组/可破坏件/上层楼体距离与视锥剔除）；main.js 主循环在 cpu 档对重逻辑分频（2/3 帧一次，累加 dt）；culling.js cpu 档关闭自适应分辨率**
  *  - v4.23：毒品 / 戒断系统 + 掺毒假药 + CT 补偿 —— status.js 新增 high_coke / high_meth / high_heroin / withdraw / nausea 与 DRUGS 表；items.js 新增可卡因 / 冰毒 / 海洛因 / 纳洛酮 / 掺毒止痛药（按阵营显示：T 识破 ⚠，CT 伪装成普通止痛药），T 产业楼室内加黑帮补给柜；player.js 毒瘾窗口 / 戒断到期（恶心 · 眩晕 · 掉血）· 复吸缓解 · CT 制式火力（伤害 +15% / 射速 +10% / 备弹 +40%）；copbuddy.js CT 城内警力支援（按 J 呼叫巡警跟班，最多 4 名）
  *  - v4.35：换弹动作与人物动作大升级 —— 第一人称新增 reloadanim.js（双臂持枪 + 按枪型分阶段换弹：步枪/狙击/冲锋枪/手枪抽匣→取新匣→推入→拍匣底→拉栓/套筒；霰弹逐发装填 + 泵动；RPG 装火箭弹；M79 折管装 40mm 榴弹；双持手枪下压交替；弹匣为真独立模型并从枪身弹出掉落；切枪旋转、冲刺倾枪、横移侧倾、蹲姿内收、落地缓冲）· 第三人称人物动作 2.0（remote.js _animateChar：基于位移速度的步态步频/摆腿/髋部起伏/躯干反向扭转/冲刺腾空摆臂，冲刺前倾、蹲姿、腾空/落地缓冲、换弹（flags bit5 左手摸匣→装匣→拉栓 + 枪身倾斜下压）、瞄准（bit6 双臂收拢）、开枪后坐 onShot()、转向侧倾、待机呼吸、头部随俯仰；server.js flags 掩码 0x3f→0x7f）
+ *  - v4.55：天桥网络 + 城市交通系统 2.0 —— 新建 public/js/skybridge.js（9 座造型各异的人行天桥：钢桁架 / 帆塔斜拉 / 钢拱 / 玻璃廊桥 / 观景塔梯 / 风雨廊桥 / 无障碍坡道 / 钢箱梁下穿高架 / 悬索；每座 = 桥面 + 护栏 + 两端楼梯或坡道 + 桥名牌 + 搜刮点 + 站立 NPC + 桥面行人路线 + 小地图雷达条；45 个路口协同信号灯（内城 5×5 + 环路 20 个，28s 两相位 + 东西 2.7s/街 绿波带，540 颗灯泡 1 次实例化绘制）；14 辆 AI 地面车流（右侧车道、红灯停 / 黄灯判断 / 跟车保距 / 礼让玩家 / 路口随机转向）；main.js 主循环接线 m.traffic.update；map.js 在 buildMunicipal 之后调用 buildSkybridges）
  *  - v4.54：滨海市政大楼 —— 新建 public/js/municipal.js（市区西侧 80×44m「滨海市政大楼 / 市民服务中心」：市民办事大厅 + 东西贯通走廊 + 10 个封闭功能房间 = 市长办公室 / 市议会会议厅 / 行政审批科 / 财政税务科 / 城建规划科 / 档案室 / 机房 / 应急指挥中心 / 新闻发布厅 / 安保监控室；每间房都有专属家具 + 可交互物 + 文件保险容器 + NPC；室外北广场红毯 / 升旗台 / 花坛 / 雨棚 / 巨型金色楼名 + 市徽霓虹环 + 西侧停车场；350 件道具 / 42 容器 / 54 NPC / 4 辆静态车）
  *  - v4.53：滨海总医院 —— 新建 public/js/hospital.js（西南海岬 88×40m 两层外观三甲医院：门诊大厅 + 10 个封闭房间 + 东西走廊，每间房都有专属家具 / 可交互物 / 医疗容器 / NPC；室外急救车道 + 雨棚 + 红十字霓虹 + 救护车），city 医院区域掉落表 hosp + 全城 136 间塔楼房间 / 115 栋建筑内装体检
  *  - v4.52：活城 3.0 —— 新建 public/js/npcchat.js（NPC 社交系统：四类对话 pass 行人碰头 / visit 串门拜访摊主·乞丐·艺人 / banter 邻摊唠嗑 / phone 边走边接电话 + greet/hawk 跟玩家打招呼与摊主吆喝；头顶 3D 气泡 Sprite 池 12 个、话题库 300+ 句、昵称生成、说话比划/转头/转身姿态、串门寻路让位、旁听 HUD 字幕、stats 统计；npc.js 内圈行人翻倍到 110、对话中停步不被推挤）
@@ -95,7 +96,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { LanDiscovery, lanIPs, lanInfos, lanBroadcasts } = require('./lan-discovery');
 
-const VERSION = '4.54';
+const VERSION = '4.55';
 const PORT = parseInt(process.env.PORT || '8090', 10);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const TICK_MS = 50;               // 20Hz 逻辑帧

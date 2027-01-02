@@ -1833,6 +1833,7 @@ function frame(now) {
     if (G.stationlife && cad2) G.stationlife.update(dt2, t);   // v4.47：地铁站内交互就近判定
     if (G.uglife && cad2) G.uglife.update(dt2, t);   // v4.51：地下城 3.0 物件就近判定 / 动态发光件 / 粒子
     if (G.citylife && cad2) G.citylife.update(dt2, t);
+    if (G.map && G.map.traffic && cad2) G.map.traffic.update(dt2, t, G.player && G.player.pos);   // v4.55：天桥灯光未用 / 45 路口信号灯相位 + 14 辆 AI 车流（红灯停 / 跟车 / 礼让玩家）
     if (G.streetfolk && G.streetfolk.update) G.streetfolk.update(dt2, t, G.player.pos);   // v4.32：摊位热气 / 炭烟粒子 + 遛狗人的小狗跟随 + 牵引绳
     if (G.roofpro && cad2) G.roofpro.update(dt2, t);   // v4.8：屋顶电梯 / 防空炮操控
     if (G.towerpro) G.towerpro.update(cad2 ? dt2 : dt, t);   // v4.39：塔楼电梯轿厢动画 / 扶梯传送带 / 呼叫点检测   // v4.6：城市道具交互 / 消防栓水柱 / 洒水器 / 水洼 / 信号灯 / 水声

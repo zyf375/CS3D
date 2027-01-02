@@ -1,7 +1,7 @@
 {
   "name": "cs3d-lan",
-  "version": "4.54.0",
-    "description": "CS3D · 局域网 3D 反恐精英 v4.54 滨海市政大楼 · 市民办事大厅 + 10 个功能房间 + 走廊，每间房都有家具 / 容器 / NPC",
+  "version": "4.55.0",
+  "description": "CS3D · 局域网 3D 反恐精英 v4.55 天桥网络 + 城市交通 2.0 · 9 座造型各异的人行天桥 + 45 路口信号灯 + 14 辆 AI 车流",
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",

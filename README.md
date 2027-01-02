@@ -5590,3 +5590,101 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 | 调试中修掉的问题 | ① 财政税务科南墙出纳柜台后仅剩 0.70m 过道，出纳员与抽屉柜被夹死（不可达）→ 柜台 / 员工椅 / 出纳员 / 抽屉柜整体内收 0.7m，办事群众移到柜台外侧；② 市议会主席台与委员椅间隙 0.62m → 拓宽到 1.27m；③ 大厅门楣横梁 / 窗口招牌背板 / 挂钟与叫号屏换位，避免与摄像头和柜台遮挡；④ 机房环控屏、规划科悬空展板、发布会签到台朝向、会议室展板高度、安保监控室制度板换东墙、走廊去掉中间悬空挂钟；⑤ 首版水磨石地板在实拍里花成「彩纸屑」，改为「米白抛光砖」；⑥ 立面市徽霓虹环从左端（被旗杆 / 红旗挡住）移到立面右侧 x −146.2。 |
 | 实拍 | `v454-screenshots/01.png`（北立面 · 金色楼名 + 市徽霓虹 + 雨棚 + 红毯）· `02.png`（市民办事大厅：自助终端 / 咨询台 / 安检门 / 等候排椅 / 综合窗口）· `03.png`（综合受理窗口柜台 + 排队隔离带 + 叫号屏）· `04.png`（市议会会议厅：长桌 + 委员椅 + 旁听排椅）· `05.png`（应急指挥中心：拼接大屏 + 指挥台）· `06.png`（市长办公室：大班台 / 沙发 / 茶几 / 书架 / 国旗）· `07.png`（安保监控室：CCTV 墙 / 双监控台 / 更衣柜 / 防暴装备架）· `08.png`（城建规划科：城市规划沙盘 / 绘图桌 / 规划图板） |
 | 版本号 | 升 4.54：`server.js` / `package.json` / `package-lock.json` / `start.js` / `public/index.html` / `electron/main.js` / `electron/preload.js` |
+
+---
+
+## 八十三、v4.55 天桥网络 + 城市交通 2.0（9 座造型各异的人行天桥 · 45 路口协同信号灯 · 14 辆 AI 地面车流）
+
+> 用户需求：「加入各种各样的天桥，优化城市交通系统。」
+> 新建 `public/js/skybridge.js`（自包含模块：`mats` / `Batch` 合批 / `buildBridge` × 9 / `buildTraffic` / `buildSkybridges(m)`），`map.js` 在 `buildMunicipal` 之后调用 `this.skybridge = buildSkybridges(this)`，`main.js` 主循环接线 `if (G.map && G.map.traffic && cad2) G.map.traffic.update(dt2, t, G.player && G.player.pos)`。
+
+### 一、9 座人行天桥（选址来自无头净空勘察 `v455/probe.out`：楼梯落脚点 3.0m×10m 内无任何碰撞 / NPC / 车辆 / 搜刮点）
+
+坐标约定：`axis: 'x'` = 桥沿 X 横跨竖向道路 `x = road`（桥中点在 `z = c`）；`axis: 'z'` = 桥沿 Z 横跨横向道路 `z = road`（桥中点在 `x = c`）。桥面总长 17.2m（`c±8.6`）、宽 3.4m（`±1.7`）、板厚 0.42m；楼梯带 `road ± (5.6..8.6)`（宽 3.0m），自桥侧 `±1.7` 沿 `dir` 方向伸出 8.3m（坡道 8.0m）。
+
+| # | id | 名称 | 造型 | 跨路 | 沿路位置 | 桥面高 | 楼梯（侧:伸出方向） | 主题色 |
+|---|---|---|---|---|---|---|---|---|
+| 1 | `truss` | 钢桁架天桥 | 两侧钢桁架（上下弦 + 10 格竖杆 + 交错斜腹杆 + 顶部横撑 + 霓虹上弦） | `x=-30` 竖向路 | `z=-84` | 5.0m | 西侧 `+z`、东侧 `-z` | `#3ee6ff` |
+| 2 | `cable` | 帆塔斜拉天桥 | 中央门形帆塔（高 6.6m）+ 两侧各 10 根扇形斜拉索 + 塔腿混凝土基座（带碰撞） | `z=-30` 横向路 | `x=-84` | 5.6m | 南北侧均 `-x` | `#ffd257` |
+| 3 | `arch` | 钢拱天桥 | 两侧抛物线钢拱（跨 10.4m、拱高 3.9m）+ 吊杆 + 霓虹拱肋 + 拱脚基座 | `x=30` 竖向路 | `z=-86` | 5.0m | 西侧 `-z`、东侧 `-z` | `#ff7a45` |
+| 4 | `glass` | 玻璃廊桥 | 两侧玻璃幕墙（1.24→2.45m）+ 双坡玻璃屋顶（脊 3.15m）+ 钢肋每 1.72m + 廊灯 5 盏 | `z=30` 横向路 | `x=88` | 5.2m | 南侧 `+x`、北侧 `-x` | `#7dffb0` |
+| 5 | `tower` | 观景塔梯天桥 | 楼梯玻璃梯井 + 4 根 LED 发光立柱 + 梯口单坡玻璃雨棚 + 檐口霓虹 | `x=60` 竖向路 | `z=-88` | 5.0m | 两侧均 `-z` | `#b86bff` |
+| 6 | `wood` | 风雨廊桥 | 木板桥面 + 两排 6 根木柱（带碰撞）+ 横梁 + 青瓦双坡屋顶（脊 3.65m）+ 6 盏红灯笼 + 金脊饰 | `z=-60` 横向路 | `x=86` | 5.0m | 南侧 `+x`、北侧 `-x` | `#ffb347` |
+| 7 | `ramp` | 坡道天桥 | 无障碍坡道桥：两侧 8.0m 长 20 条 0.40m 宽缓坡条 + 平滑坡面 + 低护栏（轮椅 / 推车可上） | `z=60` 横向路 | `x=86` | 4.2m | 两侧均 `-x`（ramp） | `#3ee6ff` |
+| 8 | `box` | 钢箱梁下穿天桥 | 从十字高架 `x=0` 臂下方穿过（桥面顶 4.8m，净高满足高架底 8.1m）；侧钢箱梁腹板（−0.1→+0.98m）+ 底箱梁 + 橙色 LED 腰线 | `x=0` 竖向路 | `z=80` | 4.8m | 西侧 `-z`、东侧 `+z` | `#ffc23d` |
+| 9 | `susp` | 悬索天桥 | 两座门形桥塔（`u=c±4.6`，高 5.9m，带横梁 ×2 与塔腿碰撞）+ 抛物线主缆 + 吊杆 9 根/侧 + 塔顶霓虹 | `x=-60` 竖向路 | `z=86` | 5.2m | 两侧均 `+z` | `#ff3d81` |
+
+**通用构造（每座桥都有）**
+
+- 桥面板（碰撞盒 `paint`）+ 防滑步道铺装 + 桥底纵梁 + 两侧桥底沿灯带 / 桥面导引灯带（每桥主题色霓虹 `MeshBasicMaterial`）。
+- 桥面护栏：按楼梯口 `dir` 自动开缺，实心护墙 1.16m（带碰撞）+ 钢扶手 1.16→1.24m + 立柱每 1.7m；`glass / tower` 在护墙上方再加玻璃幕墙 1.24→2.45m；桥两端全宽封口护栏。
+- 楼梯（`stair`）：`N = round(DY/0.355)`（14~16 级，级高 0.34~0.37m ≤ 0.45 步高）、踏面 0.59m、每级实心踏步碰撞（`noRapier=true`）+ 黄色防滑警示条 + 两侧 0.16m 实心护墙（高度 = 踏步顶 +0.96m，带碰撞）+ 墙顶钢扶手。
+- 坡道（`ramp`）：20 条 0.40m 宽薄踏步碰撞条（顶面 `DY−j·RISE`）+ 斜置平滑视觉坡面 + 两侧护墙 + 扶手。
+- **双轨上下行**：每座楼梯注册 1 块隐形斜坡碰撞板 `m.rampCols`（Rapier 胶囊沿斜面平滑上下，与 `elevated.js` 楼梯同款公式：`cBot = v0 + dir·(hw+run)`、`sMid = cBot + asc·run/2 + asc·sT·T2/2`、`yMid = DY/2 − cT·T2/2`，`axis 'x'` 绕 X 角 `−th·asc`，`axis 'z'` 绕 Z 角 `asc>0 ? th : π−th`），共 18 块；NPC / `floorHeight` 走踏步盒；`m.stairZones` 同步登记（脚步音效）。
+- 桥名牌：`m._signPlane(名称, 主题色, 2.9, 0.62, 英文名, true)` 挂在楼梯外侧墙（1.72m 高，朝外）。
+- 桥面内容：搜刮点 `sb_<id>_tool`（toolbox，`y=DY`）×1；站立 NPC `m.npcSpots`（`y=DY`，职业 = 上班族/拍照游客/学生/白领/游客/老人/推车市民/外卖骑手/情侣游客）×1；桥面行人路线 `m.walkPaths` `skybridge_<id>`（5 点 Z 形折线、`y=DY+0.05`）×1；小地图 `m.radarRects` `type:'bridge'` ×1。
+- 合批：`Batch`（UBOX/UCYL/USPH 克隆 + Matrix4 变换 + `mergeGeometries`，`bar()` 任意两点细杆四元数对齐）+ 每桥独立 `THREE.Group('skybridge_<id>')`，每材质 1 个 Mesh。
+
+### 二、城市交通系统 2.0（同文件 `buildTraffic`，`m.traffic` / `m.skybridge` 同一 API）
+
+**① 45 个路口协同信号灯**
+
+- 路口集合：内城 5×5（`ROAD_C = [-60,-30,0,30,60]` 两两交叉）+ 环路 ±104 上的 20 个交叉口（`(104,r) (-104,r) (r,104) (r,-104)`，`r ∈ ROAD_C`）。
+- 每口 4 根 5.5m 钢杆（立在路口四角 `±5.0m`，**不注册碰撞**，避免挡住人行道）+ 悬臂 + 深色灯箱（0.40×1.08×0.24）+ 金色顶檐；四组灯头中前两组（对角）朝路口内服务**南北向**，后两组服务**东西向**。
+- 配时：周期 `CYCLE = 28s`。`EW` 相位 `p = (t + offset) mod 28`：`[0,11) 绿 → [11,13.5) 黄 → [13.5,28) 红`；`NS` 相位 `q = (p − 14 + 28) mod 28` 同分段（绿灯 11s → 黄 2.5s → 全红 0.5s → 换向）。无冲突：任一时刻 EW 与 NS 不同时绿/黄。
+- **东西绿波带**：`offset = ((x + 60) / 30) × 2.7` 秒 → 东→西行驶（−x 方向）每 30m 一小街的行程 2.7s 恰好逐口撞上绿灯（x=60/30/0/−30/−60 在 T=17.2/22.6/0/5.4/10.8s 依次转绿，实测 5/5 为 G）。
+- 渲染：540 颗灯泡（45 口 × 4 灯头 × 3 色）用 **1 个 `InstancedMesh`（`trafficLamps`，`MeshBasicMaterial` + `instanceColor`）**，红/黄/绿亮色与熄灭暗色由 `refreshSignals(t)` 仅在相位变化时 `setColorAt` 刷新（0.25s 分辨率节流）；灯杆 / 灯箱 / 顶檐全部合批进 1 个组（`traffic_signals`）。
+
+**② 14 辆地面 AI 车流**
+
+- 沿 `m.roadNet`（`districts.js` 生成：内城 5×5 节点 + 环路 + 外环 + 外城节点）的 `nodes/adj` 边行驶，9 辆出生在内城 25 节点、5 辆在其余路网；每车随机最高速 8.5~12 m/s、初始 6 m/s。
+- **右侧车道**：沿边方向 `d=(dx,dz)`，右侧法向 `r=(−dz, dx)`，车道偏移 1.9m。
+- **信号协作**：距下一节点 5.8~17m 时读取该路口本轴相位——红：目标速 = `(distB−5.8)×0.95` 平滑刹停在停止线外 5.8m；黄：仅在距离 >9.5m 时停（近灯可通过）。
+- **跟车**：同向同边前车，中心距 ≤6.4m 时目标 0，间距 <9m 开始减速（实测最小车距 2.0m）。
+- **礼让玩家**：玩家在前方 7.5m 内、横向（相对车道中心）±2.1m 内 → 目标速 0 刹停礼让。
+- **路口转向**：到边末节点从 `adj` 中随机选下一节点，优先排除掉头边（无其他选择才掉头）。
+- 位置 / 航向指数平滑（`k = 1 − e^(−7dt)` / 角速度 `dyaw·min(1, 5dt)`）避免车道切换跳变；车体为 3~4 个合批 Mesh 的轻量运动学小车（长 4.4m 宽 1.82m 高 1.45m，7 色车漆独立材质 + 深色车窗 / 保险杠 / 车轮 + 暖白头灯 / 红尾灯），无物理刚体、不占碰撞（玩家可穿行，通过礼让减少穿模）。
+
+**③ 主循环接线**
+
+- `main.js`：`if (G.map && G.map.traffic && cad2) G.map.traffic.update(dt2, t, G.player && G.player.pos);`（与 `citylife` 同一节流档）。
+- 对外 API：`m.traffic = { info, bridges, stats, update(dt,t,playerPos), signalStateAt(x,z,t), signals, cars, lampMesh }`；`signalStateAt` 返回 `{ ew:'G'|'Y'|'R', ns, offset }`（供后续玩法 / 测试读取）。
+
+### 三、统计（`map.skybridge.stats`，无头实测）
+
+| 项 | 值 |
+|---|---|
+| 天桥 / 造型种类 | 9 / 9 种（truss · cable · arch · glass · tower · wood · ramp · box · susp） |
+| 楼梯（含坡道）/ rampCols 斜坡板 | 18 / 18（新增 18；`m.rampCols` 总数 123） |
+| 新增碰撞盒 | 879（踏步 / 护墙 / 护栏 / 塔腿 / 木柱 / 桥面板；踏步 `noRapier=true`） |
+| 搜刮点 / 站立 NPC / 行人路线 / 小地图雷达条 | 9 / 9 / 9 / 9 |
+| 信号灯路口 / 灯泡实例 | 45（内城 25 + 环路 20）/ 540（1 个 InstancedMesh） |
+| 信号配时 | 周期 28s；EW 绿 11s + 黄 2.5s、NS 绿 11s + 黄 2.5s、全红合计 1.0s |
+| AI 车流 | 14 辆（9 内城 + 5 路网其余） |
+
+### 四、文件与接线
+
+| 文件 | 改动 |
+|---|---|
+| `public/js/skybridge.js`（新建，约 520 行） | `SKYBRIDGE_INFO`、`Batch`、`makeMats`、`buildBridge`、`buildTraffic`、`buildSkybridges(m)` |
+| `public/js/map.js` | `import { buildSkybridges } from './skybridge.js'`；构造函数 `this.municipal = buildMunicipal(this)` 之后 `this.skybridge = buildSkybridges(this)`（`buildOuterWorld` 已生成 `m.roadNet`，早于此处） |
+| `public/js/main.js` | 主循环 `citylife.update` 之后接入 `G.map.traffic.update(dt2, t, G.player.pos)` |
+| `README.md` | 本章节（八十三） |
+| 版本号 | 4.54 → 4.55（7 处：`server.js` 头注+`VERSION`、`package.json`、`package-lock.json`×2、`start.js`、`public/index.html` 3 处、`electron/main.js` 头注+`CLIENT_VER`、`electron/preload.js`） |
+
+### 五、无头测试（`/home/user/v455/v455_t2.py`，真实 Chromium + swiftshader · CPU 档）
+
+| 项目 | 结果 |
+|---|---|
+| 统计 | bridges 9 · kinds 9 · stairs 18 · ramps 18 · colliders 879 · loot 9 · npc 9 · walkPaths 9 · signals 45（环路 20）· lamps 540 · aiCars 14 |
+| **逐桥步行模拟**（`floorHeight` + `collideXZ`，0.2m 步长 · 半径 0.28/0.3 · 步高 0.42~0.45） | 9/9 座桥：两条楼梯/坡道**各自**从地面走到桥面（yTop = DY ± 0.02）、桥面横穿到另一侧、再沿另一条楼梯下到地面（yEnd = 0）；**推挤最大位移 = 0.00**（全程无碰撞阻挡、无跌落） |
+| 桥面登记 | `sb_*` 搜刮点 9 · `skybridge_*` 行人路线 9 · `type:'bridge'` 雷达条 9 |
+| 信号灯配时 | EW 绿 11.00s · NS 绿 11.00s · 黄合计 5.00s · 全红 1.00s；45 路口 × 28s（0.5s 采样）**冲突计数 0** |
+| 绿波带 | x=60/30/0/−30/−60 在 T=17.2/22.6/0/5.4/10.8s 时 EW 均为 **G**（5/5） |
+| 灯泡实例 | `lampMesh.count = 540`；首颗灯色 t=0 为红（1.00,0.15,0.10）→ t=16 切为灭（0.06,0.08,0.09），`instanceColor` 刷新生效 |
+| AI 车流（手动推进 40s × 1600 步） | nan 0 · 最高速 11.76 m/s（< vmax 12）· 总位移 1584.7m（均 113.2m / 40s，含红灯等待）· 红灯停住：11 辆车在停止线前 5.4~8.2m 处停过（6583 车·步）· 最小车距（车尾到车头）2.00m |
+| 礼让玩家 | 玩家放在车前 4.5m，推进 5s 后车速 0.00 |
+| 页面错误 | PAGEERRORS 0 |
+| 调试中修掉的问题 | ① `buildBridge` 初版把桥的横向中心误写成 `c`（沿路位置）而非 `def.road`，9 座桥全部叠建在 `c≈-84..88` 造成互相挤压、5 座楼梯走不上去、灯箱错位 → 改为 `u 中心 = def.road`、`v 中心 = def.c`（与 `probe.py` 净空矩形一致），复测 9/9 全绿且推挤为 0；② `ubox` 传入字符串材质名（`'steelD'`/`'paint'` 等）被直接当成材质挂到 Mesh 上 → `ubox` 内统一解析 `M[name]`；③ 540 灯泡的 `InstancedMesh` 被 `cull.chunkAll` 分块后原网格 `count` 被置 0、颜色刷新落到不可见网格 → 加 `userData.noChunk = true`（保留 1 次绘制调用）；④ 跟车缓冲 5.4m 导致最小车距仅 1.0m → 放宽到 6.4m 后最小车距 2.0m；⑤ `hwS` 在 `tower / ramp` 分支之后才声明（TDZ）→ 提到 `buildBridge` 顶部 |
+| 实拍 | `v455-screenshots/01.png`（钢桁架天桥）· `02.png`（帆塔斜拉天桥）· `03.png`（钢拱天桥）· `04.png`（玻璃廊桥）· `05.png`（观景塔梯天桥）· `06.png`（风雨廊桥）· `07.png`（坡道天桥）· `08.png`（钢箱梁下穿天桥 · 高架下）· `09.png`（路口信号灯 + 驶近的 AI 车流）· `10.png`（悬索天桥）· `11.png`（玻璃廊桥桥面步行视角）· `12.png`（钢桁架桥面桁架视角）· `13.png`（路口灯杆与四向灯头 · 站在路中的仰视视角） |
+| 版本号 | 升 4.55：`server.js` / `package.json` / `package-lock.json` / `start.js` / `public/index.html` / `electron/main.js` / `electron/preload.js` |
