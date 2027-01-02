@@ -574,6 +574,7 @@ async function boot() {
   // —— v2.6：玩法系统 —— 寻墓模式 / 阵地战 / 故事模式《黑箱档案》——
   G.tomb = new TombSystem({ scene: engine.scene, hud: G.hud, sfx: G.sfx, player: G.player }); G.tomb.init();
   G.trench = new TrenchSystem({ scene: engine.scene, destruct: G.destruct, physics: G.physics, hud: G.hud, sfx: G.sfx, player: G.player }); G.trench.init();
+  G.player.trench = G.trench;   // v4.65：携旗减速（player.js maxSpeed 链接入）
   G.story = new StorySystem(); G.story.bind(G);
   G.quest = new QuestSystem(); G.quest.bind(G);   // v4.18：《潮汐之钥》
   // —— v2.8：功能性建筑办事交互（诊所急救 / 派出所消星 / 银行取现 / 彩票 / 领补给 / 建材 / 修车 …）——
@@ -967,6 +968,7 @@ function bindWorldInput() {
       if (G.quest && !G.quest.active && G.quest.tryFreeUse()) return;            // v4.18：细胞回廊入口 / 无名守桥人 / 深渊之门
       if (G.story && G.story.active && G.story.interact()) return;
       if (G.tomb && G.tomb.active && G.tomb.interact()) return;
+      if (G.trench && G.trench.active && G.trench.interact()) return;          // v4.65：阵地战夺旗 / 归位（F 读条）
       if (G.roofpro && G.roofpro.tryUse()) return;                               // v4.8：观光电梯上/下楼 · 接管/离开屋顶防空炮
       if (G.towerpro && G.towerpro.tryUse()) return;                              // v4.39：塔楼多楼层电梯（循环停靠）
       if (G.relicgate && G.relicgate.tryUse()) return;                            // v4.61：远古古钥拾取 / 封印石门嵌钥开门
@@ -1068,6 +1070,7 @@ function updatePrompt() {
   else if (G.quest && G.quest.active && G.quest.promptText()) txt = G.quest.promptText();   // v4.18：《潮汐之钥》交互提示
   else if (G.story && G.story.active && G.story.promptText()) txt = G.story.promptText();
   else if (G.tomb && G.tomb.active && G.tomb.prompt()) txt = G.tomb.prompt();
+  else if (G.trench && G.trench.active && (G.trench.work || G.trench.prompt())) txt = G.trench.prompt();   // v4.65：阵地战夺旗 / 携旗 / 归位提示
   else if (G.roofpro && G.roofpro.promptText && G.roofpro.promptText()) txt = G.roofpro.promptText();   // v4.8：电梯 / 防空炮提示
   else if (G.towerpro && G.towerpro.promptText && G.towerpro.promptText()) txt = G.towerpro.promptText();   // v4.39：塔楼电梯提示
   else if (G.relicgate && G.relicgate.promptText && G.relicgate.promptText()) txt = G.relicgate.promptText();   // v4.61：古钥拾取 / 封印石门提示
@@ -1493,7 +1496,7 @@ function wireNet(net) {
       G.tomb.setActive(true); G.tomb.applyWelcome(m.tomb);
     } else if (mode === 'trench') {
       G.tomb.setActive(false);
-      G.trench.myTeam = m.team; G.trench.netSend = G.player.netSend;
+      G.trench.myTeam = m.team; G.trench.myId = m.id; G.trench.netSend = G.player.netSend;
       G.trench.setActive(true, m.team); G.trench.applyWelcome(m.trench);
       G.build.trench = G.trench; G.build.team = m.team; G.build.setMode('trench', m.team);
       for (const mid of ['sandbag', 'wood_plank', 'concrete_block', 'steel_plate']) G.items.inv.add(mid, 4);   // 阵地战初始建材（每种 4 件 = 可搭 2 个同型掩体）
@@ -1510,7 +1513,7 @@ function wireNet(net) {
       G.police.disable(); G._policeHintShown = true;
       G.hud.notify(`${MODE_INFO[mode].icon} 本房间玩法：${MODE_INFO[mode].name}`, 'info');
       if (mode === 'tomb') G.hud.setHint('寻墓模式：下到地下 B4「远古遗迹」，按 F 拾取圣物并送回中央祭坛 —— 先交 5 件（或打光对方命数）获胜 · 按 F 下楼梯 / 进地下口', 9);
-      if (mode === 'trench') G.hud.setHint('阵地战：在己方阵地光圈内按 V 修筑 16 种蓝图 —— 4 种掩体 + 铁丝网 / HESCO / 钢铁路障 / 龙牙 / 碉堡 / 哨卡 / 哨塔 / 雷达站 / 弹药补给箱 / 急救站 + 野战商店 / 前线复活点 · 全部可被摧毁 · 拆掉敌方指挥所获胜', 9);
+      if (mode === 'trench') G.hud.setHint('阵地战 · 夺旗战场：深入敌方阵地近距离按 F 夺旗（指挥所存活 4 秒护盾 / 被毁后 1.5 秒）→ 扛回己方指挥所 8m 内自动交付 +1 分，先夺 3 分获胜 · 携旗移速 ×0.88、阵亡掉旗 15 秒归位 · 拆敌方指挥所移除旗杆护盾（不再直接判负）· 己方光圈内按 V 修筑 16 种蓝图（可拆可碎）· B 购物', 10);
     }
     for (const p of m.players) if (p.id !== m.id) G.police.setRemoteWanted(p.id, p.wanted || 0);
     for (const p of m.players) if (p.id !== m.id) G.remote.upsert(p.id, p);
@@ -1566,6 +1569,7 @@ function wireNet(net) {
   // v2.6：寻墓模式圣物 / 阵地战建筑 广播
   net.on('relic', (m) => { if (G.tomb) G.tomb.onNet(m); });
   net.on('tb', (m) => { if (G.trench) G.trench.onNet(m); });
+  net.on('flag', (m) => { if (G.trench) G.trench.onFlag(m); });   // v4.65：阵地战夺旗广播（take/drop/return/exposed/score/reset）
   net.on('fx', (m) => { G.remote.onFx(m); });   // v3.1：功能道具状态同步（光学迷彩等）
   net.on('rtc', (m) => { if (G.p2p) G.p2p.handleSignal(m); });   // v3.2：房间信令（offer / answer / ICE）
   // v3.2：服务器改房间 —— 收到 roomchange 后清掉旧房间的房间级状态，随后新房间的 welcome 会重建一切

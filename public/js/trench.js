@@ -5,10 +5,13 @@
  *    全部由服务端 tb 记录驱动，本端负责建模、碰撞、HP 显示与动效（探照灯旋转 / 雷达旋转 / 信标闪烁 / 光柱 / 旗帜）
  *  · 阵地工事受击 → 伤害批量上送服务端（tbHit），服务端权威 HP 广播 tb hit / tb destroy / 判负
  *  · v3.0 工事玩法：弹药补给箱 3.5m 内自动补满备弹（8s 冷却）· 野战急救站 4.5m 内每 1s 回 4 HP · 战场雷达站 60m 内敌方在雷达上显形（hud.js）
- *  · 建造：BuildSystem 在阵地模式提供 16 项蓝图（4 材料掩体 + 10 金币工事 + 商店 + 复活点）
+ *  · 建造：BuildSystem 在阵地模式提供 16 项蓝图（4 材料掩体 + 10 金币工事 + 商店 + 复活点），可修筑 / 可拆除 / 可被打碎
+ *  · v4.65 夺旗战场 2.0：双方阵地中心各有阵地旗（home 旗杆 / taken 携带 / dropped 掉落 / exposed 旗杆暴露）
+ *    —— 敌方阵地旗 3.4m 内按 F 读条夺旗（指挥所存活 4.0s · 指挥所被毁或落旗 1.5s）；携旗移速 ×0.88；携旗阵亡 → 掉旗 15s 自动归位；
+ *       携旗回到己方指挥所 8m 内自动交付 +1 分（+$150）；先到 3 分（或打光对方命数）获胜；拆敌方指挥所不再直接判负，改为移除旗杆护盾
  * ═══════════════════════════════════════════════════════════════════════════ */
 import * as THREE from 'three';
-import { TRENCH } from './modes.js';
+import { TRENCH, TRENCH_FLAG } from './modes.js';
 
 const TEAM_COLOR = { T: 0xff8a4c, CT: 0x3ee6ff };
 const KIND_CN = {
@@ -22,7 +25,15 @@ export class TrenchSystem {
     this.scene = scene; this.destruct = destruct; this.physics = physics; this.hud = hud; this.sfx = sfx; this.player = player;
     this.active = false;
     this.myTeam = 'T';
+    this.myId = '';
     this.netSend = null;
+    // v4.65：夺旗状态
+    this.flags = {};
+    for (const t of ['T', 'CT']) { const b = TRENCH_FLAG.home[t]; this.flags[t] = { team: t, state: 'home', by: '', byName: '', x: b.x, z: b.z, droppedAt: 0, exposed: false }; }
+    this.flagScore = { T: 0, CT: 0 };
+    this.flagNeed = TRENCH_FLAG.need;
+    this.work = null;              // 夺旗 / 归位读条 { type:'take'|'return', team, t, dur, x, z }
+    this._fv = null; this._flagLoose = {};
     this.tb = new Map();          // id → rec { id, kind, team, x, z, yaw, hp, max, alive }
     this.zones = [];              // 两座阵地的光圈
     this.anims = [];              // 旋转雷达 / 闪烁信标 / 光柱脉动
@@ -36,7 +47,7 @@ export class TrenchSystem {
     }
   }
 
-  init() { this._buildZones(); this.hudEl = document.getElementById('trench-hud'); }
+  init() { this._buildZones(); this._buildFlags(); this.hudEl = document.getElementById('trench-hud'); }
 
   /* ───────────── 阵地光圈 ───────────── */
   _buildZones() {
@@ -71,6 +82,7 @@ export class TrenchSystem {
     this.active = !!on;
     if (team) this.myTeam = team;
     for (const z of this.zones) z.group.visible = this.active;
+    if (this._fv) for (const t of ['T', 'CT']) { this._fv[t].root.visible = this.active; if (!this.active) this._flagLoose[t].g.visible = false; }
     if (this.hudEl) this.hudEl.classList.toggle('on', this.active);
     if (!this.active) { this.clearAll(); }
   }
@@ -78,6 +90,9 @@ export class TrenchSystem {
   clearAll() {
     for (const id of [...this.tb.keys()]) if (this.destruct) this.destruct.removeStructure(id);
     this.tb.clear(); this.anims.length = 0; this.pending.clear();
+    for (const t of ['T', 'CT']) { const b = TRENCH_FLAG.home[t]; this.flags[t] = { team: t, state: 'home', by: '', byName: '', x: b.x, z: b.z, droppedAt: 0, exposed: false }; }
+    this.flagScore = { T: 0, CT: 0 }; this.flagNeed = TRENCH_FLAG.need; this.work = null;
+    if (this.player && this.player.stopLootAnim) { try { this.player.stopLootAnim(); } catch (e) {} }
     this._renderHud();
   }
 
@@ -87,7 +102,82 @@ export class TrenchSystem {
   applyWelcome(tw) {
     this.clearAll();
     for (const rec of (tw && tw.list) || []) this._addRec(rec, true);
+    if (tw && Array.isArray(tw.flags)) this._syncFlags(tw.flags);
+    if (tw && tw.flagScore) this.flagScore = { T: tw.flagScore.T | 0, CT: tw.flagScore.CT | 0 };
+    if (tw && tw.flagNeed) this.flagNeed = tw.flagNeed | 0;
     this._renderHud();
+  }
+
+  /* ───────────── v4.65：夺旗辅助 & 网络事件 ───────────── */
+  enemyTeam() { return this.playerTeam() === 'T' ? 'CT' : 'T'; }
+  _syncFlags(list) {
+    for (const f of list) {
+      if (!f || !this.flags[f.team]) continue;
+      const cur = this.flags[f.team];
+      const prev = cur.state;
+      cur.state = f.state; cur.by = f.by || ''; cur.byName = f.byName || '';
+      cur.x = +f.x; cur.z = +f.z; cur.exposed = !!f.exposed;
+      if (f.state === 'dropped') cur.droppedAt = f.dropLeft ? Date.now() - (TRENCH_FLAG.dropMs - f.dropLeft * 1000) : (prev === 'dropped' ? cur.droppedAt : Date.now());
+      else cur.droppedAt = 0;
+    }
+  }
+  onFlag(msg) {
+    if (!msg || !msg.act) return;
+    const me = this.playerTeam();
+    const cn = (t) => (t === 'T' ? 'T 队' : 'CT 队');
+    const hud = this.hud;
+    if (msg.act === 'reset') {
+      for (const t of ['T', 'CT']) { const b = TRENCH_FLAG.home[t]; this.flags[t] = { team: t, state: 'home', by: '', byName: '', x: b.x, z: b.z, droppedAt: 0, exposed: false }; }
+      this.flagScore = msg.flagScore ? { T: msg.flagScore.T | 0, CT: msg.flagScore.CT | 0 } : { T: 0, CT: 0 };
+      this.flagNeed = msg.flagNeed || TRENCH_FLAG.need;
+      if (Array.isArray(msg.flags)) this._syncFlags(msg.flags);
+      this.work = null; if (this.player && this.player.stopLootAnim) { try { this.player.stopLootAnim(); } catch (e) {} }
+      this._renderHud(); return;
+    }
+    if (msg.act === 'take') {
+      const f = this.flags[msg.team]; if (!f) return;
+      f.state = 'taken'; f.by = msg.by || ''; f.byName = msg.byName || ''; f.x = +msg.x; f.z = +msg.z; f.droppedAt = 0; if (msg.exposed) f.exposed = true;
+      if (msg.by === this.myId || msg.by === (this.player && this.player.id)) {
+        if (this.player && this.player.stopLootAnim) { try { this.player.stopLootAnim(); } catch (e) {} }
+        hud && hud.notify(`🚩 你夺走了${cn(msg.team)}旗帜！冲回己方指挥所 8m 内自动交付（携旗移速 ×0.88）`, 'kill');
+        this.sfx && this.sfx.play && this.sfx.play('pickup', { vol: 0.8 });
+      } else {
+        hud && hud.notify(`🚩 ${msg.byName || '敌方'} 夺走了${cn(msg.team)}旗帜！`, msg.team === me ? 'warn' : 'info');
+      }
+      this._renderHud(); return;
+    }
+    if (msg.act === 'drop') {
+      const f = this.flags[msg.team]; if (!f) return;
+      f.state = 'dropped'; f.by = ''; f.byName = ''; f.x = +msg.x; f.z = +msg.z; f.droppedAt = Date.now();
+      if (msg.dropMs) this._flagDropMs = msg.dropMs;
+      hud && hud.notify(`🏳 ${msg.byName || '携旗者'} 倒下，${cn(msg.team)}旗帜掉落在地 (${Math.round(f.x)}, ${Math.round(f.z)}) —— 15 秒内无人拾取自动归位`, msg.team === me ? 'warn' : 'info');
+      this._renderHud(); return;
+    }
+    if (msg.act === 'return') {
+      const f = this.flags[msg.team]; if (!f) return;
+      const b = TRENCH_FLAG.home[msg.team];
+      f.state = 'home'; f.by = ''; f.byName = ''; f.x = b.x; f.z = b.z; f.droppedAt = 0;
+      if (msg.timeout) hud && hud.notify(`🏳 ${cn(msg.team)}掉落的旗帜无人拾取，已自动归位`, 'info');
+      else if (msg.byName) hud && hud.notify(`🏳 ${msg.byName} 把${cn(msg.team)}旗帜重新插回了旗杆`, 'info');
+      this._renderHud(); return;
+    }
+    if (msg.act === 'exposed') {
+      const f = this.flags[msg.team]; if (!f) return;
+      f.exposed = true;
+      hud && hud.notify(`🏛 ${cn(msg.team)}指挥所被摧毁！旗杆失去护盾 —— 夺旗读条 4.0s → ${TRENCH_FLAG.exposedT.toFixed(1)}s`, msg.team === me ? 'warn' : 'kill');
+      this._renderHud(); return;
+    }
+    if (msg.act === 'score') {
+      const f = this.flags[msg.team]; if (!f) return;
+      const b = TRENCH_FLAG.home[msg.team];
+      f.state = 'home'; f.by = ''; f.byName = ''; f.x = b.x; f.z = b.z; f.droppedAt = 0;
+      if (msg.score) this.flagScore = { T: msg.score.T | 0, CT: msg.score.CT | 0 };
+      if (msg.need) this.flagNeed = msg.need | 0;
+      const mine = msg.scorer === me;
+      hud && hud.notify(`🏁 ${msg.byName || '玩家'} 夺得${cn(msg.team)}旗帜交付！${cn(msg.scorer)}夺旗 ${this.flagScore[msg.scorer]}/${this.flagNeed}${mine ? ` · 奖励 +$${msg.bonus || 0}` : ''}`, mine ? 'kill' : 'warn');
+      this.sfx && this.sfx.play && this.sfx.play(mine ? 'go' : 'beep', { vol: 0.8 });
+      this._renderHud(); return;
+    }
   }
 
   _addRec(rec, silent) {
@@ -208,6 +298,8 @@ export class TrenchSystem {
       else if (a.type === 'flag') { a.o.rotation.y = a.ry + Math.sin(this._t * 2.2 + a.ph) * 0.16; }
       else if (a.type === 'spot') { a.o.rotation.y = a.ry + this._t * 0.75 + a.ph; }   // v3.0：哨塔探照灯持续旋转
     }
+    this._tickWork(dt);                       // v4.65：夺旗 / 归位读条
+    this._updateFlags(dt);                    // v4.65：阵地旗 / 落旗 / 携旗视觉
     if (this.player && this.player.alive && this.netSend) this._tickSupply(dt);   // v3.0：弹药补给箱 / 野战急救站
     this._flushT -= dt;
     if (this._flushT <= 0) { this._flushT = 0.07; this._flushHits(); }
@@ -250,6 +342,178 @@ export class TrenchSystem {
     } else { this._medT = 0; }
   }
 
+  /* ───────────── v4.65：阵地旗模型（旗杆 / 旗面 / 地面光圈 / 光柱 / 携旗落旗通用旗）───────────── */
+  _buildFlags() {
+    if (this._fv) return;
+    this._fv = {};
+    for (const team of ['T', 'CT']) {
+      const b = TRENCH_FLAG.home[team], col = TEAM_COLOR[team];
+      const root = new THREE.Group(); root.position.set(b.x, 0, b.z); root.visible = false; this.scene.add(root);
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.86, 0.42, 14), new THREE.MeshStandardMaterial({ color: 0x333a40, roughness: 0.7, metalness: 0.45 }));
+      base.position.y = 0.21; root.add(base);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.12, 5.2, 10), new THREE.MeshStandardMaterial({ color: 0xd9dee3, roughness: 0.32, metalness: 0.6, emissive: 0x5a646c, emissiveIntensity: 0.55 }));
+      pole.position.y = 2.6; root.add(pole);
+      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 10), new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 1.0, roughness: 0.3, metalness: 0.5 }));
+      knob.position.y = 5.32; root.add(knob);
+      const mat = new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide, transparent: true, opacity: 0.95 });
+      const cloth = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.05, 6, 1), mat); cloth.position.set(0.92, 4.62, 0); root.add(cloth);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(TRENCH_FLAG.pickupR - 0.16, TRENCH_FLAG.pickupR, 48), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+      ring.rotation.x = -Math.PI / 2; ring.position.y = 0.09; root.add(ring);
+      const dep = new THREE.Mesh(new THREE.RingGeometry(TRENCH_FLAG.depositR - 0.18, TRENCH_FLAG.depositR, 56), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+      dep.rotation.x = -Math.PI / 2; dep.position.y = 0.075; root.add(dep);
+      this._fv[team] = { root, pole, knob, mat, cloth, ring, dep };
+      // 落旗 / 携旗通用小旗（带地面光圈 + 光柱便于远距离发现）
+      const g = new THREE.Group(); g.visible = false; this.scene.add(g);
+      const ps = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 1.95, 8), new THREE.MeshStandardMaterial({ color: 0xd0d7dd, metalness: 0.8, roughness: 0.4 }));
+      ps.position.y = 0.97; g.add(ps);
+      const cs = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.74), new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide }));
+      cs.position.set(0.62, 1.55, 0); g.add(cs);
+      const ringS = new THREE.Mesh(new THREE.RingGeometry(TRENCH_FLAG.pickupR - 0.2, TRENCH_FLAG.pickupR, 40), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+      ringS.rotation.x = -Math.PI / 2; ringS.position.y = 0.1; g.add(ringS);
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.56, 16, 14, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.17, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      beam.position.y = 8; g.add(beam);
+      this._flagLoose[team] = { g, cloth: cs, ring: ringS, beam };
+    }
+  }
+
+  carryingFlag() {
+    const p = this.player; if (!this.active || !p) return '';
+    const myId = this.myId || p.id || '';
+    for (const t of ['T', 'CT']) {
+      const f = this.flags[t];
+      if (f && f.state === 'taken' && ((myId && f.by === myId) || (f.by && p.id && f.by === p.id))) return t;
+    }
+    return '';
+  }
+  _hqAlive(team) { const r = this.tb.get('hq_' + team); return !!(r && r.alive); }
+  _flagNear(f, R) {
+    const p = this.player; if (!p || !p.alive || !f) return false;
+    if (Math.abs(p.pos.y || 0) > 3.5) return false;
+    return Math.hypot(p.pos.x - f.x, p.pos.z - f.z) <= R;
+  }
+  _nearEnemyFlag() {
+    const et = this.enemyTeam(), f = this.flags[et];
+    if (!f || (f.state !== 'home' && f.state !== 'dropped')) return null;
+    return this._flagNear(f, TRENCH_FLAG.pickupR) ? f : null;
+  }
+  _nearOwnDropped() {
+    const f = this.flags[this.playerTeam()];
+    if (!f || f.state !== 'dropped') return null;
+    return this._flagNear(f, TRENCH_FLAG.pickupR) ? f : null;
+  }
+  _takeTime(f) {
+    if (f.state === 'dropped') return TRENCH_FLAG.exposedT;     // 落旗直接捡起 1.5s
+    const exposed = !!f.exposed || !this._hqAlive(f.team);
+    return exposed ? TRENCH_FLAG.exposedT : TRENCH_FLAG.takeT;  // 指挥所存活有护盾 4.0s；被毁后 1.5s
+  }
+  prompt() {
+    if (!this.active || !this.player || !this.player.alive) return '';
+    const me = this.playerTeam(), cn = (t) => (t === 'T' ? 'T 队' : 'CT 队');
+    if (this.work) {
+      const w = this.work;
+      const label = w.type === 'take' ? `夺取${cn(w.team)}旗帜` : `归位${cn(w.team)}旗帜`;
+      return `⏳ ${label}中… ${Math.max(0.1, w.dur - w.t).toFixed(1)}s（移动超过 4.2m 会中断）`;
+    }
+    const ct = this.carryingFlag();
+    if (ct) return `🚩 你扛着${cn(ct)}旗帜 —— 冲回己方指挥所 8m 内自动交付！（携旗移速 ×0.88 · 雷达标记你的位置）`;
+    const nf = this._nearEnemyFlag();
+    if (nf) {
+      const t = this._takeTime(nf);
+      return nf.state === 'dropped' ? `按 F 捡起掉落的${cn(nf.team)}旗帜（${t.toFixed(1)} 秒 · 冲回己方指挥所交付）`
+        : `按 F 夺取${cn(nf.team)}阵地旗帜（${t.toFixed(1)} 秒 · ${nf.exposed || !this._hqAlive(nf.team) ? '旗杆已暴露' : '指挥所护盾中'}）`;
+    }
+    const od = this._nearOwnDropped();
+    if (od) return `按 F 把己方掉落的旗帜重新插回旗杆（${TRENCH_FLAG.returnT.toFixed(1)} 秒）`;
+    return '';
+  }
+  interact() {
+    if (!this.active || !this.player || !this.player.alive || this.work) return false;
+    if (this.carryingFlag()) return false;     // 携旗交付是进圈自动的，不占 F
+    const nf = this._nearEnemyFlag();
+    if (nf) {
+      const dur = this._takeTime(nf), col = nf.team === 'T' ? 0xff8a4c : 0x3ee6ff;
+      this.work = { type: 'take', team: nf.team, t: 0, dur, x: this.player.pos.x, z: this.player.pos.z };
+      if (this.player.startLootAnim) this.player.startLootAnim('grab', dur + 0.15, col);
+      if (this.sfx && this.sfx.play) this.sfx.play('click', { vol: 0.7 });
+      return true;
+    }
+    const od = this._nearOwnDropped();
+    if (od) {
+      const col = od.team === 'T' ? 0xff8a4c : 0x3ee6ff;
+      this.work = { type: 'return', team: od.team, t: 0, dur: TRENCH_FLAG.returnT, x: this.player.pos.x, z: this.player.pos.z };
+      if (this.player.startLootAnim) this.player.startLootAnim('grab', TRENCH_FLAG.returnT + 0.15, col);
+      if (this.sfx && this.sfx.play) this.sfx.play('click', { vol: 0.7 });
+      return true;
+    }
+    return false;
+  }
+  _cancelWork() {
+    if (!this.work) return;
+    this.work = null;
+    if (this.player && this.player.stopLootAnim) { try { this.player.stopLootAnim(); } catch (e) {} }
+  }
+  _tickWork(dt) {
+    if (!this.work) return;
+    const w = this.work, p = this.player;
+    let cancel = !p || !p.alive;
+    if (!cancel && Math.hypot(p.pos.x - w.x, p.pos.z - w.z) > 4.2) cancel = true;     // 离开读条点 >4.2m 中断
+    const f = this.flags[w.team];
+    if (!cancel) {
+      if (w.type === 'take') { if (!f || (f.state !== 'home' && f.state !== 'dropped') || Math.hypot(p.pos.x - f.x, p.pos.z - f.z) > TRENCH_FLAG.pickupR + 1.4) cancel = true; }
+      else if (w.type === 'return') { if (!f || f.state !== 'dropped') cancel = true; }
+    }
+    if (cancel) { this._cancelWork(); return; }
+    w.t += dt;
+    if (w.t >= w.dur) {
+      const ww = w; this.work = null;
+      if (this.player && this.player.stopLootAnim) { try { this.player.stopLootAnim(); } catch (e) {} }
+      if (this.netSend) this.netSend({ t: 'flag', act: ww.type, team: ww.team });
+      else {   // 单机（无服务器）：本地直接生效，便于玩法演示
+        if (ww.type === 'take') { f.state = 'taken'; f.by = this.myId || 'local'; f.byName = (this.player && this.player.name) || '你'; }
+        else { const b = TRENCH_FLAG.home[ww.team]; f.state = 'home'; f.x = b.x; f.z = b.z; }
+        this._renderHud();
+      }
+    }
+  }
+  _updateFlags(dt) {
+    if (!this._fv) return;
+    const p = this.player, myId = this.myId || (p && p.id) || '';
+    for (const team of ['T', 'CT']) {
+      const f = this.flags[team], v = this._fv[team], lf = this._flagLoose[team], col = team === 'T' ? '#ff8a4c' : '#3ee6ff';
+      v.root.visible = this.active;
+      v.cloth.visible = f.state === 'home';
+      v.mat.opacity = f.state === 'home' ? (f.exposed ? 0.55 : 0.95) : 0.25;
+      const pulse = 0.5 + 0.5 * Math.sin(this._t * 4);
+      v.ring.visible = f.state === 'home' || f.state === 'dropped';
+      v.ring.material.opacity = f.state === 'home' ? (f.exposed ? 0.25 + 0.3 * pulse : 0.4 + 0.2 * pulse) : 0.55;
+      v.knob.material.emissiveIntensity = 0.7 + 0.8 * pulse;
+      v.cloth.rotation.y = Math.sin(this._t * 2.4 + (team === 'T' ? 0 : 1.7)) * 0.17;
+      // 落旗 / 携旗
+      if (!this.active || f.state === 'home') { lf.g.visible = false; continue; }
+      let fx = f.x, fz = f.z, lx = f.x, lz = f.z, fy = 0;
+      if (f.state === 'taken') {
+        let rx = f.x, rz = f.z;
+        if (f.by === myId) { rx = p.pos.x; rz = p.pos.z; }
+        else {
+          const rp = this.player && this.player.remote && this.player.remote.players && this.player.remote.players.get(f.by);
+          if (rp && rp.alive) { rx = rp.x; rz = rp.z; }
+        }
+        f.x = +rx.toFixed(2); f.z = +rz.toFixed(2);
+        if (f.by === myId) {   // 本地玩家扛旗：小旗举在身前右侧（第一人称可见）
+          const yaw = p.yaw || 0, fwx = -Math.sin(yaw), fwz = -Math.cos(yaw), rgx = Math.cos(yaw), rgz = -Math.sin(yaw);
+          lx = rx + fwx * 1.55 + rgx * 0.62; lz = rz + fwz * 1.55 + rgz * 0.62; fy = Math.max(0.05, (p.pos.y || 0) + 0.05); lf.g.scale.setScalar(0.8);
+        } else { lx = rx; lz = rz; fy = 0.25; lf.g.scale.setScalar(1); }
+      }
+      lf.g.visible = true;
+      lf.g.position.set(lx, fy, lz);
+      lf.cloth.visible = f.state === 'taken';
+      lf.ring.visible = f.state === 'dropped';
+      lf.beam.visible = true;
+      lf.beam.material.opacity = (f.state === 'dropped' ? 0.16 : 0.07) + 0.07 * pulse;
+      lf.cloth.rotation.y = Math.sin(this._t * 3.0 + (team === 'T' ? 0 : 1.1)) * 0.2;
+    }
+  }
+
   _bar(hp, max, col) {
     const p = Math.max(0, Math.min(1, hp / Math.max(1, max)));
     return `<span class="tb-bar"><i style="width:${(p * 100).toFixed(1)}%;background:${col}"></i></span>`;
@@ -270,7 +534,19 @@ export class TrenchSystem {
         <span class="tb-ic">🏪 ${shops}/${TRENCH.shop.limit} · 🚩 ${spawns}/${TRENCH.spawn.limit} · 🧱 工事 ${forts}</span>
       </div>`;
     }
-    html += `<div class="tb-tip">V 修筑工事（己方光圈内 · 16 种蓝图 · [ ] 换工事 · 自动对齐网格） · V 建造模式里对准己方工事按 <b>F</b> 拆除（返还 50% 资金）· B 购物 · 拆掉敌方指挥所获胜</div>`;
+    // v4.65：夺旗比分 + 双方旗帜状态
+    const fs = this.flagScore || { T: 0, CT: 0 }, need = this.flagNeed || TRENCH_FLAG.need;
+    let fl = '';
+    for (const team of ['T', 'CT']) {
+      const f = this.flags[team], col = team === 'T' ? '#ff8a4c' : '#3ee6ff', cn = team === 'T' ? 'T 队' : 'CT 队';
+      let st = '';
+      if (f.state === 'home') st = (f.exposed || !this._hqAlive(team)) ? '旗杆暴露（夺旗 1.5s）' : '旗杆 · 指挥所护盾（夺旗 4.0s）';
+      else if (f.state === 'taken') st = `🚩 ${f.byName || '?'} 携带中`;
+      else if (f.state === 'dropped') { const left = Math.max(0, Math.ceil((f.droppedAt + (this._flagDropMs || TRENCH_FLAG.dropMs) - Date.now()) / 1000)); st = `掉落在地 (${left}s 后自动归位)`; }
+      fl += `<div class="tb-flag ${team === me ? 'my' : 'en'}"><b style="color:${col}">${cn}旗</b><span class="tb-flag-st ${f.state}">${st}</span></div>`;
+    }
+    html += `<div class="tb-flags"><div class="tb-fscore">🏁 夺旗 <b style="color:${me === 'T' ? '#ff8a4c' : '#3ee6ff'}">${me === 'T' ? 'T' : 'CT'} ${fs[me]}/${need}</b> : <b>${me === 'T' ? 'CT' : 'T'} ${fs[me === 'T' ? 'CT' : 'T']}/${need}</b>（先夺 ${need} 分获胜）${this.work ? ` · 读条中 ${Math.max(0, this.work.dur - this.work.t).toFixed(1)}s` : ''}</div>${fl}</div>`;
+    html += `<div class="tb-tip">夺旗：深入敌方阵地按 <b>F</b> 夺旗（护盾 4s / 指挥所被毁 1.5s）→ 带回己方指挥所 8m 自动交付 +1 分 · 携旗阵亡掉旗 15s 归位 · 拆敌方指挥所移除旗杆护盾 · V 修筑（[ ] 换 · 可拆可碎）· B 购物</div>`;
     this.hudEl.innerHTML = html;
   }
 }

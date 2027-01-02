@@ -12,6 +12,7 @@
  *  - v4.22：CPU 极速渲染 —— engine.js detectGPU() 自动识别软件渲染并默认切到 cpu 画质档；新建 public/js/cpufast.js（Standard/Phong → Lambert 降级、点光限流 3 盏、扫描跳过不可见子树）；新建 public/js/fastworld.js（静态合批按 40m 格子烘成顶点色大网格 + 大地图三角按格拆块 + 角色远近 LOD 替身（远景单网格、原模型移出场景图）+ 动态刚体道具融成单网格 + 可破坏墙件碎后重烘 + 小物件组/可破坏件/上层楼体距离与视锥剔除）；main.js 主循环在 cpu 档对重逻辑分频（2/3 帧一次，累加 dt）；culling.js cpu 档关闭自适应分辨率**
  *  - v4.23：毒品 / 戒断系统 + 掺毒假药 + CT 补偿 —— status.js 新增 high_coke / high_meth / high_heroin / withdraw / nausea 与 DRUGS 表；items.js 新增可卡因 / 冰毒 / 海洛因 / 纳洛酮 / 掺毒止痛药（按阵营显示：T 识破 ⚠，CT 伪装成普通止痛药），T 产业楼室内加黑帮补给柜；player.js 毒瘾窗口 / 戒断到期（恶心 · 眩晕 · 掉血）· 复吸缓解 · CT 制式火力（伤害 +15% / 射速 +10% / 备弹 +40%）；copbuddy.js CT 城内警力支援（按 J 呼叫巡警跟班，最多 4 名）
  *  - v4.35：换弹动作与人物动作大升级 —— 第一人称新增 reloadanim.js（双臂持枪 + 按枪型分阶段换弹：步枪/狙击/冲锋枪/手枪抽匣→取新匣→推入→拍匣底→拉栓/套筒；霰弹逐发装填 + 泵动；RPG 装火箭弹；M79 折管装 40mm 榴弹；双持手枪下压交替；弹匣为真独立模型并从枪身弹出掉落；切枪旋转、冲刺倾枪、横移侧倾、蹲姿内收、落地缓冲）· 第三人称人物动作 2.0（remote.js _animateChar：基于位移速度的步态步频/摆腿/髋部起伏/躯干反向扭转/冲刺腾空摆臂，冲刺前倾、蹲姿、腾空/落地缓冲、换弹（flags bit5 左手摸匣→装匣→拉栓 + 枪身倾斜下压）、瞄准（bit6 双臂收拢）、开枪后坐 onShot()、转向侧倾、待机呼吸、头部随俯仰；server.js flags 掩码 0x3f→0x7f）
+ *  - v4.65：阵地战 2.0「夺旗战场」—— 双方阵地中心各有阵地旗（home 旗杆 / taken 携带 / dropped 掉落 / exposed 旗杆暴露）：敌方阵地旗 3.4m 内按 F 读条夺旗（敌方指挥所存活 4.0s 护盾 / 被毁或落旗 1.5s）、携旗移速 ×0.88、携旗者阵亡掉旗 15s 无人拾取自归位（己方靠近 1.2s 归位）、携旗回到己方指挥所 8m 内自动交付 +1 分并奖励 $150、先夺 3 分（或打光对方命数）获胜；拆毁指挥所不再直接判负，改为移除该队旗杆护盾（exposed）；新增 ws 消息 flag（take/return）与广播 flag（take/drop/return/exposed/score/reset），welcome/round/trench 载荷带 flags/flagScore/flagNeed，tickTrenchFlags 每 tick 权威推进
  *  - v4.64：玩家搭建系统 3.0 —— 阵型预设（T 循环：单件 / 一字墙×3 / L 转角×3 / 弧形阵×5，多件预览幽灵 + 多件逐件校验 + 按件计材料 + 施工时长随件数增长）、滚轮 / 点击面板 / 快捷键选蓝图并 localStorage 记忆、自建掩体随单人存档保存与恢复（save.js snapshot/restore + build.exportBuilds/restoreBuilds）
  *  - v4.63：阵地工事 2.0 —— 掩体 / 工事 smart 吸附布局（0.5m 网格 + 邻近掩体端到端/并排自动对齐 + 贴地占地轮廓线）、F 拆除（掩体全额返还材料 / 己方阵地工事服务端返还 50% 资金）、受损分级外观（≤67% 倾斜压暗、≤34% 明显歪斜+裂纹+烟尘）、Esc 取消施工
  *  - v4.62：物理引擎 3.0 + 载具 3.0 + 城市布局 6.0 —— 物理：vehicles.js 活跃载具调度（只遍历活跃集合，0.25s 刷新休眠/唤醒、被撞当帧唤醒）、physics.js 步进耗时 EMA + 自适应负载（debris 140/casings 40 预算，高耗时自动减量/停抛弹壳）、CCD 子步上限 2、physics.stats() 诊断；载具：车灯 2.0（驾驶近光 + 两盏聚光前照灯 + 刹车/手刹尾灯高亮）、vehfx 悬挂二阶弹簧阻尼（过坎/碰撞冲击点头）；布局：新建 cityupgrade.js —— 内城人行道林荫树阵、45 路口街角口袋花园、内城 25 路口黄色网格禁停区（净空校验复用 cityscape.makeTester）。
@@ -105,7 +106,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { LanDiscovery, lanIPs, lanInfos, lanBroadcasts } = require('./lan-discovery');
 
-const VERSION = '4.64';
+const VERSION = '4.65';
 const PORT = parseInt(process.env.PORT || '8090', 10);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const TICK_MS = 50;               // 20Hz 逻辑帧
@@ -325,6 +326,18 @@ const TRENCH = {
   tbUseR:    { ammo: 3.5, med: 4.5, radar: 60 },       // v3.0：补给箱 / 急救站 / 雷达站 作用半径
   startMoney: 1200, roundIncome: 300,   // v3.0：入局军费 $1200（够建 2~3 种工事），之后每开新一局 +$300 阵地经费
 };
+// v4.65：阵地战「夺旗」规则（夺旗战场 2.0）
+const TRENCH_FLAG = {
+  need: 3,               // 先向己方阵地交付 3 面敌方旗帜的一方获胜
+  home: { T: { x: -18, z: 256 }, CT: { x: 182, z: 247 } },   // 双方旗杆位置：各自指挥所面向战场方向 9m（避开 8.4m 见方的指挥所建筑）
+  pickupR: 3.4,          // 夺旗 / 归位交互半径（从旗杆或落旗点算起）
+  takeT: 4.0,            // 旗杆护盾中（敌方指挥所存活）的夺旗读条秒数
+  exposedT: 1.5,         // 指挥所被摧毁 / 旗面掉落在地时的读条秒数
+  returnT: 1.2,          // 己方掉落旗归位读条
+  dropMs: 15000,         // 掉落旗 15 秒无人拾取自动归位
+  depositR: 8.0,         // 携旗进入己方指挥所 8m 内自动交付
+  scoreMoney: 150,       // 每次夺旗交付奖励军费
+};
 const TB_KIND_CN = { hq: '指挥所', wire: '铁丝网拒马', hesco: 'HESCO 防爆墙', barrier: '钢铁路障', dragon: '龙牙反坦克锥', bunker: '混凝土碉堡', sentry: '前沿哨卡', tower: '瞭望哨塔', radar: '战场雷达站', ammo: '弹药补给箱', med: '野战急救站', shop: '野战商店', spawn: '前线复活点' };
 function modeName(m) { return m === 'tomb' ? '寻墓模式' : m === 'trench' ? '阵地战' : '经典团战'; }
 
@@ -380,10 +393,70 @@ class Room {
     this.relics = new Map();     // 寻墓：id -> { id, name, x, y, z, state:'idle'|'carried'|'done', by, byName, team, home:{x,y,z} }
     this.tombScore = { T: 0, CT: 0 };
     this.tb = new Map();         // 阵地战：id -> { id, kind:'hq'|'shop'|'spawn', team, x, z, yaw, hp, max, alive, by, name }
+    this.flags = {};             // v4.65：阵地战夺旗 —— team -> { team, state:'home'|'taken'|'dropped', by, byName, x, z, droppedAt, exposed }
+    this.flagScore = { T: 0, CT: 0 };
+    this.resetFlags();
     this.nextTb = 1;
     this.lastTbHitSync = 0;
     this.c4 = null;              // v3.7：C4 —— { x,y,z,team,by,byName,plantedAt,explodeAt,defusing:{by,byName,startedAt} }
     this.hzones = [];            // v4.0：区域危害 —— 火区 burn / 毒气 poison / 烟雾 choked（服务器权威，每 250ms 给区域内玩家刷新状态）
+  }
+
+  /* ───────────── v4.65：阵地战「夺旗」状态（服务器权威）───────────── */
+  resetFlags() {
+    this.flags = {};
+    for (const team of ['T', 'CT']) {
+      const b = TRENCH_FLAG.home[team];
+      this.flags[team] = { team, state: 'home', by: '', byName: '', x: b.x, z: b.z, droppedAt: 0, exposed: false };
+    }
+    this.flagScore = { T: 0, CT: 0 };
+  }
+  flagList() {
+    const now = Date.now();
+    return ['T', 'CT'].map((t) => {
+      const f = this.flags[t];
+      return { team: t, state: f.state, by: f.by, byName: f.byName, x: +f.x.toFixed(2), z: +f.z.toFixed(2), exposed: !!f.exposed,
+        dropLeft: f.state === 'dropped' ? Math.max(0, Math.ceil((f.droppedAt + TRENCH_FLAG.dropMs - now) / 1000)) : 0 };
+    });
+  }
+  flagPayload() { return { flags: this.flagList(), flagScore: { ...this.flagScore }, flagNeed: TRENCH_FLAG.need }; }
+  // v4.65：每 tick 推进夺旗 —— ① 掉落旗 15s 超时自动归位 ② 携旗者阵亡/离线兜底掉旗 ③ 携旗者位置跟踪 ④ 带回己方指挥所 8m 内自动交付得分 / 到 3 分判胜
+  tickTrenchFlags(now) {
+    if (!this.flags || !this.flags.T) this.resetFlags();
+    for (const team of ['T', 'CT']) {
+      const f = this.flags[team];
+      const b = TRENCH_FLAG.home[team];
+      const cn = team === 'T' ? 'T' : 'CT';
+      if (f.state === 'dropped' && now - f.droppedAt > TRENCH_FLAG.dropMs) {
+        f.state = 'home'; f.by = ''; f.byName = ''; f.x = b.x; f.z = b.z; f.droppedAt = 0;
+        this.broadcast({ t: 'flag', act: 'return', team, x: f.x, z: f.z, timeout: true });
+        this.broadcast({ t: 'sys', text: `🏳 ${cn} 队掉落的旗帜 15 秒无人拾取，已自动归位` });
+        continue;
+      }
+      if (f.state !== 'taken') continue;
+      const c = this.players.get(f.by);
+      if (!c || !c.alive) {
+        f.state = 'dropped'; f.droppedAt = now; f.by = ''; f.byName = '';
+        if (c && c.pos) { f.x = +c.pos.x.toFixed(2); f.z = +c.pos.z.toFixed(2); }
+        this.broadcast({ t: 'flag', act: 'drop', team, x: f.x, z: f.z, byName: c ? c.name : '', droppedAt: now, dropMs: TRENCH_FLAG.dropMs });
+        continue;
+      }
+      f.x = +c.pos.x.toFixed(2); f.z = +c.pos.z.toFixed(2);
+      if (c.team === team) continue;           // 己方旗（异常）不交付
+      const own = TRENCH.base[c.team];
+      if (own && Math.hypot(c.pos.x - own.x, c.pos.z - own.z) <= TRENCH_FLAG.depositR) {
+        const ownCn = c.team === 'T' ? 'T' : 'CT';
+        f.state = 'home'; f.by = ''; f.byName = ''; f.x = b.x; f.z = b.z; f.droppedAt = 0;
+        this.flagScore[c.team] = (this.flagScore[c.team] || 0) + 1;
+        const bonus = TRENCH_FLAG.scoreMoney;
+        c.money = Math.min(16000, (c.money || 0) + bonus);
+        this.send(c, { t: 'money', v: c.money });
+        this.broadcast({ t: 'flag', act: 'score', team, by: c.id, byName: c.name, scorer: c.team, score: { ...this.flagScore }, need: TRENCH_FLAG.need, bonus, x: f.x, z: f.z });
+        this.broadcast({ t: 'sys', text: `🏁 ${c.name} 把${cn} 队旗帜夺回己方阵地交付！（${ownCn} 队夺旗 ${this.flagScore[c.team]}/${TRENCH_FLAG.need} · +$${bonus}）` });
+        console.log(`[room ${this.id}] 🏁 ${c.name} 夺旗得分 → ${c.team} ${this.flagScore[c.team]}/${TRENCH_FLAG.need}`);
+        if (this.flagScore[c.team] >= TRENCH_FLAG.need && this.phase === 'live') { this.winnerName = c.name; this.endRound(c.team); }
+      }
+    }
   }
 
   /* ───────────── v3.7：C4 炸弹（权威状态）───────────── */
@@ -417,7 +490,7 @@ class Room {
     if (this.mode) return;
     this.mode = mode;
     if (mode === 'tomb') this.resetRelics();
-    if (mode === 'trench') this.buildTrenchBase(true);
+    if (mode === 'trench') { this.buildTrenchBase(true); this.resetFlags(); }   // v4.65：阵地战同时初始化双方阵地旗
     console.log(`[room ${this.id}] 玩法模式：${modeName(mode)}`);
   }
 
@@ -632,13 +705,13 @@ class Room {
     this.broadcast({ t: 'lootReset', round: this.round });           // 客户端清空本地容器缓存 + 用新局号重新生成（掉落 seed = 房间|容器|局号|ep）
     // v2.6：模式相关重置 —— 寻墓：7 件圣物归位、比分清零；阵地战：清掉上一局所有建筑，重建双方满血指挥所
     if (this.mode === 'tomb') { this.resetRelics(); this.broadcast({ t: 'relic', act: 'reset', list: this.relicList(), score: this.tombScore, need: TOMB_NEED }); }
-    if (this.mode === 'trench') { this.buildTrenchBase(true); this.broadcast({ t: 'tb', act: 'reset', list: this.tbList() }); }
+    if (this.mode === 'trench') { this.buildTrenchBase(true); this.resetFlags(); this.broadcast({ t: 'tb', act: 'reset', list: this.tbList() }); this.broadcast({ t: 'flag', act: 'reset', ...this.flagPayload() }); }   // v4.65：新一局重置阵地旗
     // v3.2：新的一局 → 按此刻在场玩家重建 IP 席位（上一局的命数 / 金钱记忆作废，大家重新 5 条命）
     this.seats = new Map();
     for (const pl of this.players.values()) { if (pl.spec) continue; pl.resumed = false; this.saveSeat(pl); }
     this.broadcast({ t: 'round', phase: 'live', timer: 0, round: this.round, mode: this.mode, score: this.score, lastWin: null, winner: '', lives: { T: this.teamLives('T'), CT: this.teamLives('CT') }, resp: {}, c4: null,
       tomb: this.mode === 'tomb' ? { score: this.tombScore, need: TOMB_NEED } : undefined,
-      trench: this.mode === 'trench' ? { hq: { T: this.hqHp('T'), CT: this.hqHp('CT') }, hqMax: TRENCH.tbHp.hq } : undefined });
+      trench: this.mode === 'trench' ? { hq: { T: this.hqHp('T'), CT: this.hqHp('CT') }, hqMax: TRENCH.tbHp.hq, flagScore: { ...this.flagScore }, flagNeed: TRENCH_FLAG.need } : undefined });
     this.broadcast({ t: 'roster', players: this.roster() });
     console.log(`[room ${this.id}] 第 ${this.round} 局开始（${this.humanCount()} 人 · 每人 ${LIVES_PER_PLAYER} 条命${this.specCount() ? ' · 观战 ' + this.specCount() + ' 人' : ''}）`);
   }
@@ -665,7 +738,7 @@ class Room {
     this.c4Reset();   // v3.7：回合结束 → C4 状态清空（客户端凭 phase=end 收尾）
     this.broadcast({ t: 'round', phase: 'end', timer: END_TIME, round: this.round, mode: this.mode, score: this.score, lastWin: winner, winner: this.winnerName, lives: { T: this.teamLives('T'), CT: this.teamLives('CT') }, resp: {}, c4: null,
       tomb: this.mode === 'tomb' ? { score: this.tombScore, need: TOMB_NEED } : undefined,
-      trench: this.mode === 'trench' ? { hq: { T: this.hqHp('T'), CT: this.hqHp('CT') }, hqMax: TRENCH.tbHp.hq } : undefined });
+      trench: this.mode === 'trench' ? { hq: { T: this.hqHp('T'), CT: this.hqHp('CT') }, hqMax: TRENCH.tbHp.hq, flagScore: { ...this.flagScore }, flagNeed: TRENCH_FLAG.need } : undefined });
     this.broadcast({ t: 'roster', players: this.roster() });
     console.log(`[room ${this.id}] 第 ${this.round} 局结束（${modeName(this.mode)}），胜者：${winner}  比分 T ${this.score.T} : ${this.score.CT} CT`);
   }
@@ -709,6 +782,18 @@ class Room {
           r.state = 'idle'; r.by = ''; r.byName = ''; r.team = '';
           r.x = +target.pos.x.toFixed(2); r.y = +(target.pos.y || -22).toFixed(2); r.z = +target.pos.z.toFixed(2);
           this.broadcast({ t: 'relic', act: 'update', id: r.id, state: 'idle', x: r.x, y: r.y, z: r.z, by: '', byName: '', team: '', dropped: true });
+        }
+      }
+    }
+    // v4.65：阵地战 —— 携旗者阵亡 → 敌方旗帜掉落在阵亡位置（15 秒无人拾取自动归位）
+    if (this.mode === 'trench' && this.flags) {
+      for (const team of ['T', 'CT']) {
+        const f = this.flags[team];
+        if (f && f.state === 'taken' && f.by === target.id) {
+          f.state = 'dropped'; f.by = ''; f.byName = ''; f.droppedAt = Date.now();
+          f.x = +target.pos.x.toFixed(2); f.z = +target.pos.z.toFixed(2);
+          this.broadcast({ t: 'flag', act: 'drop', team, x: f.x, z: f.z, byName: target.name, droppedAt: f.droppedAt, dropMs: TRENCH_FLAG.dropMs });
+          this.broadcast({ t: 'sys', text: `🏳 ${target.name} 倒下，${team === 'T' ? 'T' : 'CT'} 队旗帜掉落在 (${Math.round(f.x)}, ${Math.round(f.z)}) —— 15 秒内无人拾取将自动归位` });
         }
       }
     }
@@ -895,6 +980,7 @@ class Room {
       }
       // v3.7：C4 —— 拆弹计时 / 引爆判定（先于团灭判定）
       if (this.c4 && this.phase === 'live') this.tickC4(now);
+      if (this.mode === 'trench' && this.phase === 'live') this.tickTrenchFlags(now);   // v4.65：夺旗 —— 掉落归位 / 自动交付 / 到分判胜
       // v2.3：团灭判定 —— 一方所有人的命全部耗尽 → 对方赢下这一局
       if (this.phase === 'live' && this.players.size > 0) {
         const tTotal = this.teamCount('T'), ctTotal = this.teamCount('CT');
@@ -920,7 +1006,7 @@ class Room {
         score: this.score, lastWin: this.lastWin, winner: this.winnerName, liveT: this.liveT,
         lives: { T: this.teamLives('T'), CT: this.teamLives('CT') }, resp, c4: this.c4Info(now),
         tomb: this.mode === 'tomb' ? { score: this.tombScore, need: TOMB_NEED } : undefined,
-        trench: this.mode === 'trench' ? { hq: { T: this.hqHp('T'), CT: this.hqHp('CT') }, hqMax: TRENCH.tbHp.hq } : undefined,
+        trench: this.mode === 'trench' ? { hq: { T: this.hqHp('T'), CT: this.hqHp('CT') }, hqMax: TRENCH.tbHp.hq, flagScore: { ...this.flagScore }, flagNeed: TRENCH_FLAG.need, flags: this.flagList() } : undefined,   // v4.65：4Hz 同步夺旗状态
       });
     }
 
@@ -986,7 +1072,7 @@ function welcomeMsg(room, p, extra) {
     specs: room.specNames(),                                       // v3.3：观战名单
     round: { phase: room.phase, timer: Math.max(0, Math.ceil(room.timer)), round: room.round, mode, score: room.score, lastWin: room.lastWin, winner: room.winnerName, lives: { T: room.teamLives('T'), CT: room.teamLives('CT') }, resp: {}, c4: room.c4Info(),
       tomb: room.mode === 'tomb' ? { score: room.tombScore, need: TOMB_NEED } : undefined,
-      trench: room.mode === 'trench' ? { hq: { T: room.hqHp('T'), CT: room.hqHp('CT') }, hqMax: TRENCH.tbHp.hq } : undefined },
+      trench: room.mode === 'trench' ? { hq: { T: room.hqHp('T'), CT: room.hqHp('CT') }, hqMax: TRENCH.tbHp.hq, flagScore: { ...room.flagScore }, flagNeed: TRENCH_FLAG.need } : undefined },
     prices: PRICES,
     vehicles: room.vehList(),      // v1.8：房间当前载具位置 / 占用者
     builds: [...room.builds.values()],          // v2.0：已搭建的掩体
@@ -997,7 +1083,7 @@ function welcomeMsg(room, p, extra) {
     doors: [...room.doors],                     // v2.3：已被门禁卡刷开的门
     c4: room.c4Info(),                          // v3.7：房间当前 C4 状态（null = 无）
     tomb: room.mode === 'tomb' ? { relics: room.relicList(), score: room.tombScore, need: TOMB_NEED, deposit: TOMB_DEPOSIT } : undefined,   // v2.6：寻墓
-    trench: room.mode === 'trench' ? { list: room.tbList(), hqMax: TRENCH.tbHp.hq, zoneR: TRENCH.r, shopR: 9 } : undefined,                // v2.6：阵地战
+    trench: room.mode === 'trench' ? { list: room.tbList(), hqMax: TRENCH.tbHp.hq, zoneR: TRENCH.r, shopR: 9, ...room.flagPayload() } : undefined,   // v4.65：含夺旗状态                // v2.6：阵地战
   }, extra || {});
 }
 
@@ -1333,6 +1419,35 @@ function onMessage(ws, raw) {
       }
       break;
     }
+    // ══════════ v4.65：阵地战 —— 夺旗（take 夺走敌方旗 / return 归位己方掉落旗；掉落、交付、判胜由服务器 tick 权威处理）══════════
+    case 'flag': {
+      if (room.mode !== 'trench' || room.phase !== 'live' || !p.alive || !room.flags) return;
+      const nowF = Date.now();
+      if (nowF - (p.lastFlagAt || 0) < 250) return; p.lastFlagAt = nowF;
+      const act = msg.act === 'take' ? 'take' : msg.act === 'return' ? 'return' : '';
+      if (act === 'take') {
+        const ft = p.team === 'T' ? 'CT' : 'T';        // 只能夺敌方旗帜
+        const f = room.flags[ft];
+        if (!f || (f.state !== 'home' && f.state !== 'dropped')) return;
+        if (Math.hypot(p.pos.x - f.x, p.pos.z - f.z) > TRENCH_FLAG.pickupR + 1.0) return;   // 距离校验（防远距乱报）
+        for (const t2 of ['T', 'CT']) if (room.flags[t2].state === 'taken' && room.flags[t2].by === p.id) return;   // 不能同时扛两面旗
+        f.state = 'taken'; f.by = p.id; f.byName = p.name; f.x = +p.pos.x.toFixed(2); f.z = +p.pos.z.toFixed(2); f.droppedAt = 0;
+        room.broadcast({ t: 'flag', act: 'take', team: ft, by: p.id, byName: p.name, x: f.x, z: f.z, exposed: !!f.exposed });
+        room.broadcast({ t: 'sys', text: `🚩 ${p.name} 夺走了${ft === 'T' ? 'T' : 'CT'} 队的阵地旗帜！冲回己方指挥所 8m 内即可交付得分（携旗移速 ×0.88）` });
+        console.log(`[room ${room.id}] 🚩 ${p.name}(${p.team}) 夺走 ${ft} 队旗帜`);
+        return;
+      }
+      if (act === 'return') {
+        const f = room.flags[p.team];                  // 只能归位己方掉落的旗
+        if (!f || f.state !== 'dropped') return;
+        if (Math.hypot(p.pos.x - f.x, p.pos.z - f.z) > TRENCH_FLAG.pickupR + 1.0) return;
+        const b = TRENCH_FLAG.home[p.team];
+        f.state = 'home'; f.by = ''; f.byName = ''; f.x = b.x; f.z = b.z; f.droppedAt = 0;
+        room.broadcast({ t: 'flag', act: 'return', team: p.team, by: p.id, byName: p.name, x: f.x, z: f.z });
+        room.broadcast({ t: 'sys', text: `🏳 ${p.name} 把己方旗帜重新插回了旗杆` });
+      }
+      break;
+    }
     // ══════════ v2.6 / v3.0：阵地战 —— 搭建各种工事 / 野战商店 / 前线复活点（扣款 + 己方阵地校验 + 数量上限）══════════
     case 'tb': {
       if (room.mode !== 'trench' || room.phase !== 'live' || !p.alive) return;
@@ -1382,7 +1497,14 @@ function onMessage(ws, raw) {
         room.broadcast({ t: 'tb', act: 'destroy', id: rec.id, kind: rec.kind, team: rec.team, by: p.id, byName: p.name });
         room.broadcast({ t: 'sys', text: `💥 ${p.name} 摧毁了${rec.team === 'T' ? 'T' : 'CT'}阵营的「${TB_KIND_CN[rec.kind]}」！` });
         console.log(`[room ${room.id}] ${p.name} 摧毁 ${rec.kind} ${rec.id}（${rec.team}）`);
-        if (rec.kind === 'hq') { room.winnerName = p.name; room.endRound(rec.team === 'T' ? 'CT' : 'T'); }
+        if (rec.kind === 'hq') {   // v4.65：摧毁指挥所不再直接判负 —— 改为移除该队旗杆护盾（夺旗读条 4.0s → 1.5s）
+          const f = room.flags && room.flags[rec.team];
+          if (f) f.exposed = true;
+          const cn = rec.team === 'T' ? 'T' : 'CT';
+          room.broadcast({ t: 'flag', act: 'exposed', team: rec.team });
+          room.broadcast({ t: 'sys', text: `🏛 ${cn} 队指挥所被摧毁！${cn} 队旗杆失去护盾 —— 夺旗读条 4.0s → 1.5s（本局胜负由夺旗 ${TRENCH_FLAG.need} 分 / 命数决定）` });
+          console.log(`[room ${room.id}] 🏛 ${cn} 指挥所被毁 → 旗杆暴露`);
+        }
       }
       break;
     }

@@ -344,18 +344,21 @@ export class Hud {
     if (md === 'tomb' && r.tomb && r.phase !== 'end') {
       this.el.timer.textContent = `T 🏺${r.tomb.score.T}/${r.tomb.need} · 🏺${r.tomb.score.CT}/${r.tomb.need} CT`;
     } else if (md === 'trench' && r.trench && r.phase !== 'end') {
-      this.el.timer.textContent = `T 🏛${Math.round((r.trench.hq.T / (r.trench.hqMax || 4000)) * 100)}% · 🏛${Math.round((r.trench.hq.CT / (r.trench.hqMax || 4000)) * 100)}% CT`;
+      const fs = r.trench.flagScore || { T: 0, CT: 0 }, fn = r.trench.flagNeed || 3;
+      this.el.timer.textContent = `T 🏁${fs.T}/${fn} 🏛${Math.round((r.trench.hq.T / (r.trench.hqMax || 4000)) * 100)}% · 🏁${fs.CT}/${fn} 🏛${Math.round((r.trench.hq.CT / (r.trench.hqMax || 4000)) * 100)}% CT`;   // v4.65：夺旗比分 + 指挥所耐久
+      this.el.timer.classList.add('trench-timer');
     }
+    if (md !== 'trench') this.el.timer.classList.remove('trench-timer');
     if (r.lives) this.lives = r.lives;
 
     if (r.phase !== this.lastPhase || r.round !== this.lastRound) {
       const prev = this.lastPhase;
       this.lastPhase = r.phase; this.lastRound = r.round;
       const liveSub = md === 'tomb' ? '⚰ 寻墓模式 · 下到地下 B4 远古遗迹抢圣物 → 送回中央祭坛 · 先交 5 件（或打光对方命数）获胜'
-        : md === 'trench' ? '🛡 阵地战 · 己方阵地光圈内按 V 搭建掩体 / 野战商店 / 前线复活点 · 拆掉敌方指挥所获胜'
+        : md === 'trench' ? '🛡 阵地战 · 夺旗战场：深入敌方阵地按 F 夺旗 → 带回己方指挥所 8m 交付 · 先夺 3 分获胜 · 拆敌方指挥所移除旗杆护盾'
         : '每人 5 条命 · 阵亡 30 秒后在出生点重生 · 全队命数耗尽才算输';
       const winSub = md === 'tomb' ? '圣物交付达标 / 对方命数耗尽 · 5 秒后开下一局'
-        : md === 'trench' ? '敌方指挥所被摧毁 / 对方命数耗尽 · 5 秒后开下一局'
+        : md === 'trench' ? '夺旗 3 分达成 / 对方命数耗尽 · 5 秒后开下一局'
         : '对方全队命数耗尽 · 5 秒后开下一局';
       if (r.phase === 'freeze') {
         this.banner(`第 ${r.round} 局 · ${mdName}`, '准备阶段 · 按 B 购买装备', '', 2.4);
@@ -723,6 +726,27 @@ export class Hud {
         const b = zz.team === 'T' ? { x: -27, z: 256 } : { x: 191, z: 247 };
         ctx.strokeStyle = zz.team === 'T' ? 'rgba(255,138,76,0.9)' : 'rgba(62,230,255,0.9)'; ctx.lineWidth = 1.6;
         ctx.beginPath(); ctx.arc(tx(b.x), tz(b.z), 27 * scale, 0, 6.3); ctx.stroke();
+      }
+      // v4.65：夺旗标记 —— 双方阵地旗（旗杆 → 旗面三角；被携带时脉动光环；掉落时闪烁；旗杆暴露变暗）
+      if (this.trench.flags) {
+        for (const team of ['T', 'CT']) {
+          const f = this.trench.flags[team]; if (!f) continue;
+          const px = tx(f.x), pz = tz(f.z), col = team === 'T' ? '#ff8a4c' : '#3ee6ff';
+          if (f.state === 'taken') {
+            const rp = Math.sin(time * 6) * 1.5;
+            ctx.strokeStyle = col; ctx.lineWidth = 1.6; ctx.globalAlpha = 0.85;
+            ctx.beginPath(); ctx.arc(px, pz, 5.5 + rp, 0, 6.3); ctx.stroke(); ctx.globalAlpha = 1;
+          } else if (f.state === 'dropped') {
+            ctx.strokeStyle = col; ctx.lineWidth = 1.4; ctx.globalAlpha = 0.6 + 0.35 * Math.abs(Math.sin(time * 5));
+            ctx.beginPath(); ctx.arc(px, pz, 4.5, 0, 6.3); ctx.stroke(); ctx.globalAlpha = 1;
+          }
+          ctx.globalAlpha = f.exposed ? 0.6 : 1;
+          ctx.strokeStyle = col; ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.moveTo(px, pz); ctx.lineTo(px, pz - 9); ctx.stroke();
+          ctx.fillStyle = col;
+          ctx.beginPath(); ctx.moveTo(px, pz - 9); ctx.lineTo(px + 9, pz - 6); ctx.lineTo(px, pz - 3); ctx.closePath(); ctx.fill();
+          ctx.globalAlpha = 1;
+        }
       }
       // v3.0：阵地工事点位 —— 每种工事一个小标记（己方亮 / 敌方暗）
       const FORT_COL = { wire: '#c9d4dc', hesco: '#d6c48a', barrier: '#f2c01e', dragon: '#b8b2a2', bunker: '#9aa0a4', sentry: '#8b8e86', tower: '#ffe066', radar: '#7dffb0', ammo: '#a8e05a', med: '#ff6b6b' };

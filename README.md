@@ -6108,3 +6108,72 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 - 版本号升 **4.64**：`server.js`（头注 + `VERSION`）· `package.json`（version / description）· `package-lock.json` ×2 · `start.js` 兜底 · `electron/main.js`（头注 + `CLIENT_VER`）· `electron/preload.js` · `public/index.html`（ver-chip / menu-foot / 关于段落新增当前版本行并把 v4.63 降为上一版、移除最旧一条）。
 - 实拍 `v464-screenshots/`：01 主菜单 v4.64 · 02 阵型「一字墙 ×3」三幽灵预览 · 03 阵型「弧形阵 ×5」预览 · 04 一字墙落成 + F 拆除提示 · 05 自建掩体受损分级近景。
 - 打包：`CS3D-LAN-v4.64.zip` · `CS3D-Client-Windows-x64-v4.64.zip` · `CS3D-Client-Linux-x64-v4.64.zip`，并同步 GitHub `zyf375/CS3D` main。
+
+---
+
+## 九十三、v4.65 阵地战 2.0 · 夺旗战场（阵地旗 · 夺旗读条 · 携带 / 掉落 / 归位 · 交付得分 · 指挥所仅移除护盾）
+
+> 在 v4.64 玩家搭建系统 3.0 的基础上，把阵地战从「拆掉敌方指挥所即判负」的单一胜负条件升级为**真正的夺旗玩法**：双方阵地各有阵地旗，深入敌阵按 F 读条夺旗 → 扛回己方指挥所 8m 内自动交付得分 → 先夺 3 分（或打光对方命数）获胜；拆毁敌方指挥所不再直接判负，改为移除该队旗杆护盾、让夺旗读条大幅加快。
+
+### 一、规则设计（`modes.js TRENCH_FLAG` / `server.js TRENCH_FLAG`，客户端与服务端同一份常量）
+
+| 项目 | 数值 / 规则 |
+|---|---|
+| 旗杆位置 `home` | T 队 `(-18, 256)` · CT 队 `(182, 247)` —— 各自指挥所（`base`）面向战场方向 9m 处，避开 8.4m 见方的指挥所建筑；旗杆高 5.2m（旗面 + 队色顶球 + 3.4m 夺旗光圈 + 8m 交付圈） |
+| 夺旗交互 `pickupR` | 距敌方旗帜 3.4m 内且不在高空（\|y\| ≤ 3.5m）按 **F** 读条 |
+| 夺旗读条 `takeT` / `exposedT` | 敌方指挥所存活（旗杆有护盾）**4.0 秒**；敌方指挥所被毁（`exposed`）或旗面掉落在地时 **1.5 秒**；读条中移动超过 4.2m / 阵亡 / 旗被改动会中断 |
+| 携带 | 移速 **×0.88**（`player.js` maxSpeed 链接入 `G.player.trench`）；不可同时携两面旗；小旗举在身前右侧（本地第一人称可见 / 远端跟随携旗者），雷达脉动光环 + 光柱标记 |
+| 交付得分 `depositR` / `need` / `scoreMoney` | 携敌方旗进入己方指挥所 **8m** 内由服务器 tick 自动交付：**+1 分**、奖励 **$150**、敌方旗回旗杆；**先到 3 分**的一方获胜（服务器 `endRound`） |
+| 掉旗 / 归位 | 携旗者阵亡或离线 → 旗帜 `dropped` 在阵亡点（地面光圈 + 16m 光柱 + 倒计时）；**15 秒**无人拾取自动回旗杆；夺旗方靠近按 F **1.5 秒**重新捡起；失旗方靠近按 F **1.2 秒**归位（`returnT`） |
+| 指挥所改革 | 拆毁敌方 `hq` **不再直接判负**：该队旗杆 `exposed = true`（失去护盾，夺旗读条 4.0s → 1.5s）并全服广播 `flag exposed` + sys；胜负 = 夺旗 3 分 或 对方命数耗尽（`teamLives<=0` 判定保留） |
+| 新一局重置 | `startRound` 阵地战分支 `resetFlags()`：双方旗归位、`exposed` 清除、夺旗比分清零，广播 `flag reset` + `tb reset`；`setMode('trench')` 初始化同上 |
+
+### 二、实现 —— `server.js` / `public/js/trench.js` / `hud.js` / `player.js` / `main.js` / `modes.js` / `style.css`
+
+| 项目 | 实现 |
+|---|---|
+| 服务端权威状态（`server.js`） | `Room.flags = { T, CT }`（`{state:'home'|'taken'|'dropped', by, byName, x, z, droppedAt, exposed}`）· `flagScore` · `resetFlags()` · `flagList()` · `flagPayload()` · `tickTrenchFlags(now)` 每 tick 推进：掉落旗 15s 超时归位 / 携旗者阵亡离线兜底掉旗 / 携旗者位置跟踪 / 回己方指挥所 8m 自动交付与 3 分判胜 |
+| 服务端消息 | 新 `case 'flag'`：`act:'take'`（只能夺敌方旗、距离校验 ≤ pickupR+1.0、不能同时扛两面旗、250ms 限流）与 `act:'return'`（只能归位己方掉落旗）；`onPlayerDead` 阵地战分支：携旗者阵亡立即 `drop` 广播 + sys；`tbHit` 摧毁 `hq` 改为 `exposed` + 广播；`welcome.trench` / `round.trench`（含 4Hz 同步的 `flags` 列表）新增 `flags / flagScore / flagNeed` |
+| 客户端夺旗（`trench.js`） | `flags / flagScore / flagNeed / work / myId`；`onFlag(msg)` 处理 `reset / take / drop / return / exposed / score` 并给出通知与音效；`prompt() / interact()` 仿寻墓 F 读条（`player.startLootAnim('grab', dur, 队色)`，`_tickWork` 4.2m 移动 / 死亡 / 旗状态变化中断，完成后 `netSend({t:'flag', act})`，无服务器时本地直接生效用于单机演示）；`carryingFlag() / _takeTime(f) / _flagNear / _nearEnemyFlag / _nearOwnDropped` |
+| 旗帜模型 | `_buildFlags()`：双方旗杆（底座 / 5.2m 杆 / 队色发光顶球 / 1.75×1.05 旗面轻摆 / 3.4m 夺旗光圈 / 8m 交付圈，暴露后旗面变暗、光圈变弱）；落旗 / 携旗通用小旗（杆 + 旗面 + 地面光圈 + 16m 光柱，携旗时跟随携旗者，本地玩家举在身前右侧） |
+| HUD（`trench.js._renderHud` · `style.css` `.tb-flags/.tb-fscore/.tb-flag`） | 阵地战面板新增夺旗比分条「🏁 夺旗 T x/3 : y/3 CT（先夺 3 分获胜）· 读条中 x.xs」+ 双方旗帜状态行（旗杆·指挥所护盾 4.0s / 旗杆暴露 1.5s / 🚩 携带中 / 掉落在地 (Ns 后自动归位)）；提示条改为夺旗规则说明（保留 v4.64 全部搭建 / 拆除提示） |
+| 顶部计时与横幅（`hud.js`） | 阵地战计时区一行显示 `T 🏁x/3 🏛% · 🏁y/3 🏛% CT`（`#timer.trench-timer` 15px 不换行）；开局横幅「夺旗战场：深入敌方阵地按 F 夺旗 → 带回己方指挥所 8m 交付 · 先夺 3 分获胜」；结算副标题「夺旗 3 分达成 / 对方命数耗尽」 |
+| 雷达（`hud.js._drawRadar`） | 双方阵地旗标记（旗杆 + 旗面三角，暴露变暗）；携带中脉动圆环、掉落中闪烁圆环 |
+| 接入（`main.js` / `player.js` / `modes.js`） | `G.player.trench = G.trench`；KeyF 链新增 `G.trench.interact()`；交互提示链新增 `G.trench.work || G.trench.prompt()`；`welcome` 记录 `G.trench.myId`；`net.on('flag')` 转发 `G.trench.onFlag`；`player.js` maxSpeed 链携旗 ×0.88；`MODE_INFO.trench` / `TRENCH.hq.desc` 与入场 `setHint` 更新 |
+
+### 三、实测
+
+**① 服务端权威逻辑（`/home/user/v465/v465_srv_test.js` · Node + 2 个真实 ws 客户端 127.0.0.1 / 169.254.115.111）—— 26 项全过**
+
+| 项目 | 结果 |
+|---|---|
+| welcome / 开局 | `flags×2`、`flagNeed=3`、`flagScore 0:0`、旗杆坐标 T(-18,256) / CT(182,247)；回合进入 live，round.trench 带 `flagScore/flagNeed` |
+| 距离校验 | 在 (0,0) 发 `flag take` 被拒绝（无 take 广播） |
+| 夺旗 → 交付 | A 到 CT 旗 (182,247) `take` → 广播 `flag take team=CT by=甲` + sys；回到 T 指挥所 (-27,256) 8m 内自动交付 → `flag score scorer=T score.T=1 bonus=150` + money 更新 |
+| 阵亡掉旗 / 归位 | B 夺 T 旗后被甲击杀 → `flag drop team=T` 落在 T 旗位；甲走到落旗点 `return` → `flag return team=T by=甲` |
+| 指挥所改革 | 甲 13 次 `tbHit hq_CT`（每次 320）→ `hq_CT` 摧毁：广播 `flag exposed team=CT` + sys「失去护盾」，**回合未结束**（end 次数 0→0），仍在 live、HQ=0 |
+| 3 分获胜 | 甲再夺 CT 旗 ×2 回 T 部署（分被击毁的 CT 旗杆）→ `score.T = 2、3` → `round phase=end lastWin=T winner=甲`，`round.trench.flagScore.T = 3` |
+| 新一局重置 | 5s 后第 2 局：`flag reset`（两旗 home、exposed 清除、比分 0:0）、CT 指挥所重建 4000 HP |
+
+**② 掉落旗 15 秒超时自归位（`/home/user/v465/v465_timeout_test.js`）**：B 夺 T 旗阵亡 → `flag drop team=T` → 15.6s 后收到 `flag return team=T timeout=true x=-18 z=256` —— **PASS**。
+
+**③ 客户端（`/home/user/v465/v465_t.py` · 真实 Chromium + swiftshader · CPU 档 · 1280×720 · `pageerrors: []` `console_errors: []`）**
+
+| 项目 | 结果 |
+|---|---|
+| 版本 / 报错 | `v4.65` · **0 pageerror / 0 错误日志** |
+| 初始 / 远离 | 双方 `home`、need 3、旗杆模型可见、护盾中 `_takeTime=4`；离旗 20m 无提示、`interact()` false |
+| 夺旗读条 | 3.4m 内提示「按 F 夺取CT 队阵地旗帜（4.0 秒 · 指挥所护盾中）」→ `interact()` true、`work {type:'take',dur:4}`、手臂抓取动画开启；读条中提示「⏳ 夺取CT 队旗帜中… 3.5s（移动超过 4.2m 会中断）」；移出 4.2m → work 清空、动画停止、未发包；重新读满 4s → 发出 `flag take CT` |
+| 携带 | `flag take by=me` → `carryingFlag()='CT'`、提示「🚩 你扛着CT 队旗帜 —— 冲回己方指挥所 8m 内自动交付！（携旗移速 ×0.88 · 雷达标记你的位置）」、携旗时 F 不触发交互、小旗举在身前（离玩家 1.11m / 高 0.78m）、`player.trench === T`（×0.88 挂钩生效）、小旗实时跟随玩家 |
+| 交付 | `flag score` → `flagScore.T=1`、CT 旗回旗杆 (182,247)、卸下旗面隐藏 |
+| 远端携旗 / 落旗 | `take by=other` → 本地不视为携带、小旗可见；`drop (170,240)` → `dropped`、小旗定位 (170,240)、地面光圈 + 光柱可见；靠近提示「按 F 捡起掉落的CT 队旗帜（1.5 秒 · 冲回己方指挥所交付）」、读条 1.5s |
+| 己方归位 | T 旗掉落 (-18,256) → 靠近提示「按 F 把己方掉落的旗帜重新插回旗杆（1.2 秒）」→ 读条 1.2s 发出 `flag return T` → `return` 广播后状态 `home` (-18,256) |
+| 指挥所 / 暴露 | `exposed` 广播 → 读条 1.5s；reset 清 exposed 后 `_takeTime=4`；本地 `tb destroy hq_CT` → `_hqAlive('CT')=false`、`_takeTime=1.5`、提示「按 F 夺取CT 队阵地旗帜（1.5 秒 · 旗杆已暴露）」 |
+| HUD / 顶部 / 雷达 | 面板 `#trench-hud.on`、含「夺旗」「先夺 3 分获胜」、双旗状态行；顶部计时 `T 🏁1/3 🏛100% · 🏁2/3 🏛0% CT`；`_drawRadar(1.23)` 无异常 |
+| 重置 / 单机 | `flag reset` 清比分与状态；无 `netSend` 单机读条 4s 后本地生效（CT 旗 `taken by 夜鹰`） |
+
+### 四、版本号与交付
+
+- 版本号升 **4.65**：`server.js`（头注 + `VERSION`）· `package.json`（version / description）· `package-lock.json` ×2 · `start.js` 兜底 · `electron/main.js`（头注 + `CLIENT_VER`）· `electron/preload.js` · `public/index.html`（ver-chip / menu-foot / 关于段落新增当前版本行并把 v4.64 降为上一版、移除最旧一条）。
+- 实拍 `v465-screenshots/`：01 主菜单 v4.65 · 02 CT 阵地旗杆 + 护盾中「按 F 夺取 4.0 秒」+ 夺旗 HUD · 03 夺旗读条中（⏳ 2.x 秒）· 04 携旗（身前右侧 CT 小旗 + 送达提示 + HUD「携带中」+ 雷达脉动）· 05 落旗（光柱 + 地面光圈 + 倒计时「掉落在地（15s 后自动归位）」）。
+- 打包：`CS3D-LAN-v4.65.zip` · `CS3D-Client-Windows-x64-v4.65.zip` · `CS3D-Client-Linux-x64-v4.65.zip`，并同步 GitHub `zyf375/CS3D` main。

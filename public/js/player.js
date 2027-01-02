@@ -2100,6 +2100,7 @@ export class Player {
     maxSpeed *= this._stMoveMul();                                                      // v4.0：状态移速倍率（眩晕 0.5 / 倒地 0.28 / 冻伤 0.65 / 燃烧 0.9 / 中毒 0.85 / 呛烟 0.88 / 致盲 0.8）
     maxSpeed *= this._limbMoveMul();   // v4.38：腿伤 0.8× / 断一条腿 0.42× / 双腿全断只能爬
     if (this.pose === 'prone') maxSpeed *= 0.38; else if (this.pose === 'supine') maxSpeed *= 0.14;   // v4.6：匍匐 / 仰躺蠕行
+    if (this.trench && this.trench.active && this.trench.carryingFlag && this.trench.carryingFlag()) maxSpeed *= 0.88;   // v4.65：阵地战携带敌方旗帜 → 移速 ×0.88
     if (this.sit) maxSpeed = 0;
     if (this.charmUse && CHARM_MAP[this.charmUse.id]) maxSpeed *= (CHARM_MAP[this.charmUse.id].chargeSlow || 0.75);   // 蓄力时减速
     if (this.dash) maxSpeed = 0;                                                        // 冲刺期间由冲刺速度接管

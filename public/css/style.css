@@ -98,6 +98,7 @@ kbd { font-family: var(--mono); font-size: 11.5px; padding: 3px 7px; border-radi
 #round-phase { font-size: 11px; letter-spacing: 3px; color: var(--cy); }
 #timer { font-family: var(--mono); font-size: 24px; font-weight: 800; color: #fff; line-height: 1.15; }
 #timer.low { color: #ff5c5c; animation: pulse 1s infinite; }
+#timer.trench-timer { font-size: 15px; white-space: nowrap; letter-spacing: 0; }   /* v4.65：夺旗比分 + 指挥所耐久一行显示 */
 #round-no { font-size: 10.5px; color: var(--dim); letter-spacing: 1px; }
 @keyframes pulse { 50% { opacity: .55; } }
 
@@ -433,6 +434,16 @@ kbd { font-family: var(--mono); font-size: 11.5px; padding: 3px 7px; border-radi
 .tb-bar i { display: block; height: 100%; border-radius: 5px; box-shadow: 0 0 8px currentColor; transition: width .2s; }
 .tb-ic { flex: none; font-size: 11.5px; color: var(--dim); font-family: var(--mono); white-space: nowrap; }
 .tb-tip { margin-top: 3px; padding-top: 4px; border-top: 1px solid rgba(255, 255, 255, .08); font-size: 10.5px; color: var(--dim); letter-spacing: .4px; text-align: center; }
+
+/* ═══════════════ v4.65：阵地战夺旗 HUD ═══════════════ */
+.tb-flags { margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(255, 255, 255, .08); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 11px; font-family: var(--mono); }
+.tb-fscore { flex: 1 1 100%; text-align: center; font-size: 12px; color: #f2f6fa; letter-spacing: .3px; }
+.tb-fscore b { font-size: 13px; color: #ffd27a; }
+.tb-flag { display: flex; align-items: center; gap: 5px; padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, .04); flex: 1 1 auto; }
+.tb-flag.my { background: rgba(62, 230, 255, .07); }
+.tb-flag .tb-flag-st { color: var(--dim); font-size: 10.5px; }
+.tb-flag .tb-flag-st.taken { color: #ffd27a; font-weight: 700; }
+.tb-flag .tb-flag-st.dropped { color: #ff9a6a; font-weight: 700; }
 
 /* ═══════════════ v2.6：故事模式 HUD + 对话字幕 ═══════════════ */
 #story-hud { display: none; position: absolute; right: 14px; top: 86px; width: 306px; padding: 9px 11px 8px; border-radius: 12px; background: linear-gradient(180deg, rgba(16, 10, 30, .86), rgba(5, 8, 16, .86)); border: 1px solid rgba(181, 140, 255, .55); box-shadow: 0 0 22px rgba(181, 140, 255, .2); pointer-events: none; font-family: var(--sans); }
