@@ -49,6 +49,8 @@ const BRIDGES = [
   { id: 'susp', kind: 'susp', name: '悬索天桥', en: 'SUSPENSION FOOTBRIDGE', axis: 'x', road: -60, c: 86, DY: 5.2, accent: '#ff3d81', stairs: { '-1': { dir: 1 }, '1': { dir: 1 } }, npcRole: '情侣游客', walkRole: '游客' },
 ];
 
+export const SKYBRIDGE_DEFS = BRIDGES;
+
 /* ───────────────────────── 素材 / 合批 ───────────────────────── */
 const UBOX = new THREE.BoxGeometry(1, 1, 1);
 const UCYL = new THREE.CylinderGeometry(0.5, 0.5, 1, 10);

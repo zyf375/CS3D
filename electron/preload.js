@@ -9,7 +9,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 const api = {
   isDesktop: true,
   client: 'electron',
-  version: '4.66',
+  version: '4.67',
   platform: process.platform,
   toggleFullscreen: () => ipcRenderer.send('cs3d:toggle-fullscreen'),
   quit: () => ipcRenderer.send('cs3d:quit'),
