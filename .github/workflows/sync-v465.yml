@@ -1,0 +1,26 @@
+name: sync-v465
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-v465.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 下载 v4.65 LAN 包并解压
+        run: |
+          curl -fL --retry 3 -o /tmp/cs3d.zip "https://aka.doubaocdn.com/s/p8ud4bcAwO"
+          mkdir -p /tmp/x && cd /tmp/x && unzip -q /tmp/cs3d.zip && ls | head
+      - name: 同步到 main
+        run: |
+          rsync -a --delete --exclude '.git' --exclude '.github' /tmp/x/ ./
+          git config user.name "cs3d-sync-bot"
+          git config user.email "cs3d-sync-bot@users.noreply.github.com"
+          git rm -q .github/workflows/sync-v465.yml
+          git add -A
+          git commit -m "v4.65 阵地战 2.0 · 夺旗战场（阵地旗 / 夺旗读条 / 掉旗归位 / 交付得分 / 指挥所仅移除护盾）"
+          git push origin HEAD:main
