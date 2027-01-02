@@ -1,0 +1,26 @@
+name: sync-v466
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-v466.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 下载 v4.66 LAN 包并解压
+        run: |
+          curl -fL --retry 3 -o /tmp/cs3d.zip "https://aka.doubaocdn.com/s/YqzKsLnRVW"
+          mkdir -p /tmp/x && cd /tmp/x && unzip -q /tmp/cs3d.zip && ls | head
+      - name: 同步到 main
+        run: |
+          rsync -a --delete --exclude '.git' --exclude '.github' /tmp/x/ ./
+          git config user.name "cs3d-sync-bot"
+          git config user.email "cs3d-sync-bot@users.noreply.github.com"
+          git rm -q .github/workflows/sync-v466.yml
+          git add -A
+          git commit -m "v4.66 行业楼群 2.0 · 城市布局 7.0 · 机场 2.0（T 产业 14 行业 / 社区篮球场·健身角·便民亭 / 机场助航灯光·第二客机·机场消防站·航站楼升级）"
+          git push origin HEAD:main
