@@ -29,6 +29,7 @@ import { RailsSystem } from './rails.js';
 import { CpuFast } from './cpufast.js';   // v4.22：CPU 极速渲染优化器（PBR→Lambert 材质降级 + 点光源限流）
 import { UiHub } from './uihub.js';   // v4.73：操作界面 2.0（按键指南 F1 / 准星 2.0 / HUD 自适应 / 快捷按键条 / 界面设置）
 import { LogicPro } from './logicpro.js';   // v4.73：游戏逻辑 2.0（伤害数字 / 连杀多杀 / 自动换弹 / 自动切副武器 / 低血提示）
+import { AuthorCard } from './authorcard.js';   // v4.74：作者名片（关于作者 zyf · GitHub @zyf375）
 import { SaveSystem } from './save.js';   // v4.25：单机 / 故事模式存档（自动 · 快速 F5/F8 · 3 手动槽位）
 import { CullSystem, setActiveCull } from './culling.js';   // v4.20：渲染剔除（InstancedMesh 空间分块 + 视锥/距离剔除 + 自适应分辨率）   // v4.17：列车乘坐（地铁 1/2 号线 + 有轨电车 T1 + 复古蒸汽观光火车 S1）
 import { FastWorld } from './fastworld.js';   // v4.22：极速世界（角色 LOD + 静态合批 + 可破坏件/小物件视距剔除）
@@ -274,6 +275,7 @@ function setupSettings() {
   on('btn-pause-settings', (e) => { e.stopPropagation(); openSettings('render'); });
   on('btn-open-help', () => { if (G.uihub) G.uihub.openHelp(); });   // v4.73：主菜单 → 全屏按键指南
   on('btn-pause-help', (e) => { e.stopPropagation(); if (G.uihub) G.uihub.openHelp(); });   // v4.73：暂停面板 → 全屏按键指南
+  on('btn-open-author', () => { if (G.author) G.author.open(); });   // v4.74：主菜单 → 作者名片
   on('btn-settings-close', () => closeSettings());
   on('btn-open-lan', () => setMenuView('lan'));
   on('btn-lan-more', () => setMenuView('lan'));
@@ -775,6 +777,8 @@ async function boot() {
   G.logicpro = new LogicPro(G);
   G.logicpro.install();   // 补齐 hud.damageNumber + 击杀 / 阵亡监听（包装原函数，不改原逻辑）
   G.uihub.onClose = () => { if (G.active && !overlayOpen()) { hidePause(); tryLock(); } };   // 关闭按键指南 → 重新锁定鼠标
+  G.author = new AuthorCard(G);   // v4.74：作者名片（关于作者 zyf · GitHub @zyf375 · 设置页「👤 作者」页签 + 关于页作者条）
+  G.author.onClose = () => { if (G.active && !overlayOpen()) { hidePause(); tryLock(); } };   // 关闭作者名片 → 重新锁定鼠标
   G.toggleCullHud = toggleCullHud;
   if (G._cullHudWanted && typeof _cullHudOn !== 'undefined' && !_cullHudOn) toggleCullHud();
   G.hud.c4 = G.c4;
@@ -855,7 +859,7 @@ async function boot() {
   G.doors = { near: (pos) => nearLockedDoor(pos || G.player.pos), open: openLockedDoor, use: tryUseLockedDoor };   // v2.3：调试 / 测试入口
   window.__CS3D = G;   // 调试入口
   G.tickFpsChip = tickFpsChip;
-  G.player.blocked = () => G.hud.buyOpen || G.hud.chatOpen || G.items.anyOpen() || (G.trade && G.trade.isOpen) || (G.npcinteract && G.npcinteract.isOpen) || (G.uihub && G.uihub.isOpen);   // v4.73：含按键指南面板
+  G.player.blocked = () => G.hud.buyOpen || G.hud.chatOpen || G.items.anyOpen() || (G.trade && G.trade.isOpen) || (G.npcinteract && G.npcinteract.isOpen) || (G.uihub && G.uihub.isOpen) || (G.author && G.author.isOpen);   // v4.73：含按键指南面板 / v4.74：含作者名片
 
   loadLanInfo();
   bindLanPanel();                    // v3.3：局域网联机平台面板（本机房间 / 发现的其他电脑 / 一键加入 / 手动地址）
@@ -1010,7 +1014,7 @@ function bindMenu() {
   $('btn-leave').addEventListener('click', (e) => { e.stopPropagation(); if (G.save && G.solo) G.save.autoSave(true, true); location.reload(); });
 }
 
-const overlayOpen = () => !!(G.hud && (G.hud.buyOpen || G.hud.chatOpen)) || !!(G.items && G.items.anyOpen()) || !!(G.trade && G.trade.isOpen) || !!(G.npcinteract && G.npcinteract.isOpen) || !!(G.terror && G.terror.isOpen) || !!(G.copbuddy && G.copbuddy.isOpen) || !!(G.civic && G.civic.isOpen) || !!(G.zonebld && G.zonebld.isOpen) || !!(G.uihub && G.uihub.isOpen);   // v4.68：含公共设施面板 / v4.71：含新地图终端面板 / v4.73：含按键指南
+const overlayOpen = () => !!(G.hud && (G.hud.buyOpen || G.hud.chatOpen)) || !!(G.items && G.items.anyOpen()) || !!(G.trade && G.trade.isOpen) || !!(G.npcinteract && G.npcinteract.isOpen) || !!(G.terror && G.terror.isOpen) || !!(G.copbuddy && G.copbuddy.isOpen) || !!(G.civic && G.civic.isOpen) || !!(G.zonebld && G.zonebld.isOpen) || !!(G.uihub && G.uihub.isOpen) || !!(G.author && G.author.isOpen);   // v4.68：含公共设施面板 / v4.71：含新地图终端面板 / v4.73：含按键指南 / v4.74：含作者名片
 // v2.2：玩家当前站在哪块空地（内城废弃工地 / 外城各区空地）
 const lotAt = (x, z) => { const ls = (G.map && G.map.lots) || []; for (const L of ls) if (x > L.x0 && x < L.x1 && z > L.z0 && z < L.z1) return L; return null; };
 
@@ -1178,7 +1182,7 @@ function updatePrompt() {
   const el = G.items && G.items.elPrompt; if (!el) return;
   if (G.spec) { if (_lastPrompt !== '') { _lastPrompt = ''; el.classList.add('hidden'); } return; }   // v3.3：观战不显示交互提示
   const p = G.player; let txt = '';
-  if (G.hud.buyOpen || G.hud.chatOpen || G.items.anyOpen() || (G.trade && G.trade.isOpen) || (G.npcinteract && G.npcinteract.isOpen) || (G.terror && G.terror.isOpen) || (G.copbuddy && G.copbuddy.isOpen) || (G.civic && G.civic.isOpen) || (G.zonebld && G.zonebld.isOpen) || (G.uihub && G.uihub.isOpen)) txt = '';
+  if (G.hud.buyOpen || G.hud.chatOpen || G.items.anyOpen() || (G.trade && G.trade.isOpen) || (G.npcinteract && G.npcinteract.isOpen) || (G.terror && G.terror.isOpen) || (G.copbuddy && G.copbuddy.isOpen) || (G.civic && G.civic.isOpen) || (G.zonebld && G.zonebld.isOpen) || (G.uihub && G.uihub.isOpen) || (G.author && G.author.isOpen)) txt = '';
   else if (G.vehicles.active) txt = G.vehicles.promptText ? G.vehicles.promptText() : `${G.vehicles.active.name} · 下车`;
   else if (!p.alive) txt = '';
   else if (p.sit) txt = G.citylife && G.citylife.promptText ? G.citylife.promptText() : '按 F 起身';
@@ -2393,6 +2397,7 @@ function updateCullHud(now) {
     + '\n显卡：' + (((G.gpu && G.gpu.name) || '') ? String(G.gpu.name).slice(0, 68) : '未知') + ' · ' + ((G.gpu && G.gpu.tier) || 'soft')
     + (G.ecore ? '\n' + G.ecore.text() : '')
     + (G.uihub ? '\n' + G.uihub.text() : '') + (G.logicpro ? '\n' + G.logicpro.text() : '')
+    + (G.author ? '\n' + G.author.text() : '')
     + (G.perf ? '\n' + G.perf.text() : '');
 }
 // 调试/自动化测试钩子：手动推进一帧（无头浏览器里 rAF 可能不触发）
@@ -2404,6 +2409,7 @@ G._ui = {
   openSettings: (t) => openSettings(t || 'render'), closeSettings: () => closeSettings(), switchSettingsTab: (t) => switchSettingsTab(t),
   toggleCullHud: () => toggleCullHud(), perfPreset: (k) => { if (G.perf) G.perf.setPreset(k); if (G._tuneRefresh) G._tuneRefresh(); },
   uihub: () => G.uihub && G.uihub.info(), logicpro: () => G.logicpro && G.logicpro.info(),   // v4.73：操作界面 2.0 / 游戏逻辑 2.0 状态
+  author: () => G.author && G.author.info(), openAuthor: () => G.author && G.author.open(), openAuthorSettings: () => G.author && G.author.openSettings(),   // v4.74：作者名片状态 / 打开
 };
 
 boot().catch((e) => {

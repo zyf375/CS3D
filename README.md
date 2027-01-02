@@ -6749,3 +6749,53 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 ### 5. 打包与交付
 
 - 打包：`CS3D-LAN-v4.73.zip` · `CS3D-Client-Windows-x64-v4.73.zip` · `CS3D-Client-Linux-x64-v4.73.zip`，同步 GitHub `zyf375/CS3D` main 并核验（`server.js` `VERSION = '4.73'`）。
+
+## 一百零二、v4.74 作者名片「关于作者 zyf」（AuthorCard）
+
+> 一句话：在游戏里正式加入「关于作者」—— 新建 `public/js/authorcard.js`（作者资料 AUTHOR + 全屏作者名片弹窗 + 设置页「👤 作者」页签 + 设置 → 关于 页底部作者条 + 主菜单「👤 作者」入口），三处入口打开同一份作者资料：简介 / 名片信息格 / 技术栈 / 开发历程 10 个版本里程碑 / 复制仓库链接 / 复制作者名片 / 打开 GitHub 仓库，并顺手把作者信息写进 `package.json` 与 Electron 系统「关于」面板。
+
+### 1. 新模块 `public/js/authorcard.js`（`AUTHORCARD_VERSION = '4.74'`，`G.author`）
+
+- **① 作者资料 `AUTHOR`（导出常量）**：`id / name: 'zyf'` · `handle: '@zyf375'` · `role: '作者 · 独立开发者'` · `title: 'CS3D 作者'` · `project: 'CS3D · 局域网 3D 反恐精英'` · `github: 'zyf375'` · `repoLabel: 'github.com/zyf375/CS3D'` · `repo: 'https://github.com/zyf375/CS3D'` · `profile` · `version: '4.74'` · `copyright: '© 2027 zyf · CS3D'` · 格言「把想法一行行写成能跑的世界 —— CS3D 还在继续。」· 两段简介（独立负责玩法 / 建模 / 物理 / 网络 / 界面与打包发布；从 164m 小城到 720m 岛屿都会与 4 张战区地图）· 4 枚标签（🎮 CS3D 作者 · 🧩 独立开发 · 🐙 GitHub @zyf375 · 📦 v4.74）。
+- **② 数据表（导出常量）**：`FACTS` 6 项（代号 zyf / 身份 CS3D 作者 · 独立开发者 / GitHub @zyf375 / 项目仓库 github.com/zyf375/CS3D / 当前版本 v4.74 · 作者名片 / 支持平台 Windows · Linux · 浏览器）· `TECH` 6 项（three.js · WebGL2 / Rapier3D · WASM / Node.js + ws / Electron / 原生 Canvas · CSS / 程序化建模）· `MILESTONES` 10 个真实版本里程碑（v1.3 霓虹城大都会 → v2.0 可破坏建筑 → v2.5 地下世界 → v4.33 自研桌面终端 → v4.39 高楼 2.0 → v4.52 活城 3.0 → v4.69 多地图 → v4.72 道路 2.0 + 统一引擎 → v4.73 操作界面 2.0 + 逻辑 2.0 → v4.74 作者名片，当前版本一行金色高亮 `.cur`）· `AUTHOR_CARD_TEXT`（复制作者名片用的纯文本）。
+- **③ 全屏作者名片弹窗 `#ac-modal`**（`open() / close() / toggle()`）：
+  - 头部 `.acm-hero`：头像徽章 `.ac-ava`（霓虹描边圆角方块，大字 `zyf` + 小字 `@zyf375`）+ 眉题「👤 关于作者 · ABOUT THE AUTHOR」+ 大标题 `zyf @zyf375` + 身份行 + 格言 + 4 枚标签；右上角 ✕（`#acm-close`）。
+  - 滚动主体 `.acm-body`（两列网格）：📝 作者简介 · 🪪 作者名片（6 格）· 🧱 技术栈（6 项）· 🚀 开发历程（10 行时间线，当前版本高亮）。
+  - 底部 `.acm-foot`：`🐙 打开 GitHub 仓库`（`#acm-open-gh` → `window.open(AUTHOR.repo)`，Electron 由主进程 `setWindowOpenHandler` 交给系统浏览器）· `📋 复制仓库链接`（`#acm-copy-repo`）· `🪪 复制作者名片`（`#acm-copy-card`）+ 版权行 `© 2027 zyf · CS3D · v4.74`；轻提示 `#acm-toast` 2.2 秒自动消失。
+  - 关闭方式：✕ / 点击遮罩 / `Esc`；打开时接管键盘（`stopImmediatePropagation`）不误触游戏按键，并退出鼠标锁定；`onClose` 回调同 UiHub —— 游戏内关闭后若 `!overlayOpen()` 自动重新锁定鼠标。
+- **④ 设置页「👤 作者」页签 `#author-pane`**（`mountSettings()`）：整页名片 `.ac-page` —— 头部名片卡 `.ac-hero` + 两列卡片 `.ac-cols`（简介 / 名片 / 技术栈 / 开发历程）+ 操作条 `.ac-actions`（打开作者名片 / 复制仓库链接 / 复制作者名片 / 打开 GitHub 仓库 + 轻提示 `#ac-toast`）+ 版权行。
+- **⑤ 设置 → 关于 页底部作者条 `#ac-about-strip`**（`mountAboutStrip()`）：小号头像徽章 + 「作者 zyf / 作者 · 独立开发者 · GitHub @zyf375 · github.com/zyf375/CS3D」+「👤 查看作者名片」按钮（`#ac-open-from-about`）。
+- **⑥ 复制与打开**：`copyText(text)` —— 优先 `navigator.clipboard.writeText`，失败回退 `textarea + document.execCommand('copy')`，成功计入 `stats.copies` 并弹轻提示；`openRepo()` → `window.open(AUTHOR.repo, '_blank', 'noopener,noreferrer')` 计入 `stats.githubOpens`。
+- **⑦ 接口**：`info()`（version / author / handle / role / github / repo / versionLabel / isOpen / opens / copies / githubOpens / settingsMounted / stripMounted / milestones）、`text()`（F10 诊断行「作者 zyf（GitHub @zyf375）· github.com/zyf375/CS3D · 名片打开 N 次」）、`openSettings()`（直接打开 设置 → 👤 作者 页签，`G._ui.openAuthorSettings()`）。
+
+### 2. 改动文件
+
+- `public/js/authorcard.js`：**新建**（约 250 行）。
+- `public/js/main.js`：import `AuthorCard`；boot 中 `G.logicpro.install()` 之后 `G.author = new AuthorCard(G); G.author.onClose = …`；`setupSettings()` 绑定 `#btn-open-author → G.author.open()`；`G.player.blocked()` / `overlayOpen()` / 交互提示 `updatePrompt()` 加入 `G.author.isOpen`；F10 文本追加 `G.author.text()`；`G._ui` 新增 `author() / openAuthor() / openAuthorSettings()`。
+- `public/index.html`：主菜单头部 `.head-actions` 新增 `#btn-open-author`「👤 作者」；设置页 `#st-nav` 新增 `data-tab="author"`「👤 作者」；新增 `<section class="st-pane hidden" data-pane="author" id="author-pane">`（内容由模块渲染）；关于页「当前版本」改为 v4.74 作者名片段落（原 v4.73 段落改为「上一版」）；`ver-chip` → v4.74；首页 footer 更新。
+- `public/css/style.css`：末尾追加 v4.74 样式块（`.ac-ava` 头像徽章 3 档尺寸 / `#ac-modal` 弹窗与 `.acm-*` / 设置页 `.ac-page .ac-*` / 关于页 `.ac-strip` / 760px 以下单列 + `.head-actions` 换行）。
+- `package.json`：`version 4.74.0` + description + **`author: "zyf (https://github.com/zyf375)"`**；`electron/main.js`：`CLIENT_VER = '4.74'` + `app.setAboutPanelOptions({ applicationName, applicationVersion, copyright: '© 2027 zyf · GitHub @zyf375', credits: '作者：zyf（GitHub @zyf375）…' })` + `--doctor` 报告新增「作者」行；`electron/preload.js` `version: '4.74'`。
+- 版本号升 **4.74**：`server.js`（头注 + `VERSION`）· `package.json` · `package-lock.json` ×2 · `start.js` 兜底 · `electron/main.js`（头注 + `CLIENT_VER`）· `electron/preload.js` · `public/js/mapmgr.js`（`MAP_VERSION`）。
+
+### 3. 无头测试（`/home/user/v474/v474_map.py`，Chromium + SwiftShader / CPU 画质档，三图顺序单跑，均 **0 pageerror / 0 console error**）
+
+| 测试组 | 断言要点 | ⚓ 星港 | 🚀 航天基地 | 🌫 雾隐岛 |
+|---|---|---|---|---|
+| 主菜单入口 | 头部 4 按钮（联机大厅 / 操作指南 / 👤 作者 / 设置）；点 👤 作者 → `#ac-modal` 可见、标题 `zyf @zyf375`；Esc 关闭 | ✓ | ✓ | ✓ |
+| 模块 | `G.author` 为 `AuthorCard`、`version 4.74`、`settingsMounted / stripMounted` true、里程碑 10 | ✓ | ✓ | ✓ |
+| 设置页「👤 作者」页签 | `.ac-page / .ac-hero` 渲染，标题含 `zyf @zyf375`，6 格名片 / 6 项技术栈 / 10 行历程（当前行 `v4.74`）/ 4 枚标签；`openSettings()` 切到 author 页签且导航高亮 | ✓ | ✓ | ✓ |
+| 关于页作者条 | `[data-pane="about"] #ac-about-strip` 存在（高 70px，含头像 + 作者文字 + 按钮）；点「👤 查看作者名片」→ 弹窗打开 | ✓ | ✓ | ✓ |
+| 作者名片弹窗 | 标题 `zyf @zyf375` / 身份「作者 · 独立开发者 · CS3D 作者」/ 格言 / 简介 2 段 / 名片 6 格 / 技术栈 6 项（首项 `three.js · WebGL2`）/ 历程 10 行（首行「霓虹城大都会」，当前 `v4.74`）/ 4 标签 / 3 按钮 / 版权行；打开时 `player.blocked()` 为 true、关闭后 false | ✓ | ✓ | ✓ |
+| 关闭方式 | Esc / ✕ / 点击遮罩 三种均关闭并隐藏 | ✓ | ✓ | ✓ |
+| 复制与打开 | `copyText()` 返回 true 且 `copies+1`、轻提示「📋 已复制：…」；点「🪪 复制作者名片」`copies+1`、提示含「【CS3D 作者名片】」；点「🐙 打开 GitHub 仓库」`window.open` 收到 `https://github.com/zyf375/CS3D` 且 `githubOpens+1` | ✓ | ✓ | ✓ |
+| 关于 / footer 文案 | 关于页含「v4.74 作者名片（authorcard.js）」与「上一版 v4.73 操作界面 2.0」；首页 footer 含「关于作者 zyf」与仓库地址 | ✓ | ✓ | ✓ |
+| F10 / 钩子 | `G.author.text()` 含作者与仓库；`G._ui.author()` 返回完整信息、`openAuthor / openAuthorSettings` 为函数 | ✓ | ✓ | ✓ |
+| 建筑走行回归 | `cfs_enter_east_door` / `vab_enter_east_door` / `booth_enter_west_door` 真实按键 W | PASS | PASS | PASS |
+| 启动 → 就绪耗时 | 端到端 | 217.0s | 207.0s | 207.0s |
+
+- 实拍截图（`v474-screenshots/` 共 8 张）：`harbor_author_00_menu`（主菜单头部 4 按钮含「👤 作者」+ v4.74 版本角标）/ `harbor_author_01_modal`（全屏作者名片）/ `harbor_author_02_settings_tab`（设置 → 👤 作者 页签）/ `harbor_author_03_about_strip`（设置 → 关于 页底部作者条）/ `harbor_author_04_copy_toast`（复制作者名片轻提示）/ `harbor_author_05_milestones`（弹窗滚动到开发历程时间线）/ `space_author_01_modal`、`foghold_author_01_modal`（另两张图的作者名片）。
+- 过程中修掉的坑：① 测试断言查 `.acm-tech-i` 但模板实际输出 `.ac-tech-i`（CSS 两种类名都写了样式，统一用 `.ac-tech-i`）→ 改断言选择器为 `.acm-tech .ac-tech-i`；② 无头环境没有系统剪切板权限，`navigator.clipboard.writeText` 会拒绝 —— 走 `textarea + execCommand('copy')` 兜底成功（`copies+1`），也验证了兜底路径可用；③ 主菜单截图要截在打开弹窗之前（弹窗遮罩会挡住头部按钮）。
+
+### 4. 打包与交付
+
+- 打包：`CS3D-LAN-v4.74.zip` · `CS3D-Client-Windows-x64-v4.74.zip` · `CS3D-Client-Linux-x64-v4.74.zip`，同步 GitHub `zyf375/CS3D` main 并核验（`server.js` `VERSION = '4.74'`）。

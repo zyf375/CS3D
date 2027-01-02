@@ -1,7 +1,7 @@
 {
   "name": "cs3d-lan",
-  "version": "4.73.0",
-  "description": "CS3D · 局域网 3D 反恐精英 v4.73 操作界面 2.0 + 游戏逻辑 2.0（uihub.js / logicpro.js）：F1 全屏按键指南（34 项 · 搜索过滤）/ 准星 2.0（十字·圆点·圆环·T 形 × 5 色 × 描边）/ HUD 自适应缩放 + 紧凑布局 / 底部快捷按键条（H 低血脉动 · F 交互高亮）/ 统一界面设置 + 伤害数字 / 连杀多杀播报 / 空仓自动换弹 / 弹药耗尽自动切副武器 / 低血治疗提示",
+  "version": "4.74.0",
+  "description": "CS3D · 局域网 3D 反恐精英 v4.74 作者名片（authorcard.js）：关于作者 zyf（GitHub @zyf375 · github.com/zyf375/CS3D）—— 全屏作者名片弹窗 / 设置页「👤 作者」页签 / 设置 → 关于 页作者条 / 主菜单「👤 作者」入口：作者简介 · 名片信息 · 技术栈 6 项 · 开发历程 10 个版本里程碑 · 复制仓库链接 / 复制作者名片 / 打开 GitHub 仓库；上一版 v4.73 操作界面 2.0 + 游戏逻辑 2.0",
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",
@@ -21,7 +21,7 @@
     "webgl2",
     "game"
   ],
-  "author": "",
+  "author": "zyf (https://github.com/zyf375)",
   "license": "ISC",
   "dependencies": {
     "ws": "^8.23.4"
