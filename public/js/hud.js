@@ -31,6 +31,7 @@ export class Hud {
       buy: $('buy-menu'), buyBody: $('buy-body'), buyMoney: $('buy-money'),
       phase: $('round-phase'), timer: $('timer'), roundNo: $('round-no'), scoreT: $('score-t-v'), scoreCt: $('score-ct-v'),
       radar: $('radar'),
+      locBar: $('loc-bar'),   // v4.60：雷达下方位置路名条
       // v1.9：职业技能面板
       skillBox: $('skill-hud'), skillRole: $('skill-role'), skillName: $('skill-name'), skillState: $('skill-state'), skillBar: $('skill-bar'),
       // v3.1：功能道具 —— 猎犬指南针罗盘条
@@ -581,8 +582,34 @@ export class Hud {
     return this._rbase;
   }
 
+  /* v4.60：城市位置路名条（雷达下方）—— 当前所在道路 / 交叉口 / 区域 */
+  _locText(pos) {
+    const cs = this.map.cityscape, RN = cs && cs.roadName;
+    const x = pos.x, z = pos.z, ax = Math.abs(x), az = Math.abs(z), m = Math.max(ax, az);
+    const RC = [-104, -60, -30, 0, 30, 60, 104];
+    const nearC = (v) => { let b = null, bd = 9; for (const r of RC) { const d = Math.abs(v - r); if (d < bd) { bd = d; b = r; } } return b; };
+    if (m <= 112) {
+      const ew = nearC(z), ns = nearC(x);
+      const en = ew != null && RN ? RN('ew', ew)[0] : null, nn = ns != null && RN ? RN('ns', ns)[0] : null;
+      let s;
+      if (en && nn) s = `${en} × ${nn}`; else if (en || nn) s = en || nn; else s = '街区内部';
+      return `📍 ${s} · ${m <= 104 ? '内城' : '环城'}`;
+    }
+    if (ax < 14 || az < 14) return `📍 ${az < 14 ? '滨海大道' : '明珠大道'} · 放射高速 · ${m > 300 ? '远郊' : '近郊'}`;
+    if (Math.abs(m - 300) < 14 || Math.abs(m - 420) < 14) return `📍 环城高速 · ${m > 380 ? '远郊' : '近郊'}`;
+    if (Math.abs(m - 200) < 12) return `📍 联络高速 · 近郊`;
+    return `📍 滨海市 · ${m > 300 ? '远郊' : '近郊'}`;
+  }
+  _updateLocBar() {
+    const el = this.el.locBar; if (!el) return;
+    const p = this.player && this.player.pos; if (!p) return;
+    const t = this._locText(p);
+    if (t !== this._locT) { this._locT = t; el.textContent = t; }
+  }
+
   _drawRadar(time) {
     const ctx = this.radarCtx, W = this.cw, H = this.ch;
+    this._updateLocBar();
     const half = this.map.cityHalf || 82;
     // v2.1：720m 大地图 → 雷达改为「以玩家为中心、固定半径」的局部战术雷达（步行 72m / 驾车 110m），裁剪到雷达框内
     const p0 = this.player ? this.player.pos : { x: 0, z: 0 };

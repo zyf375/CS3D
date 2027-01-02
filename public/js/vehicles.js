@@ -1725,6 +1725,30 @@ export class VehicleManager {
     const pax = pc ? ` · 👥 乘客 ×${pc}` : '';
     if (this.active.heli) { const y = this.active.rb.translation().y - this.active.restY; return `${this.active.name}${pax} · 高度 ${Math.max(0, Math.round(y))}m · ${Math.round(Math.abs(this.speed) * 3.6)} km/h = 降落后下机 (F)`; }
     if (this.active.boat) return `${this.active.name}${pax} · ${Math.round(Math.abs(this.speed) * 3.6)} km/h = 靠岸后下船 (F)`;   // v4.16 水上载具
-    return `${this.active.name}${pax} · ${Math.round(Math.abs(this.speed) * 3.6)} km/h = 下车 (F)`;
+    /* v4.60：驾驶时显示前方最近路口信号灯状态与读秒（🟢 绿灯 / 🟡 黄灯 / 🔴 红灯） */
+    let sig = '';
+    const tr = this.map && this.map.traffic;
+    const SIGS = tr && (tr.SIGS || tr.signals);
+    if (tr && tr.signalInfoAt && SIGS && SIGS.length && this.active.rb) {
+      try {
+        const t0 = performance.now() / 1000, f = this._fwd(this.active), tp = this.active.rb.translation();
+        let best = null, bd = 46;
+        for (const sg of SIGS) {
+          const ex = sg.x - tp.x, ez = sg.z - tp.z, ahead = ex * f.x + ez * f.z;
+          if (ahead < 4 || ahead > bd) continue;
+          if (Math.abs(ex * f.z - ez * f.x) > 9) continue;     // 不在行驶方向的走廊内
+          bd = ahead; best = sg;
+        }
+        if (best) {
+          const info = tr.signalInfoAt(best.x, best.z, t0);
+          const axis = Math.abs(f.x) > Math.abs(f.z) ? 'ew' : 'ns';
+          if (info) {
+            const st = info[axis], rem = Math.max(1, Math.ceil(axis === 'ew' ? info.ewRem : info.nsRem));
+            sig = ` · 前方路口 ${st === 'G' ? '🟢' : st === 'Y' ? '🟡' : '🔴'} ${st === 'G' ? '绿灯' : st === 'Y' ? '黄灯' : '红灯'} ${rem}s`;
+          }
+        }
+      } catch (e) { sig = ''; }
+    }
+    return `${this.active.name}${pax} · ${Math.round(Math.abs(this.speed) * 3.6)} km/h${sig} = 下车 (F)`;
   }
 }

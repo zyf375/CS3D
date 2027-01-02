@@ -1,7 +1,7 @@
 {
   "name": "cs3d-lan",
-  "version": "4.59.0",
-  "description": "CS3D · 局域网 3D 反恐精英 v4.59 全城静态车动态化 · 74 辆停放车全部改为可驾驶动态载具（动态刚体 + 四轮控制器 + 耐久/破窗 + 远距休眠 + 雷达区分）",
+  "version": "4.60.0",
+  "description": "CS3D · 局域网 3D 反恐精英 v4.60 NPC 车流驾驶 2.0 + 城市导览体验 · 26 辆 AI 车按灯停走 / 路口互斥 / 礼让行人 / 鸣笛 / 转向刹车灯 + HUD 路名条与信号读秒",
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",

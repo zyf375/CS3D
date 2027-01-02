@@ -624,6 +624,24 @@ async function boot() {
   G.trade = new TradeSystem(G.player, G.hud, G.items, G.sfx);
   G.npcs.vehicles = G.vehicles; G.npcs.trade = G.trade;
   G.vehicles.onPlayerExit = (v) => { if (G.npcs) G.npcs.ejectAll(v); };     // 玩家下车 → 乘客跟着下车
+  // —— v4.60：NPC 车流驾驶 2.0 —— 礼让行人提供器（NPC 路人 + 远程玩家 + 玩家正在驾驶的载具）+ 鸣笛提示 ——
+  if (G.map && G.map.traffic && G.map.traffic.setPedProvider) {
+    G.map.traffic.setPedProvider(() => {
+      const out = [];
+      if (G.npcs && G.npcs.npcs) for (const n of G.npcs.npcs) { if (!n.ride && n.r && n.r.alive) out.push({ x: n.r.x, z: n.r.z, r: 1.15 }); }
+      if (G.remote && G.remote.players) for (const r of G.remote.players.values()) { if (r && r.alive) out.push({ x: r.x, z: r.z, r: 1.2 }); }
+      if (G.vehicles && G.vehicles.active && G.vehicles.active.rb) { const vp = G.vehicles.active.rb.translation(); out.push({ x: vp.x, z: vp.z, r: 2.0 }); }
+      return out;
+    });
+    G.map.traffic.onHonk((e) => {
+      const p0 = G.player && G.player.pos; if (!p0) return;
+      const dx = e.x - p0.x, dz = e.z - p0.z, d = Math.hypot(dx, dz); if (d > 55) return;
+      const yaw = (G.player && G.player.yaw) || 0, rx = -Math.cos(yaw), rz = Math.sin(yaw);
+      const pan = Math.max(-0.8, Math.min(0.8, (dx * rx + dz * rz) / Math.max(1, d)));
+      if (G.sfx) G.sfx.play('horn', { vol: Math.max(0.12, 0.85 * (1 - d / 55)), pan });
+      const nowMs = performance.now(); if (G.hud && nowMs - (G._hornTipAt || 0) > 3000) { G._hornTipAt = nowMs; G.hud.setHint('🚗 司机鸣笛了：你挡在车道上了，让一让', 2.2); }
+    });
+  }
   G.trade.onInvite = (n) => { const r = G.npcs.inviteToVehicle(n); if (!r.ok) { G.hud.notify(r.why, 'warn'); G.sfx.play('deny', { vol: 0.5 }); } };
   G.trade.onDismount = (n) => { G.npcs.dismount(n); };
   G.trade.onClose = () => { if (G.active && !overlayOpen()) { hidePause(); tryLock(); } };   // 关闭交易面板 → 重新锁定鼠标
