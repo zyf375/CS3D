@@ -1,0 +1,29 @@
+name: sync-v467
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-v467.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download v4.67 LAN zip
+        run: curl -fL --retry 3 -o /tmp/cs3d.zip "https://aka.doubaocdn.com/s/4jnR5P6h74"
+      - name: Unzip and sync
+        run: |
+          rm -rf /tmp/x && mkdir -p /tmp/x
+          unzip -q /tmp/cs3d.zip -d /tmp/x
+          rsync -a --delete --exclude '.git' --exclude '.github' /tmp/x/ ./
+      - name: Commit and push
+        run: |
+          git config user.name 'cs3d-sync-bot'
+          git config user.email 'sync@users.noreply.github.com'
+          git rm -q .github/workflows/sync-v467.yml
+          git add -A
+          git commit -m "v4.67 市政基础设施写实化 1.0：跨海大桥/高架/天桥/地铁口/桥头检查站"
+          git push origin HEAD:main
