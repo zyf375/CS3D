@@ -1,0 +1,29 @@
+name: sync-v470
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-v470.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 下载 v4.70 LAN 包并解压
+        run: |
+          curl -fL --retry 5 --retry-delay 5 --retry-all-errors -o /tmp/cs3d.zip "https://aka.doubaocdn.com/s/k3fGqGKiEC"
+          unzip -tq /tmp/cs3d.zip | tail -2
+          mkdir -p /tmp/x && cd /tmp/x && unzip -q /tmp/cs3d.zip && ls | head
+      - name: 同步到 main
+        run: |
+          rsync -a --delete --exclude '.git' --exclude '.github' /tmp/x/ ./
+          git config user.name "cs3d-sync-bot"
+          git config user.email "cs3d-sync-bot@users.noreply.github.com"
+          git rm -q --ignore-unmatch .github/workflows/sync-v46*.yml .github/workflows/sync-v469.yml .github/workflows/sync-v470.yml
+          git add -A
+          git commit -m "v4.70 地形 2.0 + 联机地图管理（三张战区地图可走可掩体地形：高台/台地/沙丘/草丘/木栈道/乱石/水洼 + 房主换图全员自动切图重连）"
+          git push origin HEAD:main || (git pull --rebase origin main && git push origin HEAD:main)
