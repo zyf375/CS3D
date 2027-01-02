@@ -1,0 +1,26 @@
+name: sync-v456
+on:
+  push:
+    paths:
+      - .github/workflows/sync-v456.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download v4.56 LAN zip and sync
+        run: |
+          set -e
+          curl -L -sS -o /tmp/v456.zip 'https://aka.doubaocdn.com/s/lKSn8wzGuW'
+          ls -la /tmp/v456.zip
+          rm -rf /tmp/stage && mkdir -p /tmp/stage
+          unzip -q /tmp/v456.zip -d /tmp/stage
+          rsync -a --delete --exclude='.git' --exclude='.github' /tmp/stage/ ./
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'release: CS3D v4.56 城市布局 5.0 + 载具外观 2.0' || echo 'nothing to commit'
+          git push
