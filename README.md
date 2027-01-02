@@ -6232,6 +6232,7 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 ### 四、版本号与交付
 
 - 版本号升 **4.66**：`server.js`（头注 + `VERSION`）· `package.json`（version / description）· `package-lock.json` ×2 · `start.js` 兜底 · `electron/main.js`（头注 + `CLIENT_VER`）· `electron/preload.js` · `public/index.html`（ver-chip / footer / 关于当前版本 + 上一版 v4.65 保留）。
+- 修复 `fastworld.js`：T 产业楼含 50m 信标光柱，包围球中心被抬高，CPU 极速档小件视距（smallDist 10 → limBig 22m）下站在楼前 15m 反而整栋被剔除；`limBig` 改为 `max(smallDist×2.2, 46m)` 保底，贴脸即可正常看到产业楼外观（GPU 各档不受影响）。
 - 无头测试（`/home/user/v466/v466_t.py`，Chromium + swiftshader）：boot 成功、**0 pageerror / 0 console error**；14 处产业据点全部建成（`uniq 14 / built 14`，新 6 行业 mesh 37~41 + 碰撞 8~14 + 守卫 2）；`citylayout7` 4 球场 + 6 健身角 + 7 便民亭 = 17 处、106 碰撞、17 网格；`机场消防站` 已加入 `map.buildings`（全城可进入建筑 117 栋）。
 - 实拍 `v466-screenshots/`：01 主菜单 v4.66 · 02 新行业楼（拆解场 / 铸造厂 / 赌场 / 诊所 / 中继站 / 温室）· 03 社区篮球半场与健身角 · 04 机场助航灯光 / 客机 / 消防站 · 05 航站楼 T1 安检免税区。
 - 打包：`CS3D-LAN-v4.66.zip` · `CS3D-Client-Windows-x64-v4.66.zip` · `CS3D-Client-Linux-x64-v4.66.zip`，并同步 GitHub `zyf375/CS3D` main。

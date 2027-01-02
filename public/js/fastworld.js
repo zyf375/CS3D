@@ -606,7 +606,7 @@ export class FastWorld {
     // —— 小物件组 ——
     const sm = this.small;
     if (sm.length) {
-      const lim0 = this.cfg.smallDist, limBig = this.cfg.smallDist * 2.2;
+      const lim0 = this.cfg.smallDist, limBig = Math.max(this.cfg.smallDist * 2.2, 46);   // v4.66：大件（T 产业楼含 50m 信标光柱，包围球中心高）CPU 档保底 46m 视距，避免贴脸时整栋被剔除
       for (let i = 0; i < sm.length; i++) {
         const e = sm[i];
         if (e.g.parent === null) { e.dead = true; continue; }
