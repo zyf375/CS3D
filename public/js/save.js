@@ -128,6 +128,7 @@ export class SaveSystem {
     }
     if (G.police && G.police.enabled && mode === 'solo') rec.police = { wanted: G.police.wanted | 0, points: +((G.police.points || 0).toFixed(1)) };
     if (G.relicgate && G.relicgate.saveState) rec.relic = G.relicgate.saveState();   // v4.61：远古古钥拾取 + 封印石门状态
+    if (G.build && G.build.exportBuilds) { try { rec.builds = G.build.exportBuilds(); } catch (e) {} }   // v4.64：玩家自建掩体（阵型多件）存档
     return rec;
   }
   _invOf(inv) { return { pockets: inv.pockets, rig: inv.rig, backpack: inv.backpack, secure: inv.secure, upgrades: inv.upgrades }; }
@@ -203,6 +204,7 @@ export class SaveSystem {
       try { G.police.wanted = clampN(rec.police.wanted, 0, 5) | 0; G.police.points = +rec.police.points || 0; if (G.police._renderWanted) G.police._renderWanted(); } catch (e) {}
     }
     if (G.relicgate && rec.relic && G.relicgate.restoreState) { try { G.relicgate.restoreState(rec.relic); } catch (e) {} }   // v4.61：恢复古钥与封印门
+    if (G.build && G.build.restoreBuilds && Array.isArray(rec.builds) && rec.mode !== 'trench') { try { G.build.restoreBuilds(rec.builds); } catch (e) {} }   // v4.64：恢复玩家自建掩体
     if (typeof rec.playSec === 'number') G.playT = rec.playSec;
     this._autoSig = this._sig();
     return true;

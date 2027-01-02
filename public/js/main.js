@@ -569,7 +569,7 @@ async function boot() {
   G.destruct = new DestructSystem(engine.scene, G.map, G.physics, G.effects, G.sfx);
   G.destruct.onCollapse = (bld) => G.hud.notify(`💥 ${bld.name} 外墙被拆穿，上层坍塌了！`, 'warn');
   G.build = new BuildSystem(engine.scene, G.map, G.physics, G.destruct, G.player, G.items, G.hud, G.sfx);
-  G.destruct.build = G.build;
+  G.destruct.build = G.build; G.build.effects = G.effects;   // v4.64：拆除/完成烟尘接入特效系统
   G.player.destruct = G.destruct; G.player.build = G.build;
   // —— v2.6：玩法系统 —— 寻墓模式 / 阵地战 / 故事模式《黑箱档案》——
   G.tomb = new TombSystem({ scene: engine.scene, hud: G.hud, sfx: G.sfx, player: G.player }); G.tomb.init();

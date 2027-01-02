@@ -174,7 +174,7 @@ const timer = setInterval(() => {
         console.log('  ╔══════════════════════════════════════════════════════════════════╗');
         console.log('  ║       CS3D · 联机客户端已就绪（每台电脑装同一个客户端）            ║');
         console.log('  ╚══════════════════════════════════════════════════════════════════╝');
-        console.log(`  本机节点：${name}（ID ${(info.lan && info.lan.nodeId) || '-'} · v${info.version || '4.63'}）`);
+        console.log(`  本机节点：${name}（ID ${(info.lan && info.lan.nodeId) || '-'} · v${info.version || '4.64'}）`);
         console.log(`  本机地址：http://localhost:${port}/     （换端口：--port=8091；换节点名：--name=客厅台式机）`);
         for (const ip of ips) console.log(`  局域网地址：http://${ip}:${port}/   ← 同一 Wi-Fi 下的其他电脑在「局域网联机平台」里会自动看到这台电脑`);
         console.log(`  局域网发现：UDP ${(lan && lan.udpPort) || 45654} 广播中 ${lan && self.discovery ? '（正常）' : '（未广播，可用手动 IP:端口 连接）'}`);

@@ -6067,3 +6067,44 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 
 - 版本号升 **4.63**：`server.js`（头注 + `VERSION`）· `package.json`（version / description）· `package-lock.json` ×2 · `start.js` 兜底 · `electron/main.js` · `electron/preload.js` · `public/index.html`（ver-chip / menu-foot / 关于段落）
 - 实拍 `v463-screenshots/`：01 主菜单 v4.63 · 02 建造预览（沙袋幽灵 + 绿色占地轮廓 + 网格吸附提示）· 03 连排掩体（沙袋/木板/钢板接续对齐 + 下一座吸附幽灵）· 04 拆除提示（准星对准木板掩体，提示条「F 拆除」）· 05 受损分级（沙袋 stage2 明显歪斜、钢板 stage1 轻微倾斜压暗 + 裂纹贴花/弹孔）
+
+---
+
+## 九十二、v4.64 玩家搭建系统 3.0 · 阵型预设 · 滚轮选蓝图 · 自建掩体存档
+
+> 在 v4.63 阵地工事 2.0（智能吸附 / F 拆除 / 受损可打碎）的基础上，把「玩家自己搭建」从单件逐个摆升级为**成组预设 + 多入口选蓝图 + 跨存档持久化**。
+
+### 一、实现 —— `build.js` / `save.js` / `main.js` / `index.html`
+
+| 项目 | 实现 |
+|---|---|
+| 阵型预设（`build.js.PRESETS` / `_layout`） | 经典空地模式按 **T** 循环切换 4 种阵型：**单件** / **一字墙 ×3**（沿宽度方向 ±(w+0.04) 首尾齐平）/ **L 转角 ×3**（主件 + 右接续 + 正前方垂直件，z = d/2 + w/2 + 0.06，朝向 +90°）/ **弧形阵 ×5**（半径 4.2m，角步 (w+0.06)/R，锚点在弧中点，每件切向朝外）；锚点 + 主旋转角经 `_layout` 换算为各件世界坐标与朝向；阵地战强制单件（T 无效） |
+| 多件预览（`_makeGhost` / `_setExtraGhosts`） | 主幽灵 + 至多 4 个额外预览幽灵（`makeCoverMesh` 克隆，同幽灵材质）；预览时逐件摆位；**任一子件非法则整组判非法**（全红 + 原因）；外轮廓线显示主导件占地；阵型切换后自动重建幽灵数量 |
+| 多件校验与计料（`_eval(bp,x,z,yaw,n)` / `_resolve`） | `_eval` 增加件数参数：材料按 `need × n` 校验，不足时提示「沙袋 3 件共需 ×6（持有 5）」；`_resolve` 先取锚点与网格，再逐件 `_eval`，返回 `pieces / n / preset`；多件阵型只做 **0.5m 网格对齐**（不做邻座端到端吸附），单件保留 v4.63 的接续 / 并排吸附 |
+| 多件施工（`tryPlace` / `update` / `_finish`） | 施工时长 = `buildT × (1 + 0.55 × (n-1))`；施工读条中主幽灵 + 额外幽灵同步拔高；完工逐件扣料（`need × n`）、逐件 `destruct.addCover` 落成并逐件广播 `{t:'build',...}`；消息显示「阵型「沙袋掩体」×3 修筑完成！每件耐久 300」 |
+| 选蓝图交互（`_bind` / `_select` / `_cyclePreset`） | 新增 **鼠标滚轮**循环翻选蓝图（仅建造模式、施工中禁用）；`#build-list` 点击事件委托直接选中蓝图项；`localStorage` 记忆上次选中蓝图（`cs3d_build_sel_c` / `cs3d_build_sel_t` 分模式）与阵型预设（`cs3d_build_preset`），`setMode` 时自动恢复 |
+| 面板提示（`_refreshList` / `index.html`） | 标题条实时显示「🏗 搭建掩体 · 空地 · 阵型：xxx（T 切换）」；提示条增加滚轮 / 点击 / T 阵型 / 按件计料 / 自建掩体随存档保存等说明 |
+| 自建掩体存档（`build.js.exportBuilds / restoreBuilds` · `save.js`） | `snapshot()` 记录 `rec.builds = [{id, bp, x, z, yaw, hp}]`（全部未毁自建掩体）；`restore()` 读档时清空当前自建掩体后逐件 `addCover` 还原（旧件可能仍在 pieces 表内以 destroyed 标记存在，故冲突时生成新 id），回写耐久并恢复受损分级外观（`applyDamageVisual`）；阵地战模式不恢复 |
+| 特效接入（`main.js`） | `G.build.effects = G.effects`，拆除 / 完工烟尘走既有特效系统（此前 `this.effects` 恒为 undefined） |
+
+### 二、实测（`/home/user/v464/v464_t.py` · 真实 Chromium + swiftshader · CPU 档 · 1280×720）
+
+| 项目 | 结果 |
+|---|---|
+| 版本 / 报错 | `v4.64` · **0 pageerror / 0 错误日志** |
+| 阵型几何 | `_layout` 校验全过：一字墙 3 件 x = 7.56 / 10 / 12.44（间距 2.44 = w+0.04）；L 转角 3 件含前出件（z 21.65、yaw 1.571）；弧形阵 5 件左右对称、中件在锚点 |
+| T 键循环 | `KeyT` → `presetIdx 1`「一字墙 ×3」、`localStorage cs3d_build_preset = 1`；额外幽灵 2 个齐显 |
+| 选蓝图 | 滚轮下滚 0→1（LS=1）、上滚 1→0；`_select(2)` → 混凝土路障（LS=2）；阵地模式滚轮 0→1 正常 |
+| 一字墙预览 | 锚点 (69.5,-1) 网格对齐、3 件全绿（轮廓色 0x5dff8a）、提示「阵型锚点 · 网格 0.5m」；额外幽灵位置与 pieces 完全一致 |
+| 边界与材料 | 3 件共需 6 而持有 5 → 整体非法「沙袋 3 件共需 ×6（持有 5）」；锚点越出空地 → 整体红（0xff4d4d） |
+| 一字墙施工 | `items 3`、时长 1.89s（基础 0.9 × 2.1）；读条中 3 个幽灵齐显；完工落成 3 件 (67.06/69.5/71.94, -1) 齐平，扣料 6，广播 `build` ×3 |
+| 存档 / 恢复 | 导出 3 条；中件压到 150 HP 后 `snapshot().builds = 3`、hp 150；清空后 `restoreBuilds` 还原 3 件，耐久 150、`visStage 1`、坐标一致 |
+| 单件 / 拆除回归 | 单件施工时长 0.8s（未翻倍）；F 拆墙阵中一件返还沙袋 ×2、`destroyed true` |
+| 阵地战 | 强制 `single`、T 键无效；0.25m 网格、单件 pieces=1 |
+| 回归 | 碰撞体 28,384 · 载具 136 / parked 74 / AI 车 26 · 封印门在位 · 面板提示含「阵型」 |
+
+### 三、版本号与打包
+
+- 版本号升 **4.64**：`server.js`（头注 + `VERSION`）· `package.json`（version / description）· `package-lock.json` ×2 · `start.js` 兜底 · `electron/main.js`（头注 + `CLIENT_VER`）· `electron/preload.js` · `public/index.html`（ver-chip / menu-foot / 关于段落新增当前版本行并把 v4.63 降为上一版、移除最旧一条）。
+- 实拍 `v464-screenshots/`：01 主菜单 v4.64 · 02 阵型「一字墙 ×3」三幽灵预览 · 03 阵型「弧形阵 ×5」预览 · 04 一字墙落成 + F 拆除提示 · 05 自建掩体受损分级近景。
+- 打包：`CS3D-LAN-v4.64.zip` · `CS3D-Client-Windows-x64-v4.64.zip` · `CS3D-Client-Linux-x64-v4.64.zip`，并同步 GitHub `zyf375/CS3D` main。
