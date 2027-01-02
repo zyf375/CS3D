@@ -61,6 +61,9 @@ export class Physics {
     this.bodyOwner = new Map();   // collider.handle → { kind, ref }
     this.acc = 0;
     this._step = 1 / 60;
+    // v4.62 物理引擎 3.0：步进耗时统计 + 自适应负载 + 刚体预算
+    this._emaMs = 0; this._stepMs = 0; this._stepsLast = 0; this._loadScale = 1;
+    this._debrisCap = 140; this._casingCap = 40; this._budgetDrops = 0; this._frames = 0;
   }
 
   /* ================================ 初始化 ================================ */
@@ -70,6 +73,8 @@ export class Physics {
     this.scene = scene; this.map = map;
     const world = new RAPIER.World({ x: 0, y: -GRAVITY, z: 0 });
     world.timestep = this._step;
+    // v4.62：CCD 子步上限 2（高速载具/投掷物防穿墙，同时限制极端帧的 CCD 求解开销）；求解迭代保持默认 4
+    try { world.maxCcdSubsteps = 2; this.solverIters = world.numSolverIterations || 4; } catch (e) { this.solverIters = 4; }
     this.world = world;
     this.eventQueue = new RAPIER.EventQueue(true);
 
@@ -291,7 +296,9 @@ export class Physics {
 
   /* ============================== 弹壳 / 碎屑 ============================== */
   ejectCasing(pos, right, fwd, big = false, inheritVel = null) {
-    if (!this.ready || !this._brass) {
+    if (!this.ready) return;
+    if (this._loadScale < 0.75 && this.casings.length >= 14) return;   // v4.62：高负载时停抛弹壳
+    if (!this._brass) {
       this._brass = new THREE.MeshStandardMaterial({ color: 0xc9a24a, metalness: 0.9, roughness: 0.32 });
     }
     const R = this.R, world = this.world;
@@ -311,7 +318,8 @@ export class Physics {
     this.bodyOwner.set(col.handle, { kind: 'casing' });
     const c = { mesh, rb, col, life: 7 };
     this.casings.push(c);
-    while (this.casings.length > 40) this._dropThing(this.casings.shift(), 'casing');
+    const ccap = Math.max(12, Math.round(this._casingCap * this._loadScale));
+    while (this.casings.length > ccap) { this._dropThing(this.casings.shift(), 'casing'); this._budgetDrops++; }
   }
   /* ══════════ v3.8：通用碎片刚体（按材质：混凝土块 / 木板条 / 金属片 / 沙粒 / 玻璃片）══════════ */
   _spawnDebrisPiece(px, py, pz, sx, sy, sz, mat, color, vx, vy, vz, life = 5.5, glass = false) {
@@ -343,6 +351,7 @@ export class Physics {
   }
   spawnDebris(x, y, z, count = 10, color = 0x8a6e4a, power = 4.2, mat = 'wood') {
     if (!this.ready) return;
+    count = Math.max(1, Math.round(count * this._loadScale));   // v4.62：自适应负载（高耗时帧自动减量）
     for (let i = 0; i < count; i++) {
       // 按材质给不同形状的碎块（混凝土块 / 木板条 / 金属片 / 沙粒）
       let sx, sy, sz;
@@ -354,7 +363,8 @@ export class Physics {
       const a = Math.random() * Math.PI * 2, sp = power * (0.35 + Math.random() * 0.9);
       this._spawnDebrisPiece(px, py, pz, sx, sy, sz, mat, color, Math.cos(a) * sp, power * (0.45 + Math.random() * 0.85), Math.sin(a) * sp, 6.5, false);
     }
-    while (this.debris.length > 110) this._dropThing(this.debris.shift(), 'debris');
+    const cap = Math.max(36, Math.round(this._debrisCap * this._loadScale));
+    while (this.debris.length > cap) { this._dropThing(this.debris.shift(), 'debris'); this._budgetDrops++; }
   }
 
   /* ══════════ v3.8：玻璃整扇碎裂（透明玻璃碎片刚体 · 沿冲击方向双侧散射）══════════ */
@@ -715,6 +725,21 @@ export class Physics {
     }
   }
   /* ================================ 每帧步进 ================================ */
+  /* v4.62：物理引擎运行时统计（供参数台 / 无头测试 / 诊断读取） */
+  stats() {
+    const w = this.world; let bodies = 0, colliders = 0;
+    try { bodies = w.bodies.len(); colliders = w.colliders.len(); } catch (e) {}
+    let sleeping = 0;
+    try { for (const p of this.props) if (p.rb.isSleeping && p.rb.isSleeping()) sleeping++; } catch (e) {}
+    return {
+      bodies, colliders, statics: this.map ? this.map.colliders.length : 0,
+      props: this.props.length, grenades: this.grenades.length, debris: this.debris.length, casings: this.casings.length,
+      ragdolls: this.ragdolls.length, severed: this.severed.length, propSleeping: sleeping,
+      stepMs: +this._stepMs.toFixed(3), emaMs: +this._emaMs.toFixed(3), stepsLast: this._stepsLast, frames: this._frames,
+      loadScale: +this._loadScale.toFixed(2), debrisCap: Math.max(36, Math.round(this._debrisCap * this._loadScale)), casingCap: Math.max(12, Math.round(this._casingCap * this._loadScale)),
+      budgetDrops: this._budgetDrops, solverIters: this.solverIters || 4, maxCcdSubsteps: 2,
+    };
+  }
   update(dt) {
     if (!this.ready) return;
     this._now = (this._now || 0) + dt;
@@ -722,6 +747,7 @@ export class Physics {
     // 固定步长 1/60 累积（高帧率下稳定，低帧率最多补 3 步）
     this.acc = Math.min(this.acc + dt, this._step * 3);
     let steps = 0;
+    const _t0 = performance.now();
     while (this.acc >= this._step) {
       this.acc -= this._step;
       // 记录步前速度（用于碰撞音效）
@@ -751,6 +777,15 @@ export class Physics {
       steps++;
       if (steps >= 3) break;
     }
+    // v4.62：步进耗时 EMA + 自适应负载（EMA > 5ms 降到 0.5，回落到 < 3.2ms 恢复 1.0；带滞回防抖）
+    const _ms = performance.now() - _t0;
+    this._frames++;
+    if (steps > 0) {
+      this._stepMs = _ms / steps; this._stepsLast = steps;
+      this._emaMs = this._emaMs > 0 ? this._emaMs * 0.88 + _ms * 0.12 : _ms;
+      if (this._emaMs > 8.0 && this._loadScale > 0.5) this._loadScale = Math.max(0.5, this._loadScale - 0.25);
+      else if (this._emaMs < 4.5 && this._loadScale < 1) this._loadScale = Math.min(1, this._loadScale + 0.25);
+    } else { this._stepsLast = 0; }
 
     // 同步视觉
     for (const p of this.props) {

@@ -12,6 +12,7 @@
  *  - v4.22：CPU 极速渲染 —— engine.js detectGPU() 自动识别软件渲染并默认切到 cpu 画质档；新建 public/js/cpufast.js（Standard/Phong → Lambert 降级、点光限流 3 盏、扫描跳过不可见子树）；新建 public/js/fastworld.js（静态合批按 40m 格子烘成顶点色大网格 + 大地图三角按格拆块 + 角色远近 LOD 替身（远景单网格、原模型移出场景图）+ 动态刚体道具融成单网格 + 可破坏墙件碎后重烘 + 小物件组/可破坏件/上层楼体距离与视锥剔除）；main.js 主循环在 cpu 档对重逻辑分频（2/3 帧一次，累加 dt）；culling.js cpu 档关闭自适应分辨率**
  *  - v4.23：毒品 / 戒断系统 + 掺毒假药 + CT 补偿 —— status.js 新增 high_coke / high_meth / high_heroin / withdraw / nausea 与 DRUGS 表；items.js 新增可卡因 / 冰毒 / 海洛因 / 纳洛酮 / 掺毒止痛药（按阵营显示：T 识破 ⚠，CT 伪装成普通止痛药），T 产业楼室内加黑帮补给柜；player.js 毒瘾窗口 / 戒断到期（恶心 · 眩晕 · 掉血）· 复吸缓解 · CT 制式火力（伤害 +15% / 射速 +10% / 备弹 +40%）；copbuddy.js CT 城内警力支援（按 J 呼叫巡警跟班，最多 4 名）
  *  - v4.35：换弹动作与人物动作大升级 —— 第一人称新增 reloadanim.js（双臂持枪 + 按枪型分阶段换弹：步枪/狙击/冲锋枪/手枪抽匣→取新匣→推入→拍匣底→拉栓/套筒；霰弹逐发装填 + 泵动；RPG 装火箭弹；M79 折管装 40mm 榴弹；双持手枪下压交替；弹匣为真独立模型并从枪身弹出掉落；切枪旋转、冲刺倾枪、横移侧倾、蹲姿内收、落地缓冲）· 第三人称人物动作 2.0（remote.js _animateChar：基于位移速度的步态步频/摆腿/髋部起伏/躯干反向扭转/冲刺腾空摆臂，冲刺前倾、蹲姿、腾空/落地缓冲、换弹（flags bit5 左手摸匣→装匣→拉栓 + 枪身倾斜下压）、瞄准（bit6 双臂收拢）、开枪后坐 onShot()、转向侧倾、待机呼吸、头部随俯仰；server.js flags 掩码 0x3f→0x7f）
+ *  - v4.62：物理引擎 3.0 + 载具 3.0 + 城市布局 6.0 —— 物理：vehicles.js 活跃载具调度（只遍历活跃集合，0.25s 刷新休眠/唤醒、被撞当帧唤醒）、physics.js 步进耗时 EMA + 自适应负载（debris 140/casings 40 预算，高耗时自动减量/停抛弹壳）、CCD 子步上限 2、physics.stats() 诊断；载具：车灯 2.0（驾驶近光 + 两盏聚光前照灯 + 刹车/手刹尾灯高亮）、vehfx 悬挂二阶弹簧阻尼（过坎/碰撞冲击点头）；布局：新建 cityupgrade.js —— 内城人行道林荫树阵、45 路口街角口袋花园、内城 25 路口黄色网格禁停区（净空校验复用 cityscape.makeTester）。
  *  - v4.61：远古遗迹封印门 · 三把远古古钥 —— 新建 relicgate.js：B4 远古遗迹不再能从 B3 泵房东侧楼梯 / 升降机直接下去；三把远古古钥（青铜·B1 东地下街 / 符文·B2 中央站厅 / 黑曜·B3 泵房）立在发光石台上（按 F 拾取，雷达彩色菱形标记），泵房楼梯门洞被一扇带 3 个钥槽的符文封印石门堵死（碰撞盒 + Rapier 静态碰撞），集齐 3 把按 F 嵌入钥槽后石门下沉开启（移走碰撞 + 绿色光环）；升降机 lift_b3b4 同步被封印（未集齐不可下 B4，可上行）；story.js 第四章新增收集三钥 + 嵌钥开门目标，第五章起 / 寻墓模式自动解除；save.js 存读古钥与封印状态；hud 雷达画古钥/石门标记。
  *  - v4.60：NPC 车流驾驶 2.0 + 城市导览体验 —— skybridge.js buildTraffic 重写：26 辆 AI 车按道路限速（内城 31 / 环路 49 / 高速 75 km/h）；路口停止线红灯必停、黄灯能停则停；路口通行权互斥（同轴并行 / 异轴互斥 / 出口堵塞不进路口）；自适应跟车（约 2s 车距）；礼让行人（玩家 + NPC 路人 + 远程玩家 + 玩家驾驶载具，持续被挡 1.5s 鸣笛）；刹车灯 / 左右转向灯 / 车身俯仰侧倾；6s 卡死自动重新投放；signalInfoAt 信号读秒。城市体验：HUD 雷达下方位置路名条（路名 × 交叉口 · 区域）、驾驶提示条前方信号灯读秒、鸣笛音效与 HUD 提示。
  *  - v4.59：全城静态车动态化 —— 74 辆静态停放车（m.staticCars）全部改为动态载具：vehicles.js init() 改走 _spawnVehicle（动态刚体 + 四轮控制器 + 可破碎玻璃 + 耐久 + 乘员座位 + 联机 id park0…park73），删除 _spawnStatic / fixed 刚体路径；新增远距休眠（无人静止且距玩家 >55m 暂停控制器，<50m 或被撞动自动唤醒，sleepCount() 可读）、低速驻车轻刹、210m 车模距离可见性；hud.js 雷达停放车改小号淡黄点。
@@ -102,7 +103,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { LanDiscovery, lanIPs, lanInfos, lanBroadcasts } = require('./lan-discovery');
 
-const VERSION = '4.61';
+const VERSION = '4.62';
 const PORT = parseInt(process.env.PORT || '8090', 10);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const TICK_MS = 50;               // 20Hz 逻辑帧

@@ -5997,3 +5997,36 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 
 - 版本号升 **4.61**：`server.js`（头注 + `VERSION`）· `package.json`（version / description）· `package-lock.json` ×2 · `start.js` 兜底 · `public/index.html`（ver-chip / menu-foot / 关于段落）· `electron/main.js`（头注 + `CLIENT_VER`）· `electron/preload.js`。
 - 实拍 `v461-screenshots/`：01 主菜单 v4.61 · 02 封印石门前（0/3 古钥 · 门上三钥槽全暗）· 03 B1 青铜古钥石台 · 04 B2 符文古钥石台 · 05 B3 黑曜古钥石台 · 06 三钥集齐（钥槽点亮 3 色 · 门前提示嵌钥）· 07 嵌钥瞬间（石门下沉中 · 顶条转绿 · 徽记转绿芯）。
+
+---
+
+## 九十、v4.62 物理引擎 3.0 · 载具 3.0 · 城市布局 6.0
+
+> 「车辆优化，物理引擎以及城市布局优化。」—— 物理侧加入**自适应负载与预算控制**（重载自动收缩碎片/弹壳上限，不拖慢整机）；载具侧加入**休眠集合、四轮车灯（头灯/尾灯/刹车灯 + 玩家车真实聚光灯光束）与二阶弹簧悬挂姿态**；城市侧新增**内城行道树阵、街角口袋花园、路口黄色网格禁停区**。
+
+### 一、实现
+
+| 项目 | 实现 |
+|---|---|
+| 物理引擎 3.0（`physics.js`） | `stats()` 返回 `bodies/colliders/statics/props/grenades/debris/casings/ragdolls/severed/propSleeping/stepMs/emaMs/stepsLast/frames/loadScale/debrisCap/casingCap/budgetDrops/solverIters/maxCcdSubsteps`；`world.maxCcdSubsteps = 2` 记录求解器参数；`update()` 用 `performance.now()` 统计每步耗时并做 EMA（0.88 旧 + 0.12 新）：`> 8ms` 负载系数 −0.25（最低 0.5）、`< 4.5ms` 回升（最高 1）；`spawnDebris` 数量 × 负载系数且上限 `140×系数`（最低 36）；`ejectCasing` 上限 `40×系数`（最低 12），系数 `<0.75` 且弹壳已 ≥14 时不再抛壳 |
+| 载具休眠集合（`vehicles.js`） | `_awake` 集合 + `_refreshAwake()` 每 0.25s 刷新：远端/驾驶中/被占用/船/直升机/残骸恒醒；其余车辆距离 `< 50m` 且本帧 `preStep` 中 `/fast` 才唤醒、`> 55m` 入睡（置 `_slp`、清四轮引擎力）；`preStep` 只遍历 `_awake`（实测远离后 `preCalls` 从 130+ 降到 6 车 0.23ms）；休眠车被外力推动 `linvel > 0.25` 当帧自动唤醒；`enter` 唤醒、`_netTakeRemote` 唤醒 |
+| 车灯（`vehicles.js`） | 每车独立材质 `lights: {head, tail, amber}`：默认行车 `head 1.5 / tail 1.15`；`enter` 后头灯 `2.8`、尾灯 `1.0` 并开启 2 盏 `SpotLight`（0xfff0cc，38m，强度 3.2，挂车头前方 18m）随车移动；倒车/手刹时尾灯 `4.2` 刹车灯；下车复位 `1.5/1.15` 并隐藏聚光灯；`_setLights / _ensureSpots / _updateSpots` |
+| 碰撞冲击与悬挂（`vehicles.js` + `vehphys.js` + `vehfx.js`） | 驾驶中 0.05s 内速度骤降 >2.2 记冲击 `_jolt`（上限 2.8）；`vehfx.js` 悬挂改**二阶弹簧**（K=110、C=11.6，ω≈10.5、ζ≈0.55）：`pitchVel += (−K·(pitch−pitchT) − C·pitchVel)·dt`，碰撞冲量注入 `pitchVel`；俯仰/侧倾限幅 ±0.12/±0.14 rad |
+| 城市布局 6.0（`cityupgrade.js` 新建 + `cityscape.js` 导出 `makeTester` + `main.js` 接线） | ① **内城行道树阵 96 棵**（5×5 网格道路两侧距中线 5.55m，步距 17/13m，路口 ±12.5m 留空）：带树池、树干 `addBox` 碰撞，避让地下井口；② **街角口袋花园 12 处**（45 个信号路口的空闲街角）：圆铺装 + 石圈花坛 + 长椅 + 路灯 + 小树，花坛/长椅均有碰撞；③ **路口黄色网格禁停区 25 处**：内城 5×5 路口中心 6.4×6.4m canvas 贴花（`box_junction_mat`，透明 alphaTest 贴地渲染）；共新增加 144 个碰撞体、13 个网格，`map.cityupgrade` 暴露 `{info, stats, trees, gardens}` |
+
+### 二、实测（`/home/user/v462/v462_t.py` · 真实 Chromium + swiftshader · CPU 档 · 800×450 · 固定 1/60s 步长）
+
+| 项目 | 结果 |
+|---|---|
+| 版本 / 报错 | `v4.62` · **0 pageerror / 0 错误日志** |
+| 布局 | 树 108（96 街树 + 12 花园树）· 树池 108 · 花园 12 · 长椅 12 · 路灯 12 · 黄色网格 25 · 新增碰撞 144（`_rcol` 注册树 146 / 花园 12）· 树离路中线最小 **5.55m**（badTrees 0）；`box_junction_mat` 在场景中存活（fastworld 合批后材质保留可见） |
+| 物理引擎 | `bodies 1288 / colliders 24488 / statics 28380 / solverIters 4 / maxCcdSubsteps 2`；预算：系数 1 时碎片上限 140、弹壳 30→随系数收缩；模拟高负载（`emaMs 9.5`）→ 系数降到 **0.5**、碎片上限 **70**；低负载（`emaMs 1`×6）→ 系数回到 **1.0** |
+| 休眠集合 | 原点近处 awake 17 / slp 119；传送到 (300,300) 后 awake **6**（船 2 + 直升机 2 + 恒醒），`preCalls 142`（每帧只遍历清醒集合）、`preMs 0.23ms`；返回原点 awake 16；对休眠停放车 `park7` 施加冲量 → 自动唤醒并移动 0.10m |
+| 车灯 | 进入跑车：head 2.8 / tail 1.0 / amber 1.0、2 盏聚光灯 visible 且强度 3.2；按 S 刹车 → tail **4.2**，松刹回落 1.0；W 加速至 1.21 m/s；下车复位 head 1.5 / tail 1.15、聚光灯隐藏；全城 131 辆四轮车均有独立灯光材质 |
+| 悬挂 | 阶跃目标 pitch 0.0416 → 峰值 **0.046**（超调 1.11，欠阻尼有弹性）、收敛后残留 0；`_jolt = 2` 注入 `pitchVel = 0.387` |
+| 回归 | 碰撞体 28,380 · 载具 136 / parked 74 / AI 车 26 · 信号灯 45 · 路牌 43 · 地面箭头 169 · 电梯 10 · 远古封印门在位 · PerfGovernor / FastWorld 正常 · cityupgrade 统计一致 |
+
+### 三、版本号与打包
+
+- 版本号升 **4.62**：`server.js`（头注 + `VERSION`）· `package.json`（version / description）· `package-lock.json` ×2 · `start.js` 兜底 · `electron/main.js` · `electron/preload.js` · `public/index.html`（ver-chip / menu-foot / 关于段落）
+- 实拍 `v462-screenshots/`：01 主菜单 v4.62 · 02 内城街道（行道树 + 黄色网格路口 + 信号灯 + 车流）· 03 街道平视车流 · 04 街角口袋花园（圆铺装/花坛/长椅/路灯/小树）· 05 跑车尾灯刹车高亮 + 头灯光束照在黄色网格路口

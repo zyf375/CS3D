@@ -105,9 +105,14 @@ export class VehFxSystem {
     const rollT = clamp(latAcc * 0.0085, -0.075, 0.075);
     const shiftDip = st.shiftT > 0 ? -0.014 : 0;
     const pitchT = clamp(-st.accel * 0.0052, -0.052, 0.058) + shiftDip;
-    st.pitch += (pitchT - st.pitch) * Math.min(1, dt * 6.5);
-    st.roll += (rollT - st.roll) * Math.min(1, dt * 7.0);
-    if (v.heli || v.boat) { st.pitch *= 0.3; }
+    // v4.62：悬挂姿态 3.0 —— 二阶弹簧-阻尼（ω≈10.5 rad/s，ζ≈0.55 轻微回弹），碰撞骤减速注入冲击角速度
+    if (v._jolt) { st.pitchVel = (st.pitchVel || 0) + v._jolt * 0.24; v._jolt = 0; }
+    const KSP = 110, CSP = 11.6, dts = Math.min(dt, 0.05);
+    st.pitchVel = (st.pitchVel || 0) + (-KSP * (st.pitch - pitchT) - CSP * (st.pitchVel || 0)) * dts;
+    st.pitch = clamp(st.pitch + st.pitchVel * dts, -0.12, 0.12);
+    st.rollVel = (st.rollVel || 0) + (-KSP * (st.roll - rollT) - CSP * (st.rollVel || 0)) * dts;
+    st.roll = clamp(st.roll + st.rollVel * dts, -0.14, 0.14);
+    if (v.heli || v.boat) { st.pitch *= 0.3; st.pitchVel *= 0.3; }
     // 以物理四元数为基准重新叠加（幂等，不受调用频率影响）
     const q = v.rb.rotation();
     v.group.quaternion.set(q.x, q.y, q.z, q.w);

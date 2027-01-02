@@ -33,7 +33,7 @@ export function newDriveState() {
   return {
     throttle: 0, brake: 0, gear: 1, rpm: 0.08, shiftT: 0, shiftFlash: 0, shiftEvent: 0,
     nos: 1, nosOn: false, wheelSpin: 0, accel: 0, prevSpeed: 0, lastSpeed: 0,
-    coast: 0, force: 0, pitch: 0, roll: 0, backfire: 0, drifting: false,
+    coast: 0, force: 0, pitch: 0, roll: 0, pitchVel: 0, rollVel: 0, backfire: 0, drifting: false,   // v4.62：二阶悬挂弹簧（姿态 + 角速度）
   };
 }
 

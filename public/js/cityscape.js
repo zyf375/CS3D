@@ -97,7 +97,7 @@ function arrowTex(kind) {
 }
 
 /* ───────────── 净空校验 ───────────── */
-function makeTester(m) {
+export function makeTester(m) {
   const cols = m.colliders;
   const pts = [];
   const push = (a, r) => { if (!a) return; for (const p of a) if (p && typeof p.x === 'number' && typeof p.z === 'number') pts.push({ x: p.x, z: p.z, r }); };
