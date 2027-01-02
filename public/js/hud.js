@@ -670,6 +670,28 @@ export class Hud {
         ctx.fillRect(tx(c.x) - 1.2, tz(c.z) - 1.2, 2.4, 2.4);
       }
     }
+    // v4.61：远古古钥（彩色菱形脉动）/ 封印石门（橙色环 · 开启后转绿）
+    if (this.relicgate && this.relicgate.radarMarks) {
+      try {
+        for (const m of this.relicgate.radarMarks()) {
+          const mx = tx(m.x), mz = tz(m.z), phn = performance.now();
+          if (!isFinite(mx) || !isFinite(mz)) continue;
+          if (m.kind === 'key') {
+            const bl = 0.55 + 0.45 * Math.abs(Math.sin(phn / 320 + m.x));
+            ctx.save(); ctx.translate(mx, mz); ctx.rotate(Math.PI / 4); ctx.globalAlpha = bl;
+            ctx.fillStyle = '#' + (m.color >>> 0).toString(16).padStart(6, '0');
+            ctx.fillRect(-2.8, -2.8, 5.6, 5.6); ctx.strokeStyle = '#1b1300'; ctx.lineWidth = 1; ctx.strokeRect(-2.8, -2.8, 5.6, 5.6);
+            ctx.restore(); ctx.globalAlpha = 1;
+          } else if (m.kind === 'gate') {
+            const lk = !this.relicgate.unlocked;
+            ctx.strokeStyle = lk ? '#ff6a1a' : '#5dff8a'; ctx.lineWidth = 1.6;
+            ctx.globalAlpha = lk ? 0.5 + 0.4 * Math.abs(Math.sin(phn / 400)) : 0.75;
+            ctx.beginPath(); ctx.arc(mx, mz, 4.6, 0, 6.3); ctx.stroke();
+            ctx.beginPath(); ctx.arc(mx, mz, 1.7, 0, 6.3); ctx.fillStyle = lk ? '#ff6a1a' : '#5dff8a'; ctx.fill(); ctx.globalAlpha = 1;
+          }
+        }
+      } catch (e) {}
+    }
     // v3.7：C4 已安放 —— 雷达上闪烁的红色标记 + 拆除圈
     if (this.c4Pos) {
       const cx = tx(this.c4Pos.x), cz = tz(this.c4Pos.z);

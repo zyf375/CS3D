@@ -331,6 +331,7 @@ export function elevatorPrompt(sys) {
   const nr = elevatorNear(sys); if (!nr) return '';
   const e = nr.e, l = e.levels[nr.li], dest = e.levels[1 - nr.li];
   if (e.state !== 'idle') return `电梯运行中 · ${e.name}`;
+  if (sys.gateBlock) { const gb = sys.gateBlock(e, nr.li, 1 - nr.li); if (gb) return gb; }   // v4.61：封印锁（如远古遗迹升降机需 3 把古钥）
   return `按 F 乘坐电梯 → ${dest.label}（${e.name}）`;
 }
 
@@ -339,6 +340,10 @@ export function elevatorTryUse(sys) {
   const e = nr.e, p = sys.player;
   if (e.state !== 'idle') { sys.sfx && sys.sfx.play && sys.sfx.play('beep', { vol: 0.4 }); return true; }
   const li = nr.li, dest = 1 - li;
+  if (sys.gateBlock) {   // v4.61：被封印的楼层不可乘坐
+    const gb = sys.gateBlock(e, li, dest);
+    if (gb) { sys.sfx && sys.sfx.play && sys.sfx.play('deny', { vol: 0.7 }); sys.hud && sys.hud.notify && sys.hud.notify(gb, 'warn'); return true; }
+  }
   const l0 = e.levels[li], ld = e.levels[dest];
   const startPhase = (e.at === li) ? 'openIn' : 'call';
   const fromY0 = e.cabinY, toY0 = (e.at === li) ? e.cabinY : l0.y;

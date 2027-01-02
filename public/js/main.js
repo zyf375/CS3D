@@ -46,6 +46,7 @@ import { bindElevators, elevatorPrompt, elevatorTryUse, updateElevators } from '
 import { createStationLife } from './stationlife.js';   // v4.47：地铁站内全交互（售票机/售货机/长椅/问询处/闸机/寄存柜…）
 import { createNpcSocial } from './npcchat.js';   // v4.52：活城 3.0 —— NPC 之间交谈（3D 气泡 / 串门搭话 / 接电话 / 招呼玩家 / 城市动态话题）
 import { createUndergroundLife } from './uglife.js';   // v4.51：地下城 3.0 —— B1–B4 全域 50 个可交互物件 + 氛围装饰（祭坛解谜）
+import { createRelicGate } from './relicgate.js';   // v4.61：远古遗迹封印门 —— 三把远古古钥 + 泵房楼梯石门 / 升降机封印
 import { RoofPro } from './roofpro.js';
 import { TowerPro } from './towerpro.js';   // v4.39：高楼电梯 / 自动扶梯交互   // v4.8：屋顶交互（观光电梯上/下楼 + 屋顶防空炮操控）          // v4.6：城市生活 —— 更多街道家具 / 可交互物件（消防栓 · 长椅 · 躺椅 · 售货机 …）/ 水效果 / 姿态
 import { InteriorLights } from './interiors.js';   // v2.9：室内灯光池（2 盏点光源跟随玩家所在楼栋）
@@ -587,6 +588,8 @@ async function boot() {
   if (G.elevators) { G.elevators._update = updateElevators; G.elevators._tryUse = () => elevatorTryUse(G.elevators); G.elevators._prompt = () => elevatorPrompt(G.elevators); }   // 调试/自动化测试钩子
   G.stationlife = G.map && G.map.underground ? createStationLife({ map: G.map, player: G.player, hud: G.hud, sfx: G.sfx }) : null;   // v4.47：地铁站内交互
   G.uglife = G.map && G.map.underground ? createUndergroundLife({ map: G.map, scene: G.engine.scene, player: G.player, hud: G.hud, sfx: G.sfx, effects: G.effects }) : null;   // v4.51：地下城 3.0 交互物件
+  G.relicgate = G.map && G.map.underground && G.elevators ? createRelicGate({ map: G.map, scene: G.engine.scene, player: G.player, hud: G.hud, sfx: G.sfx, effects: G.effects, G }) : null;   // v4.61：远古遗迹封印门 + 三把古钥
+  if (G.relicgate) { G.elevators.gateBlock = (e, li, dest) => G.relicgate.elevatorBlock(e, li, dest); G.hud.relicgate = G.relicgate; }
   G.roofpro = new RoofPro(engine.scene, G.map, G.physics, G.player, G.hud, G.sfx, G.effects);   // v4.8：屋顶可达 + 防空炮
   G.towerpro = new TowerPro(G);   // v4.39：高楼电梯（F）/ 自动扶梯传送带
   G.interiorLights = new InteriorLights(G);   // v2.9：室内电灯（动态点光源池）
@@ -963,6 +966,7 @@ function bindWorldInput() {
       if (G.tomb && G.tomb.active && G.tomb.interact()) return;
       if (G.roofpro && G.roofpro.tryUse()) return;                               // v4.8：观光电梯上/下楼 · 接管/离开屋顶防空炮
       if (G.towerpro && G.towerpro.tryUse()) return;                              // v4.39：塔楼多楼层电梯（循环停靠）
+      if (G.relicgate && G.relicgate.tryUse()) return;                            // v4.61：远古古钥拾取 / 封印石门嵌钥开门
       if (G.elevators && G.elevators.isElevators && elevatorTryUse(G.elevators)) return;   // v4.47：地铁/地下建筑电梯（呼梯 → 进轿厢 → 升降 → 出梯）
       if (G.stationlife && G.stationlife.tryUse()) return;   // v4.47：地铁站内交互（售票机/售货机/长椅/闸机/问询处/寄存柜…）
       if (G.uglife && G.uglife.tryUse()) return;   // v4.51：地下城 3.0 交互物件（抓娃娃机/街机/祭坛/反应堆控制台…）
@@ -1063,6 +1067,7 @@ function updatePrompt() {
   else if (G.tomb && G.tomb.active && G.tomb.prompt()) txt = G.tomb.prompt();
   else if (G.roofpro && G.roofpro.promptText && G.roofpro.promptText()) txt = G.roofpro.promptText();   // v4.8：电梯 / 防空炮提示
   else if (G.towerpro && G.towerpro.promptText && G.towerpro.promptText()) txt = G.towerpro.promptText();   // v4.39：塔楼电梯提示
+  else if (G.relicgate && G.relicgate.promptText && G.relicgate.promptText()) txt = G.relicgate.promptText();   // v4.61：古钥拾取 / 封印石门提示
   else if (p.elevator) txt = '';   // v4.47：乘梯中不显示交互提示
   else if (G.elevators && G.elevators.isElevators && elevatorPrompt(G.elevators)) txt = elevatorPrompt(G.elevators);   // v4.47：入口/地下楼层电梯提示
   else if (G.stationlife && G.stationlife.promptText && G.stationlife.promptText()) txt = G.stationlife.promptText();   // v4.47：地铁站内设备提示
@@ -2085,6 +2090,7 @@ function frame(now) {
     if (G.services && cad3) G.services.update(dt3);   // v2.8：功能区最近柜台检测
     if (G.stationlife && cad2) G.stationlife.update(dt2, t);   // v4.47：地铁站内交互就近判定
     if (G.uglife && cad2) G.uglife.update(dt2, t);   // v4.51：地下城 3.0 物件就近判定 / 动态发光件 / 粒子
+    if (G.relicgate && cad2) G.relicgate.update(dt2, t);   // v4.61：古钥浮动 / 石门下沉动画 / 模式兼容自动解锁
     if (G.citylife && cad2) G.citylife.update(dt2, t);
     if (G.map && G.map.traffic && cad2) G.map.traffic.update(dt2, t, G.player && G.player.pos);   // v4.55：天桥灯光未用 / 45 路口信号灯相位 + 14 辆 AI 车流（红灯停 / 跟车 / 礼让玩家）
     if (G.streetfolk && G.streetfolk.update) G.streetfolk.update(dt2, t, G.player.pos);   // v4.32：摊位热气 / 炭烟粒子 + 遛狗人的小狗跟随 + 牵引绳

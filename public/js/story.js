@@ -138,6 +138,7 @@ export const CHAPTERS = [
     intro: [
       { who: '北辰 · 指挥官', text: '黑曜派了一支「清道夫」小队封了泵房。别跟他们纠缠——当然，能解决就解决。' },
       { who: '夜枭', text: '东地下街入口在岛的东侧。从东地下街的「东竖井」直下泵房——走。' },
+      { who: '北辰 · 指挥官', text: '等等——B4 遗迹入口被一扇符文石门封着，硬闯没用。三把远古古钥散落在东地下街（青铜）、B2 中央站厅（符文）、B3 泵房（黑曜），集齐了再去开石门。' },
     ],
     enemies: [
       E({ id: 'e1', name: '清道夫', x: 67.6, y: -4, z: 18, hp: 150 }),
@@ -147,8 +148,15 @@ export const CHAPTERS = [
     ],
     objectives: [
       { type: 'goto', text: '前往岛东侧的「东地下街」入口', x: 67.6, y: 0, z: 16, r: 4.2 },
-      { type: 'goto', text: '沿东地下街的「东竖井」下到 B3「泵房」', x: 58, y: -16, z: 16, r: 4.5 },
+      // v4.61：远古遗迹被符文封印锁住——先在 B1/B2/B3 三处拾齐三把远古古钥，才能嵌入泵房东侧石门下到 B4
+      { type: 'goto', text: '在东地下街小吃街找到「青铜古钥」', x: 50.5, y: -4, z: 12.4, r: 3.8, onDone: (S) => { const rg = S.G && S.G.relicgate; if (rg) rg.tryCollect('k1', false); } },
+      { type: 'goto', text: '经商业街中央楼梯下到 B2「中央站厅」，找到「符文古钥」', x: 5.6, y: -10, z: 12.0, r: 3.8, onDone: (S) => { const rg = S.G && S.G.relicgate; if (rg) rg.tryCollect('k2', false); } },
+      { type: 'goto', text: '沿东地下街「东竖井」下到 B3「泵房」，找到「黑曜古钥」', x: 56.2, y: -16, z: 12.6, r: 3.8, onDone: (S) => { const rg = S.G && S.G.relicgate; if (rg) rg.tryCollect('k3', false); } },
       { type: 'kill', text: '击退泵房的黑曜「清道夫」小队 ×3', ids: ['e2', 'e3', 'e4'] },
+      {
+        type: 'interact', text: '将三把古钥嵌入钥槽，开启「远古遗迹 · 封印石门」', x: 63.6, y: -16, z: 15.8, r: 3.6, t: 1.8, prompt: '将三把古钥嵌入钥槽 · 开启「远古遗迹 · 封印石门」',
+        onDone: (S) => { const rg = S.G && S.G.relicgate; if (rg) rg.ensureOpen('🔓 三把古钥嵌入钥槽——「远古遗迹 · 封印石门」缓缓下沉，通往 B4 的楼梯打开了！'); },
+      },
       { type: 'goto', text: '沿泵房东侧楼梯下到 B4「远古遗迹 · 主厅」', x: 89, y: -22, z: 13, r: 5.5 },
     ],
     outro: [
