@@ -27,6 +27,8 @@ import { VehFxSystem } from './vehfx.js';      // v4.41：载具加速动画（�
 import { VehicleDamageSystem } from './vehdmg.js';   // v4.16：载具耐久 / 破碎 / 车窗可碎 / 车内乘员可击杀（+ 水上载具快艇 / 游艇）
 import { RailsSystem } from './rails.js';
 import { CpuFast } from './cpufast.js';   // v4.22：CPU 极速渲染优化器（PBR→Lambert 材质降级 + 点光源限流）
+import { UiHub } from './uihub.js';   // v4.73：操作界面 2.0（按键指南 F1 / 准星 2.0 / HUD 自适应 / 快捷按键条 / 界面设置）
+import { LogicPro } from './logicpro.js';   // v4.73：游戏逻辑 2.0（伤害数字 / 连杀多杀 / 自动换弹 / 自动切副武器 / 低血提示）
 import { SaveSystem } from './save.js';   // v4.25：单机 / 故事模式存档（自动 · 快速 F5/F8 · 3 手动槽位）
 import { CullSystem, setActiveCull } from './culling.js';   // v4.20：渲染剔除（InstancedMesh 空间分块 + 视锥/距离剔除 + 自适应分辨率）   // v4.17：列车乘坐（地铁 1/2 号线 + 有轨电车 T1 + 复古蒸汽观光火车 S1）
 import { FastWorld } from './fastworld.js';   // v4.22：极速世界（角色 LOD + 静态合批 + 可破坏件/小物件视距剔除）
@@ -260,6 +262,7 @@ function resetSettings() {
   if (G.p2p) G.p2p.setStun(false);
   const sp = $('spec-check'); if (sp) sp.checked = false;
   if (G.tune) G.tune.reset();   // v4.58：全能参数台也一起回默认
+  if (G.uihub) G.uihub.reset();   // v4.73：操作界面 2.0 回默认
   if (G._tuneRefresh) G._tuneRefresh();
   const tip = $('bench-tip'); if (tip) tip.textContent = '已恢复默认设置（昵称 / 房间 / 存档已保留）';
 }
@@ -269,6 +272,8 @@ function setupSettings() {
   const on = (id, fn) => { const el = $(id); if (el) el.addEventListener('click', fn); };
   on('btn-open-settings', () => openSettings('render'));
   on('btn-pause-settings', (e) => { e.stopPropagation(); openSettings('render'); });
+  on('btn-open-help', () => { if (G.uihub) G.uihub.openHelp(); });   // v4.73：主菜单 → 全屏按键指南
+  on('btn-pause-help', (e) => { e.stopPropagation(); if (G.uihub) G.uihub.openHelp(); });   // v4.73：暂停面板 → 全屏按键指南
   on('btn-settings-close', () => closeSettings());
   on('btn-open-lan', () => setMenuView('lan'));
   on('btn-lan-more', () => setMenuView('lan'));
@@ -279,6 +284,7 @@ function setupSettings() {
   const fovInp = $('fov-input'); if (fovInp) fovInp.addEventListener('input', (e) => applyFov(e.target.value));
   const fpsCk = $('showfps-check'); if (fpsCk) fpsCk.addEventListener('change', () => applyShowFps(fpsCk.checked));
   buildTunePane();   // v4.58：全能参数台（性能 / 画面 / 界面 / 声音 / 联机 全量参数）
+  if (G.uihub) { const cp = document.querySelector('#settings-page .st-pane[data-pane="control"]'); if (cp) G.uihub.mountSettings(cp); }   // v4.73：操作界面 2.0 设置块（准星 / HUD 缩放 / 快捷键条 / 自动换弹 / 自动切副武器 / 伤害数字）
   // Esc：优先关闭设置页（捕获阶段拦截，避免同时触发游戏内 Esc 释放鼠标等逻辑）
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && settingsOpen()) { e.stopImmediatePropagation(); e.preventDefault(); closeSettings(); }
@@ -764,6 +770,11 @@ async function boot() {
   G.ecore.attachSystems();   // v4.72：静态灯光登记 + 首次灯光预算（cpu 档交回 cpufast）
   G.tune = initTunables(G);
   G.tune.applyAll();
+  /* —— v4.73：操作界面 2.0 + 游戏逻辑 2.0 —— */
+  G.uihub = new UiHub(G);
+  G.logicpro = new LogicPro(G);
+  G.logicpro.install();   // 补齐 hud.damageNumber + 击杀 / 阵亡监听（包装原函数，不改原逻辑）
+  G.uihub.onClose = () => { if (G.active && !overlayOpen()) { hidePause(); tryLock(); } };   // 关闭按键指南 → 重新锁定鼠标
   G.toggleCullHud = toggleCullHud;
   if (G._cullHudWanted && typeof _cullHudOn !== 'undefined' && !_cullHudOn) toggleCullHud();
   G.hud.c4 = G.c4;
@@ -844,7 +855,7 @@ async function boot() {
   G.doors = { near: (pos) => nearLockedDoor(pos || G.player.pos), open: openLockedDoor, use: tryUseLockedDoor };   // v2.3：调试 / 测试入口
   window.__CS3D = G;   // 调试入口
   G.tickFpsChip = tickFpsChip;
-  G.player.blocked = () => G.hud.buyOpen || G.hud.chatOpen || G.items.anyOpen() || (G.trade && G.trade.isOpen) || (G.npcinteract && G.npcinteract.isOpen);
+  G.player.blocked = () => G.hud.buyOpen || G.hud.chatOpen || G.items.anyOpen() || (G.trade && G.trade.isOpen) || (G.npcinteract && G.npcinteract.isOpen) || (G.uihub && G.uihub.isOpen);   // v4.73：含按键指南面板
 
   loadLanInfo();
   bindLanPanel();                    // v3.3：局域网联机平台面板（本机房间 / 发现的其他电脑 / 一键加入 / 手动地址）
@@ -999,7 +1010,7 @@ function bindMenu() {
   $('btn-leave').addEventListener('click', (e) => { e.stopPropagation(); if (G.save && G.solo) G.save.autoSave(true, true); location.reload(); });
 }
 
-const overlayOpen = () => !!(G.hud && (G.hud.buyOpen || G.hud.chatOpen)) || !!(G.items && G.items.anyOpen()) || !!(G.trade && G.trade.isOpen) || !!(G.npcinteract && G.npcinteract.isOpen) || !!(G.terror && G.terror.isOpen) || !!(G.copbuddy && G.copbuddy.isOpen) || !!(G.civic && G.civic.isOpen) || !!(G.zonebld && G.zonebld.isOpen);   // v4.68：含公共设施面板 / v4.71：含新地图终端面板
+const overlayOpen = () => !!(G.hud && (G.hud.buyOpen || G.hud.chatOpen)) || !!(G.items && G.items.anyOpen()) || !!(G.trade && G.trade.isOpen) || !!(G.npcinteract && G.npcinteract.isOpen) || !!(G.terror && G.terror.isOpen) || !!(G.copbuddy && G.copbuddy.isOpen) || !!(G.civic && G.civic.isOpen) || !!(G.zonebld && G.zonebld.isOpen) || !!(G.uihub && G.uihub.isOpen);   // v4.68：含公共设施面板 / v4.71：含新地图终端面板 / v4.73：含按键指南
 // v2.2：玩家当前站在哪块空地（内城废弃工地 / 外城各区空地）
 const lotAt = (x, z) => { const ls = (G.map && G.map.lots) || []; for (const L of ls) if (x > L.x0 && x < L.x1 && z > L.z0 && z < L.z1) return L; return null; };
 
@@ -1167,7 +1178,7 @@ function updatePrompt() {
   const el = G.items && G.items.elPrompt; if (!el) return;
   if (G.spec) { if (_lastPrompt !== '') { _lastPrompt = ''; el.classList.add('hidden'); } return; }   // v3.3：观战不显示交互提示
   const p = G.player; let txt = '';
-  if (G.hud.buyOpen || G.hud.chatOpen || G.items.anyOpen() || (G.trade && G.trade.isOpen) || (G.npcinteract && G.npcinteract.isOpen) || (G.terror && G.terror.isOpen) || (G.copbuddy && G.copbuddy.isOpen) || (G.civic && G.civic.isOpen) || (G.zonebld && G.zonebld.isOpen)) txt = '';
+  if (G.hud.buyOpen || G.hud.chatOpen || G.items.anyOpen() || (G.trade && G.trade.isOpen) || (G.npcinteract && G.npcinteract.isOpen) || (G.terror && G.terror.isOpen) || (G.copbuddy && G.copbuddy.isOpen) || (G.civic && G.civic.isOpen) || (G.zonebld && G.zonebld.isOpen) || (G.uihub && G.uihub.isOpen)) txt = '';
   else if (G.vehicles.active) txt = G.vehicles.promptText ? G.vehicles.promptText() : `${G.vehicles.active.name} · 下车`;
   else if (!p.alive) txt = '';
   else if (p.sit) txt = G.citylife && G.citylife.promptText ? G.citylife.promptText() : '按 F 起身';
@@ -2268,6 +2279,8 @@ function frame(now) {
     if (G.rails && cad2) G.rails.update(dt2, t);   // v4.17：有轨电车 / 蒸汽观光火车推进 + 蒸汽烟（先于 player.update：乘车镜头用本帧列车位置）
     if (G.elevators && G.elevators.isElevators && cad2) updateElevators(G.elevators, dt2);   // v4.47：电梯运行（先于 player.update：乘梯位置/镜头用本帧轿厢位置）
     if (!G.spec) G.player.update(dt, t);   // v3.3：观战时不跑玩家逻辑（镜头交给 spectator.update），避免玩家倒地镜头每帧重置相机
+    if (G.uihub && cad2) G.uihub.update(dt2, t);       // v4.73：操作界面 2.0（快捷按键条高亮 / 低血 H 提示）
+    if (G.logicpro && cad2) G.logicpro.update(dt2, t);   // v4.73：游戏逻辑 2.0（伤害数字动画 / 空仓自动换弹 / 弹药耗尽自动切副武器 / 低血提示）
     if (G.quest && cad2) G.quest.update(dt2);   // v4.18：《潮汐之钥》章节 / 对话 / 敌人 AI / 细胞回廊 / 黑箱碎片漂浮
     if (G.story && G.story.active) {
       // v4.42：故事模式 —— 章节逻辑 / 对话 / 目标 / 敌人 AI / 不传送（章节衔接保留位置 + 阵亡原地重新部署）
@@ -2379,6 +2392,7 @@ function updateCullHud(now) {
     + ' · 后期 ' + (G.engine.usePost ? '开' : '关') + ' · 比 ' + (G.engine.renderInfo ? G.engine.renderInfo().dpr : '?') + '×'
     + '\n显卡：' + (((G.gpu && G.gpu.name) || '') ? String(G.gpu.name).slice(0, 68) : '未知') + ' · ' + ((G.gpu && G.gpu.tier) || 'soft')
     + (G.ecore ? '\n' + G.ecore.text() : '')
+    + (G.uihub ? '\n' + G.uihub.text() : '') + (G.logicpro ? '\n' + G.logicpro.text() : '')
     + (G.perf ? '\n' + G.perf.text() : '');
 }
 // 调试/自动化测试钩子：手动推进一帧（无头浏览器里 rAF 可能不触发）
@@ -2389,6 +2403,7 @@ G._ui = {
   refreshTune: () => { if (G._tuneRefresh) G._tuneRefresh(); }, buildTunePane: () => buildTunePane(),
   openSettings: (t) => openSettings(t || 'render'), closeSettings: () => closeSettings(), switchSettingsTab: (t) => switchSettingsTab(t),
   toggleCullHud: () => toggleCullHud(), perfPreset: (k) => { if (G.perf) G.perf.setPreset(k); if (G._tuneRefresh) G._tuneRefresh(); },
+  uihub: () => G.uihub && G.uihub.info(), logicpro: () => G.logicpro && G.logicpro.info(),   // v4.73：操作界面 2.0 / 游戏逻辑 2.0 状态
 };
 
 boot().catch((e) => {

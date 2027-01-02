@@ -6686,3 +6686,66 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 ### 5. 打包与交付
 
 - 打包：`CS3D-LAN-v4.72.zip` · `CS3D-Client-Windows-x64-v4.72.zip` · `CS3D-Client-Linux-x64-v4.72.zip`，同步 GitHub `zyf375/CS3D` main 并核验（`server.js` `VERSION = '4.72'`）。
+
+## 一百零一、v4.73 操作界面 2.0（UiHub）· 游戏逻辑 2.0（LogicPro）
+
+> 一句话：把散落在各处的操作提示、准星、HUD 布局收敛成一套「操作界面 2.0」（F1 全屏按键指南 + 准星 4 样式 × 5 色 × 描边 + HUD 自适应缩放 / 紧凑布局 + 底部快捷按键条 + 统一界面设置），同时新建「游戏逻辑 2.0」补齐早已预留但一直空挂的伤害数字接口，并加入连杀 / 多杀播报、空仓自动换弹、弹药耗尽自动切副武器、低血量治疗提醒。
+
+### 1. 新模块 `public/js/uihub.js`（`UIHUB_VERSION = '4.73'`，`G.uihub`）
+
+- **① 全屏按键指南面板（F1）**：`KEY_GROUPS` 5 组 34 项 —— 🏃 移动与姿态（WASD / 鼠标 / 空格 / Ctrl·C / Shift / X / G·T）· ⚔ 战斗（左键 / 右键 / R / 1-5 / Q / 滚轮 / B）· 🌆 城市交互（F / I / H / Z / V / T / J）· 🖥 界面与系统（Tab / Enter / F1 / F9 / F10 / F5·F8 / Esc）· 🚗 载具（W·S / A·D / 空格 / Shift 氮气 / C / F）；搜索框实时过滤（`#uh-search`，匹配项 `data-txt` 子串，计数「匹配 x / 34 项」），`Esc` / `F1` / 右上角 ✕ / 点遮罩关闭；打开时 `exitPointerLock` + 捕获阶段 `stopImmediatePropagation` 屏蔽游戏按键（搜索框输入照常）。入口四选一：游戏内 `F1`、暂停面板「⌨ 操作指南」(`#btn-pause-help`)、主菜单头部「⌨ 操作指南」(`#btn-open-help`)、设置→操作与声音「⌨ 打开全屏按键指南（F1）」。
+- **② 准星 2.0**：`data-style` 十字 `cross` / 圆点 `dot`（隐藏 4 条线段，中心 5px 圆点）/ 圆环 `ring`（16px 环 + 中心点，`::after`）/ T 形 `tstyle`（隐藏上竖线与中心点，gap 3px / len 10px）；`--ch-color` 5 色（荧光绿 `#45ff9c` / 冰青 `#3ee6ff` / 警戒黄 `#ffe14d` / 品红 `#ff5cf0` / 纯白 `#ffffff`）；`.no-outline` 关闭黑色投影描边；敌人命中变色（`#crosshair.enemy`）保留；仍兼容 v4.58 的 `--crosshair-scale / --crosshair-op` 参数台变量。
+- **③ HUD 自适应缩放 + 紧凑布局**：`_calcZoom()` 自动 `clamp(1, 1.15, min(vw/1440, vh/810))`，手动档 小 0.88× / 标准 1.0× / 大 1.14× → 写入 `#hud --uh-zoom`；CSS 以 `transform: scale(var(--uh-zoom))` + 各自锚点原点缩放 `#hud-bl / #hud-br / #hud-top / #radar-wrap（与原 --radar-scale 相乘）/ #skill-hud / #charm-hud / #killfeed / #func-status`；`data-uh-compact="1"` 紧凑档（自动：宽 < 1150 或高 < 660；可强制开 / 关）收紧左侧技能 / 徽章面板、击杀播报、通知列、提示条与按键条间距。
+- **④ 底部快捷按键条 `#uh-ribbon`**：7 枚芯片 `Tab 计分板 · B 商店 · I 背包 · H 治疗 · F 交互 · V 搭建 · F1 指南`；每 0.18 秒刷新：`.alert` 橙色脉动 = 低血量（≤35）且背包有治疗物品（H 芯片并显示「×数量」）/ 屏幕下方出现交互提示（F 芯片）、`.on` = 可购买（B）/ 搭建模式中（V）、`.dim` = 无治疗物品；主菜单 / 面板打开 / 载具中 / 阵亡 / 面板被其它 overlay 占用时自动隐藏。
+- **⑤ 统一界面设置 `cs3d_ui`（`UI_DEFAULTS`）**：`crossStyle / crossColor / crossOutline / hudScale / compact / ribbon / autoReload / autoSwitch / dmgNumbers` → `opt(k) / setOpt(k,v) / reset()`；`mountSettings(pane)` 把「🧭 操作界面 2.0」区块挂到 设置→🎯 操作与声音 页签底部（样式 / 颜色按钮组 + 实时准星预览 `.uh-ch-pv` + HUD 缩放 / 布局档位 + 5 个开关 + 打开按键指南 + 恢复默认）；`resetSettings()` 同步 `G.uihub.reset()`。
+- **⑥ 接口**：`info()`（version / keyCount / shown / zoom / compact / cross / 各开关）、`text()`（F10 诊断行）、`openHelp() / closeHelp() / toggleHelp()`、`onClose`（关闭后若 `G.active && !overlayOpen()` 则 `hidePause()+tryLock()`）。
+
+### 2. 新模块 `public/js/logicpro.js`（`LOGICPRO_VERSION = '4.73'`，`G.logicpro`）
+
+- **纯函数**：`multiLabel(n)`（2 双杀 DOUBLE KILL / 3 三杀 TRIPLE KILL / 4 四杀 QUADRA KILL / 5 五杀 RAMPAGE / ≥6 屠戮 ×n DOMINATING）、`chainStep(prev, sinceLastMs, windowMs=4000)`；`MULTI_WINDOW_MS = 4000`。
+- **接入方式（全部包装原函数，不改原玩家逻辑）**：`install()` 在 boot 中调用一次 —
+  - `hud.damageNumber = (pt, dmg, head) => …`：补齐 `player.js`（单机 `_reportHit` / 联机警员 / 技能溅射）与 `vehdmg.js:320` 早已调用的空挂接口；
+  - `hud.hitMarker` 包装：记录爆头命中时间（450ms 内击杀判爆头），原逻辑照常；
+  - `hud.notify` 包装：识别全游戏统一击杀文案 `击杀 +$…`（单机 `_reportHit` / 联机 `onKillConfirmed` / 爆炸 `hazard` / 持续伤害 / 载具乘员 `vehdmg` 一处不漏）→ `onKill()`；
+  - `hud.showDeath` 与 `player.die` 包装 → `onPlayerDeath()` 连杀归零。
+- **① 伤害数字**：世界坐标 `Vector3.project(camera)` → 屏幕坐标，背后（z>1 或 <-1）与屏外 ±30px 剔除；`#uh-dmg` 对象池 ≤28 个 `.uh-dm`（`.big` ≥80 黄字 / `.hs` 爆头 23px 金黄 + 「爆头」前缀）；0.72s（爆头 0.9s）上浮 40px + 弹入缩放 + 后 38% 淡出，结束后回收隐藏；受 `dmgNumbers` 选项开关。
+- **② 连杀 / 多杀**：4 秒内连斩 → `#uh-streak` 大字播报（m2 / m3 冰青 / m4 金 / m5 m6 红金 46px / streak 不死连杀 30px 金）+ `sfx.play('kill')` + `hud.notify('⚔ 双杀！2 连斩','kill')`；非连斩但未死连杀每 3 杀播报一次「🔥 当前 N 连杀」；阵亡清零 `streak/_chain/_lastKillT`；统计 `kills / headshots / multi / maxMulti / streaks / streak / bestStreak`。
+- **③ 空仓自动换弹**：`alive && enabled && !buildActive`、非 knife/grenade/c4、`reloading<=0 && drawing<=0 && mag<=0 && reserve>0`、无面板遮挡且不在载具中 → 累计 0.32s 调 `player.reload()`；换弹状态以上升 `wstate.reloading` 判定计入 `stats.autoReloads`。
+- **④ 弹药耗尽自动切副武器**：`mag<=0 && reserve<=0` 累计 0.55s → `player.switchTo('secondary')`，成功切到副武器才计 `stats.autoSwitches` 并提示「🔁 XX 弹药耗尽 — 自动切到副武器」；已持副武器（也打空）不递归。
+- **⑤ 低血量提示**：`hp<=35` 且背包有 `medkit / bandage / antidote / sandwich / painkiller / coffee / energy_drink / adrenaline / armor_plate` 之一 → 每 20 秒 `hud.notify('🩸 生命值偏低（N）— 按 H 快捷治疗（可用 n 件）','warn')`，与 UiHub 的 H 芯片脉动互补。
+- **⑥ 接口**：`info()`（version / installed / stats / activeNums / opts）、`text()`（F10 行）、`damageNumber() / onKill() / onPlayerDeath()`。
+
+### 3. 改动文件
+
+- `public/js/uihub.js`：**新建**（约 300 行）。
+- `public/js/logicpro.js`：**新建**（约 220 行）。
+- `public/js/main.js`：import `UiHub / LogicPro`；boot 中 `G.tune` 之后 `G.uihub = new UiHub(G); G.logicpro = new LogicPro(G); G.logicpro.install(); G.uihub.onClose = …`；`setupSettings()` 末尾 `G.uihub.mountSettings(control pane)` 并绑定 `#btn-open-help / #btn-pause-help`；`resetSettings()` 调 `G.uihub.reset()`；`overlayOpen()` / `updatePrompt()` / `player.blocked` 加入 `uihub.isOpen`；`frame()` 在 `player.update` 之后 `uihub.update(dt2,t)`、`logicpro.update(dt2,t)`；F10 诊断文本追加 `uihub.text()` / `logicpro.text()`；`G._ui` 增加 `uihub() / logicpro()` 钩子。
+- `public/index.html`：头部 `.head-actions` 新增 `#btn-open-help`「⌨ 操作指南」；暂停面板 `.pause-grid` 新增 `#btn-pause-help`「操作指南 · F1 全屏快捷键表」；操作说明页签补 `F1` 行；`ver-chip` / footer / 关于段落更新为 v4.73。
+- `public/css/style.css`：末尾追加 v4.73 样式块（准星 4 样式 / 描边 / 预览、HUD `--uh-zoom` 缩放与紧凑规则、`#uh-ribbon` 芯片、`#uh-help` 全屏指南（双列 5 组、760px 以下单列）、`.uh-set` 设置区块、`#uh-dmg / .uh-dm` 伤害数字、`#uh-streak` 连杀播报与 `uhStreakIn` 动画、`uhPulse` 脉动、暂停面板 2×2 四按钮）。
+- 版本号升 **4.73**：`server.js`（头注 + `VERSION`）· `package.json`（4.73.0 + description）· `package-lock.json` ×2 · `start.js` 兜底 · `electron/main.js`（头注 + `CLIENT_VER`）· `electron/preload.js` · `public/js/mapmgr.js`（`MAP_VERSION`）。
+
+### 4. 无头测试（`/home/user/v473/v473_map.py`，Chromium + SwiftShader / CPU 画质档，三图顺序单跑，均 **0 pageerror / 0 console error**）
+
+| 测试组 | 断言要点 | ⚓ 星港 | 🚀 航天基地 | 🌫 雾隐岛 |
+|---|---|---|---|---|
+| 模块 | `uihub / logicpro` 版本 4.73、`logicpro.install()`、`hud.damageNumber` 为函数 | ✓ | ✓ | ✓ |
+| F1 按键指南 | 打开 dom 可见 5 组 34 项；搜「换弹」匹配 1 / 34 项只显 1 组；搜「zzzz」0 项；清空回 34；Esc 关闭 | ✓ | ✓ | ✓ |
+| 准星 2.0 | ring / dot 隐藏线段显圆点；tstyle 隐藏上竖线与中心点；cross 全显；`--ch-color=#3ee6ff`；no-outline 类 | ✓ | ✓ | ✓ |
+| HUD 缩放 / 紧凑 | 大 1.14× / 小 0.88×；compact on → `data-uh-compact=1`；auto@1280×720 → zoom 1.0 / compact 0 | ✓ | ✓ | ✓ |
+| 设置页 | `[data-pane="control"] #uh-settings` 存在可见；点样式→tstyle、点颜色→magenta；伤害数字开关往返；打开指南；恢复默认 | ✓ | ✓ | ✓ |
+| 伤害数字 | 正面 37 / 96(爆头) → true，身后 → false；DOM 文本 37/96、`.hs` ×1；60 步动画后全部回收隐藏；关选项 → false | ✓ | ✓ | ✓ |
+| 连杀 / 多杀 | 3 连杀 → kills+3、multi+2、maxMulti 3、streak 3、`#uh-streak` class `show m3` 文案「三杀 TRIPLE KILL · 连斩 ×3」；9 秒后 chain 归 1 不多杀；爆头击杀 +1；非击杀通知不计；`showDeath` 后 streak/chain 归 0 | ✓ | ✓ | ✓ |
+| 自动换弹 | galil 弹匣 0 备弹 10 → `autoReloads+1`、`reloading>0` | ✓ | ✓ | ✓ |
+| 自动切副武器 | 弹匣 + 备弹全空 → `autoSwitches+1`、`wstate.id = glock` | ✓ | ✓ | ✓ |
+| 选项关闭 | 关 autoReload / autoSwitch 后计数不变 | ✓ | ✓ | ✓ |
+| 低血提示 | hp=20 + 绷带 → `lowHpTips+1` | ✓ | ✓ | ✓ |
+| 快捷按键条 | 可见 7 芯片 Tab/B/I/H/F/V/F1；低血有药 → H `.alert` 文案「×5」；回血后 `.alert` 消失 | ✓ | ✓ | ✓ |
+| 建筑走行回归 | `cfs_enter_east_door` / `vab_enter_east_door` / `booth_enter_west_door` 真实按键 W | PASS | PASS | PASS |
+| 启动 → 就绪 | 端到端耗时（boot 69–79s / 就绪约 173s） | 227.2s | 214.9s | 213.4s |
+
+- 实拍截图（`v473-screenshots/` 共 11 张）：星港 7 张 `harbor_ui_01_ribbon`（快捷按键条 + 准星）/ `02_help`（F1 按键指南全屏 34 项）/ `03_crosshair_ring`（圆环冰青准星）/ `04_damage_streak`（伤害数字 + 三杀播报）/ `05_settings`（设置→操作与声音「操作界面 2.0」区块）/ `06_pause`（暂停面板 2×2 四按钮含操作指南）/ `07_lowhp_ribbon`（低血量 H 芯片橙色脉动 ×8）；航天基地 `space_ui_01_ribbon · 02_help`；雾隐岛 `foghold_ui_01_ribbon · 02_help`。
+- 过程中修掉的坑：① 无头测试就绪判据误写 `G.logicpro.installed`（实际是 `_installed`）导致一直等就绪 → 改判 `_installed`；② 测试脚本 `import('./weapons.js')` 相对 `/?map=` 解析错误 → 改 `/js/weapons.js`；③ CPU 档 `cad2` 累积 dt 达 0.1–0.3s/次，伤害数字在截图等待中已淡出 → 截图时临时冻结 `logicpro.update` 并手动推进一次；④ 自动换弹 / 切枪要求 `player.enabled`（指针锁定才为 true），无头测试需手动置 true。
+
+### 5. 打包与交付
+
+- 打包：`CS3D-LAN-v4.73.zip` · `CS3D-Client-Windows-x64-v4.73.zip` · `CS3D-Client-Linux-x64-v4.73.zip`，同步 GitHub `zyf375/CS3D` main 并核验（`server.js` `VERSION = '4.73'`）。

@@ -17,7 +17,7 @@ import { extraSDF } from './bridge.js';
 import TerrainPro, { TERRAIN_VERSION } from './terrainpro.js';
 import { RoadPro, ROADPRO_VERSION } from './roadpro.js';   // v4.72：新地图道路细节系统（沥青 / 混凝土 / 湿石板路 + 标线 / 贴花 / 路灯 / 护栏 / 路牌）   // v4.70：新地图地形系统 2.0（高台 / 台地 / 沙丘 / 积水洼 / 木栈道 / 乱石滩 / 地表贴花）
 
-export const MAP_VERSION = '4.72';
+export const MAP_VERSION = '4.73';
 const LS_KEY = 'cs3d_map';
 
 /* ══════════════════════════════ 地图注册表 ══════════════════════════════ */
