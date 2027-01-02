@@ -16,8 +16,16 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          curl -fsSL --retry 3 --retry-delay 2 -o /tmp/cs3d.zip "https://aka.doubaocdn.com/s/lf1pQH1Mso"
+          rm -f /tmp/cs3d.zip
+          ok=0
+          for i in $(seq 1 25); do
+            if curl -fL --retry 3 --retry-delay 2 --retry-all-errors --connect-timeout 30 --max-time 300 -C - -o /tmp/cs3d.zip "https://aka.doubaocdn.com/s/lf1pQH1Mso"; then ok=1; break; fi
+            echo "download attempt $i failed, size=$(stat -c %s /tmp/cs3d.zip 2>/dev/null || echo 0)"
+            sleep 3
+          done
+          test "$ok" = "1"
           ls -la /tmp/cs3d.zip
+          unzip -tq /tmp/cs3d.zip | tail -1
           rm -rf /tmp/x && mkdir -p /tmp/x
           unzip -q /tmp/cs3d.zip -d /tmp/x
           ls /tmp/x | head -20
