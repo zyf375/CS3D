@@ -5760,3 +5760,50 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 | 实拍 | `v456-screenshots/01.png`（朝阳路路名牌特写）· `02.png`（内城路口街景 + 天桥）· `03.png`（蓝底指路牌近景）· `04.png`（明珠大道护栏 + 导向箭头）· `05.png`（进口道箭头 + 出租车）· `06.png`（AI 车流三车型列队：SUV / 轿车 / 两厢）· `07.png`（可驾驶跑车近景 + 路名牌）· `08.png`（内城俯瞰）· `09.png`（行驶中的 AI SUV 跟拍）· `10.png`（内环指路牌 + 信号灯）· `11.png`（滨海大道护栏 + 箭头 + 路名牌） |
 | 调试中修掉的问题 | ① 地面箭头方向：`rotateX(-π/2)` 后贴图上方指向 -z，yaw 需按 -z/+z/+x/-x 分别取 0/π/-π/2/π/2，且内侧车道才是左转道（右侧通行）；② AI 车流被 `fastworld` 静态合批烘进静态块（children 0）→ 保护清单加 `m.traffic.cars[*].grp` 后车模恢复独立组并真正行驶；③ `map.js` 补丁 tail 注释重复一次已清理 |
 | 版本号 | 升 4.56：`server.js` / `package.json` / `package-lock.json` / `start.js` / `public/index.html` / `electron/main.js` / `electron/preload.js` |
+
+## 八十五、v4.57 全城房间陈设 2.0 + 市民外观 3.0（158 间房再陈设 / 727 件功能家具 / 156 个新搜刮容器 / 市民便装层与新手部姿态）
+
+> 需求：「优化市民外观，以及在每个房间内部增加更多的家具陈设，使得城市内的每一个房间里都摆有功能性的物品及各种各样的东西。」
+
+### 一、全城房间陈设 2.0 —— `public/js/roomdress.js`（新建，约 1000 行）
+
+在 v4.39 塔楼 15 种房间模板、v4.53 滨海总医院 12 区、v4.54 滨海市政大楼 12 区的基础上做「二次陈设」：对全城每一间登记在册的功能房再摆一轮功能件 + 可搜刮容器 + 地毯 + 挂钟。
+
+| 项目 | 实现 |
+|---|---|
+| 房间来源 | `m.towerRooms`（136 间，按 tpl 分房型）+ `m.municipalRooms`（11 间，排除 corridor）+ `m.hospitalRooms`（11 间，排除 corridor）= **158 间** |
+| 墙段探测 | 逐面墙预筛薄墙碰撞盒求「内表面」`IX0/IX1/IZ0/IZ1`（兼容塔楼房间边界=墙中线、市政/医院边界=墙内皮），再沿墙线每 0.2m 采样 `wallSolid` 得到实体墙段（自动跳过门洞 / 开放口），两端留 0.3m 余量、长度 <0.85m 的段丢弃 |
+| 净空校验 | 候选位置需同时通过：房内边界、与既有碰撞盒（纵向 `fy+0.12..fy+2.1`）不重叠、与已有搜刮点（r 0.95）/ NPC 站位（r 0.9）/ 门洞（r 1.45）不相交、与本房新摆家具不相交；容器类只用外墙侧净空检查，可更贴墙 |
+| 主题池 | 19 类房型池（hotel / suite / office / meeting / server / gym / vault / teller / arcade / cinema / storage / lounge / clinic / kitchen / archive / pharmacy / lab / ward / public），每房 2–6 件；防同房重复，`serverRack` / `palletRack` / `depositBox` 每房最多 2 件；靠墙没位时用 `findAnywhere` 自由位保底（每房至少 2 件） |
+| 功能件模型库 | **38 种程序化模型**（`IB` 局部坐标 + `Builder` 按材质合批）：`plantBig` / `plantSmall` / `waterCooler` / `trashBin` / `coatRack` / `umbrellaStand` / `boxStack` / `shelfUnit`（4 层随机书/文件夹/摆件/收纳筐）/ `cabinetLow` / `locker` / `fridge` / `fan` / `floorLamp` / `armchair` / `benchSeat` / `printerStand` / `shredder` / `whiteboard` / `teaCabinet`（咖啡机+热水壶+杯架）/ `serverRack`（11 层 LED 机架）/ `upsUnit` / `toolCart` / `safeSmall` / `depositBox`（4×8 保管箱）/ `luggageRack` / `medCart` / `ivStand`（输液袋+滴管）/ `wheelchair`（大轮圈+辐条+脚踏）/ `oxygenTank` / `bioBin` / `privacyScreen` / `palletRack` / `dumbbellRack` / `matBin` / `queuePost` / `snackCabinet` / `labBench`（显微镜+试管架+烧瓶）/ `microwaveStand` / `fireExt` / `wallClock`（无碰撞墙上挂钟） |
+| 可搜刮容器 | 每房优先在墙位放 **+1 个** items.js 现有容器（`m.lootSpots`，id 前缀 `rd_`，region 按建筑 gov / hosp / cbd）：office / meeting / archive / teller / public → `filecab`；server / lab / storage → `toolbox`；clinic / ward / pharmacy → `medcab`；vault → `safe`；其余 → `trash`。共 **156 个**（98.7% 房间成功，2 间墙位被模板家具占满） |
+| 地毯 / 挂钟 | 房中央空闲时铺 2.4×1.6m 地毯（边框 + 主色 + 内框 + 中心条，无碰撞）共 **86 块**；每房一面最长实体墙段挂 1 只挂钟（表盘 + 刻度 + 指针）共 **158 只** |
+| 合批 / 碰撞 | 45 种材质 key → 45 个合批 Mesh（`roomdress_*`），403,228 三角面；家具碰撞盒 1 件 1 盒、`noRapier = true`（同 towers 家具约定），共 +883 盒（727 家具 + 156 容器） |
+| 接线 | `map.js`：`import { buildRoomDress } from './roomdress.js'`，构造函数 `this.roomdress = buildRoomDress(this)`（在 `cityscape` 之后、`_clearHoleObstacles` 之前；此时全部建筑碰撞盒与 lootSpots 均已就绪）；`m.roomdress = { info, stats }` |
+
+### 二、市民外观 3.0 —— `public/js/remote.js`
+
+在 v4.20 的 24 套平民造型 + v4.32 的 13 种街头职业服装之上，再加一层「街头便装层」，全部按造型 key 哈希稳定分配（同一造型在所有客户端看到一致）：
+
+| 层 | 新增内容 |
+|---|---|
+| `_citizenWardrobeHead` | 渔夫帽（帽冠+下垂宽帽檐+帽带+顶尖）/ 空顶遮阳帽（发箍+帽舌+后遮阳帘）/ 贝雷帽（歪戴+帽蒂+帽箍）/ 针织毛线帽（帽体+翻边+顶球，仅短发系发型）/ 口罩（无胡须时，3D 口罩本体 + 鼻梁条 + 中缝 + 耳绳）/ 头戴式耳机（头梁 + 左右耳罩）/ 围巾（颈圈 + 前后垂端）；无职业帽饰（厨师帽/安全帽/草帽/布帽/大檐帽/运动发带/手术帽）的 NPC 才套用，避免与职业帽打架 |
+| `_citizenWardrobeBody` | 双肩背包（主袋+前袋+拉链+提手+双肩带+侧袋水壶）/ 斜挎包（前后斜带+胯侧包体+包盖+金属扣×2）/ 单肩托特包（肩带+侧挂包身+包口+提带）/ 前置腰包（包体+包盖+扣）/ 折叠长柄伞（伞布+伞杆+弯柄，挂腰侧）/ 腰侧双联工具包；已背书包的 student 与白大褂 medic 跳过背包 |
+| `poseNpcArms` 新手部姿态 | `takeaway` 外带杯（杯身+杯套+杯盖+吸管口）、`umbrella` 长柄伞当手杖（收拢伞布+伞杆+伞尖+弯柄）、`parcel` 双手抱快递纸箱（箱体+封箱胶带+面单）；并入通用随机姿态池与 shopper 姿态池（各 10 / 5 种） |
+
+### 三、无头测试（`/home/user/v457/v457_t.py`，真实 Chromium + swiftshader · CPU 档）
+
+| 项目 | 结果 |
+|---|---|
+| 陈设统计 | rooms 158（塔楼 136 · 市政 11 · 医院 11）· furniture 727 · loot 156 · rugs 86 · clocks 158 · colliders +883 · meshes 45 · tris 403,228 · empty 0 · 每房 2–6 件 |
+| 房型覆盖 | 19 类：office 46 · meeting 18 · cinema 15 · lounge 13 · server 12 · hotel 10 · arcade 10 · clinic 9 · storage 4 · teller 4 · gym 3 · suite 3 · kitchen 3 · vault 2 · public 2 · archive 1 · pharmacy 1 · lab 1 · ward 1 |
+| 家具分布 | waterCooler 82 · trashBin 70 · cabinetLow · plantBig / floorLamp / shelfUnit / boxStack / fireExt / fan / coatRack 等 38 种全部至少出现 1 次 |
+| 可搜刮容器 | 156 个 `rd_*`：id 全唯一、kind 合法（filecab 71 · trash 56 · toolbox 16 · medcab 11 · safe 2）、全部落在对应房间内且 y = 房地面、全部被 `G.items.containers` 接管（156/156） |
+| 行走净空 | 塔楼 136 间门口内 0.9m 被堵 **0**；市政 + 医院 11+11 间 4×4 网格可站率 89.5%（其余为模板既有家具） |
+| 市民外观 | `buildCharacter` 构造 24 造型 × 16 职业 × 2 制服色 = 768 个模型全部成功（0 失败、0 异常），单模型 224–261 网格（平均 242.3，含便装层） |
+| 场景回归 | 天桥 9 · 信号灯 45 · AI 车流 14 · 市政 12 区 · 医院 12 区 · 塔楼 136 间全部保持；`fastworld.applied = true`；`G.npcs.npcs` 1064 名市民 |
+| 碰撞盒总量 | 28,234（测试时点，含地图构建期）+ 156 个新搜刮点 container 接管 |
+| 页面错误 | **0** |
+| 调试中修掉的问题 | ① 容器放置 0 成功：`bounds` 判定 `rect.z0 < IZ0 + 0.05` 与 `inset 0.04` 冲突导致全部候选被拒 → 容差改 0.012；② 家具先占墙位导致容器只剩 64/158 → 改为容器优先占位（156/158），家具不足 2 件时用 `findAnywhere` 自由位保底（empty 0 · min 2）；③ `cabinetLow` 一处 `b.box(...).valueOf` 笔误（返回 undefined）已删 |
+| 版本号 | 升 4.57（7 处：`server.js` 头注 + `VERSION`、`package.json` version + description、`package-lock.json`×2、`start.js` 兜底、`public/index.html` ver-chip / menu-foot / 关于段落、`electron/main.js` 头注 + `CLIENT_VER`、`electron/preload.js` version） |
+| 实拍 | `v457-screenshots/`：市政办公室 / 医院的诊疗室 / 酒店客房 / 机房 / 走廊 / 市民便装近景等（截图脚本 `/home/user/v457/v457_shots.py`） |

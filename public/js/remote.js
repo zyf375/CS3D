@@ -428,8 +428,152 @@ function _buildHeadset(headG, add, RB, rubberM, accentM) {
 }
 
 /* ══════════════ v4.2：NPC 自然姿态 + 职业道具 + 职业帽饰 ══════════════ */
+/* ══════════════ v4.57：市民外观 3.0 —— 街头便装层（帽饰 / 口罩 / 耳机 / 围巾 / 背包 / 斜挎包 / 托特包 / 挂伞 / 腰包） ══════════════ */
+const _CW_BAG = [0x2f4a6a, 0x8a2f3a, 0x2f6a4a, 0xb07a2a, 0x4a4a55, 0x6a3a7a, 0x1f6f7a, 0x7a4a32, 0x3a3d42, 0xa85a2a];
+const _CW_HAT = [0xd9c49a, 0x3a4a5e, 0x8a3d3a, 0x2f5a4a, 0xcaa15a, 0x444a55, 0x6a4a32, 0xa8322a, 0x2f6a8a, 0xe6e2d6];
+const _CW_MASK = [0xe8eef4, 0x9fd0e8, 0x262a30, 0xf0d0d4, 0x3a7a5a];
+const _CW_SCARF = [0xc23a2e, 0x3b5a7a, 0xd8b24a, 0x6a7a3a, 0x8a3d7a, 0xe8e2d8, 0x2f8a8a];
+
+function _cwMat(prefix, hex, weave = 5, rough = 0.86) {
+  return clothMat('cwh:' + prefix + ':' + hex.toString(16), hex, { kind: 'weave', weave, contrast: 0.07, repeat: 3, rough });
+}
+
+// 头部便装层：渔夫帽 / 空顶遮阳帽 / 贝雷帽 / 针织毛线帽 / 口罩 / 头戴式耳机 / 围巾（乘在 _buildHeadG 的头部坐标系里，脸部朝 -z）
+function _citizenWardrobeHead(headG, o) {
+  const { add, RB, V, cat, idx, hash, hasHeadgear } = o;
+  if (!headG) return;
+  const H = hash >>> 0;
+  const faceZ = _faceZ;
+  const hair = V.hair || 'short';
+  const canHat = !hasHeadgear;
+  const ht = H % 16;
+  const tag = (c0, name) => { for (let i = c0; i < headG.children.length; i++) headG.children[i].userData.cw = name; };
+  let c0 = headG.children.length;
+  if (canHat && ht < 5 && hair !== 'bun') {
+    // 渔夫帽（软帽冠 + 一圈下垂宽帽檐 + 帽带）
+    const c = _CW_HAT[(H >>> 3) % _CW_HAT.length], hm = _cwMat('bucket', c);
+    add(headG, new THREE.SphereGeometry(0.120, 26, 12, 0, Math.PI * 2, 0, Math.PI * 0.46), hm, 0, 0.058, 0.010).scale.set(0.98, 0.92, 1.04);
+    add(headG, new THREE.CylinderGeometry(0.176, 0.208, 0.024, 26, 1, true), hm, 0, 0.048, 0.010, 0.10, 0, 0).scale.set(1, 1, 1.04);
+    add(headG, new THREE.TorusGeometry(0.118, 0.012, 6, 24), _cwMat('bucketband', c), 0, 0.062, 0.010, Math.PI / 2, 0, 0).scale.set(0.98, 1.0, 1.04);
+    add(headG, new THREE.SphereGeometry(0.012, 8, 6), _shadeMat(hm, 0.75), 0, 0.176, 0.010);
+    tag(c0, 'hat:bucket'); c0 = headG.children.length;
+  } else if (canHat && ht < 8) {
+    // 空顶遮阳帽（发箍一圈 + 前伸帽舌 + 后部遮阳帘）
+    const c = _CW_HAT[(H >>> 5) % _CW_HAT.length], hm = _cwMat('visor', c);
+    add(headG, new THREE.TorusGeometry(0.104, 0.017, 8, 26), hm, 0, 0.080, 0.010, Math.PI / 2 + 0.06, 0, 0).scale.set(0.97, 1.0, 1.04);
+    add(headG, RB(0.158, 0.014, 0.108, 0.015, 3), hm, 0, 0.090, -0.100, 0.22, 0, 0);
+    add(headG, RB(0.14, 0.012, 0.06, 0.01), _shadeMat(hm, 0.84), 0, 0.076, 0.098, -0.3, 0, 0);
+    tag(c0, 'hat:visor'); c0 = headG.children.length;
+  } else if (canHat && ht < 11 && hair !== 'ponytail') {
+    // 贝雷帽（歪戴扁帽 + 帽蒂 + 帽箍）
+    const c = _CW_HAT[(H >>> 7) % _CW_HAT.length], hm = _cwMat('beret', c);
+    add(headG, new THREE.SphereGeometry(0.130, 24, 12), hm, 0.012, 0.112, 0.012, 0, 0, -0.22).scale.set(0.96, 0.40, 1.02);
+    add(headG, new THREE.CylinderGeometry(0.007, 0.010, 0.032, 8), _shadeMat(hm, 0.72), 0.012, 0.168, 0.012);
+    add(headG, new THREE.TorusGeometry(0.106, 0.011, 6, 24), _shadeMat(hm, 0.82), 0, 0.086, 0.010, Math.PI / 2, 0, 0).scale.set(0.97, 1.0, 1.04);
+    tag(c0, 'hat:beret'); c0 = headG.children.length;
+  } else if (canHat && ht < 14 && (hair === 'short' || hair === 'buzz' || hair === 'messy')) {
+    // 针织毛线帽（帽体 + 翻边 + 顶球）
+    const c = _CW_HAT[(H >>> 9) % _CW_HAT.length], hm = _cwMat('knit', c, 4, 0.94);
+    add(headG, new THREE.SphereGeometry(0.121, 26, 14, 0, Math.PI * 2, 0, Math.PI * 0.54), hm, 0, 0.052, 0.010).scale.set(0.96, 1.0, 1.04);
+    add(headG, new THREE.TorusGeometry(0.110, 0.021, 8, 26), hm, 0, 0.050, 0.009, Math.PI / 2, 0, 0).scale.set(0.97, 1.0, 1.04);
+    add(headG, new THREE.TorusGeometry(0.106, 0.008, 6, 24), _shadeMat(hm, 0.78), 0, 0.028, 0.009, Math.PI / 2, 0, 0).scale.set(0.97, 1.0, 1.04);
+    add(headG, new THREE.SphereGeometry(0.020, 10, 8), _shadeMat(hm, 0.86), 0, 0.174, 0.010);
+    tag(c0, 'hat:knit'); c0 = headG.children.length;
+  }
+  // 口罩（无胡须时；颜色随哈希）
+  const mk = (H >>> 2) % 7;
+  if (!V.beard && (mk === 0 || mk === 1)) {
+    const c = _CW_MASK[(H >>> 4) % _CW_MASK.length], mm = _cwMat('mask', c, 6, 0.8);
+    add(headG, RB(0.120, 0.084, 0.032, 0.016, 3), mm, 0, -0.044, faceZ(0, -0.044) - 0.016, 0.08, 0, 0);
+    add(headG, RB(0.100, 0.012, 0.028, 0.006), _shadeMat(mm, 0.84), 0, -0.008, faceZ(0, -0.008) - 0.012);
+    add(headG, RB(0.084, 0.006, 0.01, 0.003), _shadeMat(mm, 0.72), 0, -0.038, faceZ(0, -0.038) - 0.033);
+    for (const sx of [-1, 1]) add(headG, new THREE.CylinderGeometry(0.0032, 0.0032, 0.118, 5), _cwMat('maskloops', 0xe8e8e8, 5, 0.9), sx * 0.092, -0.036, 0.004, 0, 0, sx * -0.62);
+    tag(c0, 'mask'); c0 = headG.children.length;
+  }
+  // 头戴式耳机
+  if (((H >>> 6) % 11) === 2) {
+    const hc = [0x1c1f24, 0x2f4a6a, 0x8a2f3a, 0xe6e2d6][(H >>> 8) % 4];
+    const cm = plainMat('cwh:ph:' + hc, hc, 0.45, 0.35);
+    add(headG, new THREE.TorusGeometry(0.118, 0.012, 6, 24, Math.PI), cm, 0, 0.050, 0.008, 0, 0, 0);
+    for (const sx of [-1, 1]) {
+      add(headG, new THREE.CylinderGeometry(0.044, 0.044, 0.032, 14), cm, sx * 0.116, 0.012, 0.008, 0, 0, Math.PI / 2);
+      add(headG, new THREE.CylinderGeometry(0.028, 0.028, 0.036, 12), _cwMat('phear', 0x2a2d33, 5, 0.85), sx * 0.120, 0.012, 0.008, 0, 0, Math.PI / 2);
+    }
+    tag(c0, 'phones'); c0 = headG.children.length;
+  }
+  // 围巾（无口罩无大胡子时）
+  if (((H >>> 11) % 5) === 0 && mk > 1 && !V.beard) {
+    const c = _CW_SCARF[(H >>> 13) % _CW_SCARF.length], sm = _cwMat('scarf', c, 4, 0.94);
+    add(headG, new THREE.TorusGeometry(0.072, 0.028, 8, 22), sm, 0, -0.108, 0.006, Math.PI / 2, 0, 0).scale.set(1.06, 1.0, 1.12);
+    add(headG, RB(0.07, 0.20, 0.03, 0.01), sm, 0.058, -0.195, -0.078, 0.12, 0, 0.06);
+    add(headG, RB(0.066, 0.16, 0.028, 0.01), sm, -0.045, -0.182, 0.072, -0.1, 0, -0.05);
+    tag(c0, 'scarf'); c0 = headG.children.length;
+  }
+}
+
+// 躯干便装层：双肩背包 / 斜挎包 / 单肩托特包 / 前置腰包 / 折叠挂伞 / 双联工具包
+function _citizenWardrobeBody(torso, o) {
+  const { add, RB, V, cat, idx, hash } = o;
+  const H = hash >>> 0;
+  const mode = (H >>> 3) % 12;
+  const col = _CW_BAG[(H >>> 5) % _CW_BAG.length], bm = _cwMat('bag', col, 5, 0.85), bmD = _shadeMat(bm, 0.78);
+  const skipBack = cat === 'student' || cat === 'medic';
+  const tag = (c0, name) => { for (let i = c0; i < torso.children.length; i++) torso.children[i].userData.cw = name; };
+  let c0 = torso.children.length;
+  if (!skipBack && mode <= 2) {
+    // 双肩背包（主袋 + 前袋 + 顶提手 + 两条肩带 + 侧袋水壶）
+    add(torso, RB(0.27, 0.34, 0.14, 0.045, 3), bm, 0, 0.30, 0.215);
+    add(torso, RB(0.2, 0.14, 0.05, 0.02, 3), bmD, 0, 0.24, 0.30);
+    add(torso, RB(0.2, 0.016, 0.055, 0.006), _shadeMat(bmD, 0.8), 0, 0.30, 0.304);
+    add(torso, RB(0.06, 0.03, 0.05, 0.012), bmD, 0, 0.482, 0.2);
+    for (const sx of [-1, 1]) add(torso, RB(0.045, 0.34, 0.024, 0.01), bmD, sx * 0.1, 0.34, -0.160, 0.05, 0, sx * 0.08);
+    add(torso, new THREE.CylinderGeometry(0.035, 0.035, 0.13, 10), plainMat('cwh:bottle', 0x6fb8e0, 0.35, 0.15), 0.146, 0.22, 0.215);
+    tag(c0, 'bag:backpack'); c0 = torso.children.length;
+  } else if (mode <= 5) {
+    // 斜挎包（前后斜带 + 胯侧包体 + 金属扣）
+    const side = ((H >>> 7) & 1) ? 1 : -1;
+    add(torso, RB(0.036, 0.64, 0.022, 0.008), bmD, 0, 0.27, -0.160, 0, 0, side * 0.72);
+    add(torso, RB(0.036, 0.62, 0.022, 0.008), bmD, 0, 0.27, 0.205, 0, 0, -side * 0.72);
+    add(torso, RB(0.17, 0.16, 0.10, 0.025, 3), bm, side * 0.155, -0.01, 0.055);
+    add(torso, RB(0.18, 0.10, 0.105, 0.02, 3), bmD, side * 0.155, 0.08, 0.055);
+    add(torso, new THREE.BoxGeometry(0.03, 0.04, 0.012), plainMat('cwh:buckle', 0xc8a23a, 0.3, 0.8), side * 0.035, 0.42, -0.172, 0, 0, side * 0.72);
+    add(torso, new THREE.BoxGeometry(0.03, 0.03, 0.014), plainMat('cwh:buckle', 0xc8a23a, 0.3, 0.8), side * 0.155, 0.035, 0.108);
+    tag(c0, 'bag:cross'); c0 = torso.children.length;
+  } else if (mode <= 7) {
+    // 单肩托特包（肩带 + 侧挂包身 + 包口提带）
+    const side = ((H >>> 9) & 1) ? 1 : -1;
+    add(torso, RB(0.04, 0.36, 0.05, 0.014), bmD, side * 0.17, 0.36, 0.02);
+    add(torso, RB(0.085, 0.32, 0.27, 0.022, 3), bm, side * 0.245, 0.02, 0.03);
+    add(torso, RB(0.095, 0.05, 0.2, 0.015), bmD, side * 0.245, 0.17, 0.03);
+    add(torso, new THREE.CylinderGeometry(0.012, 0.012, 0.11, 6), plainMat('cwh:totehand', 0x2a211a, 0.7, 0.1), side * 0.245, 0.215, 0.03, Math.PI / 2, 0, 0);
+    tag(c0, 'bag:tote'); c0 = torso.children.length;
+  } else if (mode === 8) {
+    // 前置腰包
+    add(torso, RB(0.25, 0.11, 0.075, 0.03, 3), bm, 0.02, 0.0, -0.165);
+    add(torso, RB(0.25, 0.028, 0.08, 0.01), bmD, 0.02, 0.058, -0.165);
+    add(torso, new THREE.BoxGeometry(0.035, 0.03, 0.014), plainMat('cwh:buckle', 0xc8a23a, 0.3, 0.8), 0.02, 0.03, -0.205);
+    tag(c0, 'bag:waist'); c0 = torso.children.length;
+  } else if (mode === 9) {
+    // 折叠长柄伞挂腰侧
+    const side = ((H >>> 6) & 1) ? 1 : -1;
+    const uc = _CW_HAT[(H >>> 12) % _CW_HAT.length];
+    const woodM = plainMat('cwh:umbh', 0x2a211a, 0.6, 0.2);
+    add(torso, new THREE.CylinderGeometry(0.026, 0.022, 0.56, 8), _cwMat('umb', uc, 6, 0.8), side * 0.185, 0.06, 0.06, 0.08, 0, side * 0.10);
+    add(torso, new THREE.CylinderGeometry(0.012, 0.012, 0.06, 6), woodM, side * 0.20, 0.36, 0.05);
+    add(torso, new THREE.TorusGeometry(0.02, 0.006, 5, 10), woodM, side * 0.21, 0.39, 0.05, 0, 0, 0.4);
+    tag(c0, 'bag:umb'); c0 = torso.children.length;
+  } else if (mode === 10) {
+    // 腰侧双联工具包
+    for (const sx of [-1, 1]) {
+      add(torso, RB(0.075, 0.10, 0.06, 0.018, 3), bm, sx * 0.16, 0.0, 0.0);
+      add(torso, RB(0.08, 0.028, 0.065, 0.01), bmD, sx * 0.16, 0.052, 0.0);
+    }
+    tag(c0, 'bag:tool'); c0 = torso.children.length;
+  }
+}
+
 function poseNpcArms(armL, armR, o) {
-  const { cat, idx, M, add, RB, headG } = o;
+  const { cat, idx, M, add, RB, headG, V } = o;
   if (!armL || !armR || !armL.userData || !armR.userData) return;
   const { skinM, uniM, rubberM, steelM, accentM, goldM, gloveM } = M;
   const darkPl = plainMat('npcm:phone', 0x15181d, 0.35, 0.4);
@@ -450,7 +594,7 @@ function poseNpcArms(armL, armR, o) {
   else if (cat === 'guard') pose = (idx % 2 === 0) ? 'guard' : 'down';
   else if (cat === 'worker') pose = idx % 3 === 0 ? 'toolbox' : (idx % 3 === 1 ? 'broom' : 'down');
   else if (cat === 'student') pose = (idx % 2 === 0) ? 'phone' : 'down';
-  else if (cat === 'shopper') pose = idx % 3 === 0 ? 'phone' : (idx % 3 === 1 ? 'bag' : 'down');
+  else if (cat === 'shopper') pose = ['phone', 'bag', 'takeaway', 'parcel', 'down'][idx % 5];
   else if (cat === 'chef') pose = 'down';
   else if (cat === 'fitness') pose = 'down';
   // v4.32：街头职业姿态
@@ -460,7 +604,7 @@ function poseNpcArms(armL, armR, o) {
   else if (cat === 'craft') pose = (idx % 2 === 0) ? 'paper' : 'down';
   else if (cat === 'warden') pose = 'baton';
   else if (cat === 'photo') pose = 'camera';
-  else pose = ['down', 'pockets', 'phone', 'bag', 'down'][idx % 5];
+  else pose = ['down', 'pockets', 'phone', 'bag', 'down', 'takeaway', 'umbrella', 'pockets', 'phone', 'parcel'][idx % 10];   // v4.57：新增外带杯 / 长柄伞 / 抱快递箱
 
   const set = (arm, rx, rz, frx, frz = 0) => {
     arm.rotation.set(rx, 0, rz);
@@ -564,6 +708,45 @@ function poseNpcArms(armL, armR, o) {
     add(armR, new THREE.CylinderGeometry(0.014, 0.016, 0.34, 8), bh, 0.0, -0.26, 0);
     add(armR, new THREE.CylinderGeometry(0.016, 0.016, 0.1, 8), bt, 0.0, -0.47, 0);
     set(armR, 1.75, -0.3, 0.2);
+  } else if (pose === 'takeaway') {
+    // v4.57：外带咖啡 / 奶茶杯（杯身 + 杯套 + 杯盖 + 吸管口）
+    const h = armR.userData.hand;
+    if (h) {
+      const cupM = plainMat('npcm:cup', 0xf0ece0, 0.75, 0.02);
+      const bandM = clothMat('npcm:cupband:' + (idx % 4), [0x8a5a3a, 0x3a6a5a, 0x2f4a6a, 0xa8462e][idx % 4], { kind: 'weave', weave: 4, contrast: 0.08, repeat: 2, rough: 0.86 });
+      const lidM = plainMat('npcm:cuplid', 0x2a2622, 0.5, 0.1);
+      add(h, new THREE.CylinderGeometry(0.038, 0.028, 0.12, 14), cupM, 0.0, -0.10, -0.03);
+      add(h, new THREE.CylinderGeometry(0.040, 0.038, 0.05, 14), bandM, 0.0, -0.10, -0.03);
+      add(h, new THREE.CylinderGeometry(0.042, 0.042, 0.016, 14), lidM, 0.0, -0.032, -0.03);
+      add(h, new THREE.CylinderGeometry(0.008, 0.008, 0.02, 8), lidM, 0.0, -0.016, -0.03);
+    }
+    set(armR, 0.34, -0.12, 1.12);
+    set(armL, 0.08, -0.07, 0.16);
+  } else if (pose === 'umbrella') {
+    // v4.57：长柄伞当手杖（收拢伞布 + 伞杆 + 弯柄）
+    const h = armR.userData.hand;
+    const uc = [0x2f3a5a, 0x8a2f3a, 0x2f5a4a, 0x3a3a40, 0x6a4a8a][idx % 5];
+    const cl = clothMat('npcm:umb:' + uc, uc, { kind: 'weave', weave: 5, contrast: 0.09, repeat: 3, rough: 0.8 });
+    const woodM = plainMat('npcm:umbw', 0x6a4a2a, 0.7, 0.05);
+    if (h) {
+      add(h, new THREE.CylinderGeometry(0.022, 0.03, 0.8, 10), cl, 0.0, -0.14, -0.02);
+      add(h, new THREE.CylinderGeometry(0.012, 0.012, 0.9, 8), woodM, 0.0, -0.1, -0.02);
+      add(h, new THREE.CylinderGeometry(0.03, 0.03, 0.028, 10), woodM, 0.0, -0.55, -0.02);
+      add(h, new THREE.TorusGeometry(0.04, 0.012, 6, 12, Math.PI * 1.2), woodM, 0.02, 0.3, -0.02, 0, 0, -0.4);
+    }
+    set(armR, 0.18, 0.08, 0.28);
+    set(armL, 0.08, -0.07, 0.16);
+  } else if (pose === 'parcel') {
+    // v4.57：双手抱快递纸箱（箱体 + 封箱胶带 + 面单）
+    const h = armL.userData.hand;
+    const cardM = clothMat('npcm:parcelcard', 0xb98f5e, { kind: 'weave', weave: 4, contrast: 0.12, repeat: 3, rough: 0.92 });
+    const tapeM = plainMat('npcm:tape', 0xd9cfae, 0.6, 0.02);
+    if (h) {
+      add(h, RB(0.34, 0.24, 0.28, 0.014, 3), cardM, 0.04, -0.12, -0.16);
+      add(h, RB(0.34, 0.012, 0.06, 0.004), tapeM, 0.04, 0.002, -0.16);
+      add(h, RB(0.09, 0.07, 0.012, 0.004), plainMat('npcm:label', 0xf1eee4, 0.85, 0), 0.12, -0.12, -0.305);
+    }
+    set(armL, 0.62, 0.2, 1.3); set(armR, 0.86, -0.22, 1.42);
   } else if (pose === 'camera') {
     // 街头摄影师：双手举相机贴脸，镜头朝前（-Z）
     const h = armR.userData.hand; if (h) {
@@ -619,6 +802,12 @@ function poseNpcArms(armL, armR, o) {
       add(headG, new THREE.CylinderGeometry(0.112, 0.112, 0.018, 22), capW, 0, 0.092, 0.006, 0.08, 0, 0);
       add(headG, RB(0.16, 0.022, 0.12, 0.01, 3), rubberM, 0, 0.1, -0.13, 0.18, 0, 0);
       add(headG, RB(0.04, 0.04, 0.012, 0.006), goldM, 0, 0.15, -0.088);
+    }
+    // v4.57：无职业帽饰的市民 → 便装帽饰 / 口罩 / 头戴式耳机 / 围巾（按造型 key 哈希稳定分配）
+    const _occHat = (cat === 'chef' && idx % 2 === 0) || (cat === 'worker' && idx % 3 === 0) || cat === 'fitness' || (cat === 'medic' && idx % 3 === 0) || (cat === 'vendor' && idx % 3 === 0) || (cat === 'craft' && idx % 2 === 0) || cat === 'warden';
+    if (!_occHat) {
+      const _hk = 'cwh|' + ((V && V.key) ? V.key : ((cat || 'x') + idx));
+      _citizenWardrobeHead(headG, { add, RB, V: V || {}, cat, idx, hash: _hashStr(_hk), hasHeadgear: !!(V && V.capCol !== undefined) });
     }
   }
 }
@@ -1203,6 +1392,9 @@ export function buildCharacter(team, style = null, variant = null) {
   add(torso, RB(0.285, 0.13, 0.175, 0.045, 3), pantsM, 0, -0.150, 0);                                                  // 骨盆 / 胯（v4.5：缩小收薄，嵌进 Lathe 下摆）
   add(torso, RB(0.4, 0.065, 0.285, 0.025), strapM, 0, 0.0, 0);                                                  // 腰带
   add(torso, RB(0.08, 0.05, 0.022, 0.008), steelM, 0, 0.0, -0.148);                                             // 皮带扣
+  if (isNpc) {   // v4.57：市民外观 3.0 —— 背包 / 斜挎包 / 托特包 / 腰包 / 挂伞（按造型 key 哈希稳定分配；在 z 向收拢之后叠加，不受旧位移影响）
+    _citizenWardrobeBody(torso, { add, RB, V, cat, idx, hash: _hashStr('cwb|' + (V.key || ('npc' + idx))) });
+  }
 
   /* ─────────────── 头（枢轴 y=1.68）：v3.4 写实头雕 + 多套头饰（不戴头盔的 T / 棒球帽 / 冷帽 / 格纹头巾 / 头盔）─────────────── */
   const headG = new THREE.Group(); headG.position.y = 1.74; g.add(headG);   // v4.5：头整体上移 6cm，原先下巴/嘴被躯干领口罗纹（world y≈1.63）盖住
