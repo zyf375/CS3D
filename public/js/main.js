@@ -680,7 +680,7 @@ async function boot() {
   G.cpu = new CpuFast(G); G.cpu.setEnabled(quality === 'cpu');   // v4.22：CPU 极速档自动降级材质 / 限流点光
   G.fast = new FastWorld(G);   // v4.22：极速世界（首帧 applyStatic：静态合批 / 角色 LOD / 视距剔除）
   applyRender(G.quality, { silent: true });   // v4.36：把角色/行人距离 LOD、雨丝/浮尘精简开关按当前画质档同步到 remote / npcs / cyber / effects
-  /* —— v4.58：渲染加速 3.0 · 性能总管（自适应帧率降档）+ 全能参数台（40 项实时参数） —— */
+  /* —— v4.58：渲染加速 3.0 · 性能总管（自适应帧率降档）+ 全能参数台（34 项实时参数） —— */
   G.perf = new PerfGovernor(G, { onChange: () => { if (G._tuneRefresh) G._tuneRefresh(); } });
   G.perf.rebase();
   G.tune = initTunables(G);

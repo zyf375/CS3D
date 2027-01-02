@@ -628,8 +628,11 @@ export class Hud {
     if (this.vehicles) {
       for (const v of this.vehicles.vehicles) {
         const t = v.rb.translation();
-        ctx.fillStyle = v === this.vehicles.active ? '#ffe066' : 'rgba(255,230,120,0.55)';
-        ctx.fillRect(tx(t.x) - 2.5, tz(t.z) - 2.5, 5, 5);
+        // v4.59：全城停放车也是动态车 —— 雷达上 133 辆全部显示，停放车用小一号的淡黄点区分
+        const park = v.parked && v !== this.vehicles.active;
+        ctx.fillStyle = park ? 'rgba(255,230,120,0.30)' : (v === this.vehicles.active ? '#ffe066' : 'rgba(255,230,120,0.55)');
+        const sz = park ? 3.4 : 5;
+        ctx.fillRect(tx(t.x) - sz / 2, tz(t.z) - sz / 2, sz, sz);
       }
     }
     // 搜刮容器（小光点）

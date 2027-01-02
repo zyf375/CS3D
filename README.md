@@ -5880,3 +5880,43 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 | PerfGovernor Node 单测 `/home/user/v458/perf_node_test.mjs` | 自动降档 0→7（res 0.60 · 阴影 6 帧 · 后期链全关）· 帧间隔恢复后逐级回升 **7→0**（res 1 · dist 1 · 后期/阴影还原）· 手动覆盖优先 · 帧率上限跳渲染不跳逻辑：`slowDegrades / fastRecovers / manualOverride / fpsLimit` 全 true |
 | 版本号 | 升 4.58（`server.js` 头注 + `VERSION` + package.json version/description + package-lock ×2 + start.js 兜底 + index.html ver-chip / menu-foot / 关于段落 + electron/main.js 头注与 CLIENT_VER + electron/preload.js） |
 | 实拍 | `v458-screenshots/`：01 主菜单 v4.58 · 02 参数台顶部（状态行 + 预设 + 性能 12 项）· 03 画面渲染 13 项 · 04 界面 / 声音 / 联机 · 05 联机暂停面板（存活 · 预约换队 → T · 3 人）· 06 联机暂停面板（等待期 6 人 · 自动分配 / 预约 / 阵亡倒计时 · T 3:3 CT）· 07 F10 渲染面板 + 性能总管（自动降档 3 级）· 08 城市街景回归（截图脚本 `/home/user/v458/v458_shots.py`） |
+
+---
+
+## 八十七、v4.59 全城静态车动态化（74 辆停放车全部改为可驾驶动态载具）
+
+> 「把所有静态车都改成动态车。」—— 全城此前用「固定刚体（`RigidBodyDesc.fixed`）+ 静态车模」停在街边 / 停车场 / 医院 / 市政府 / 产业区的 **74 辆静态车**，全部改为与开局可驾驶车同一套 **动态刚体 + 四轮车辆控制器** 的真载具：能上车开走、能被撞飞掀翻、能被炸毁破窗、NPC 能招手搭乘、联机同步位置。`_spawnStatic` 与 `{ kind: 'static' }` 碰撞体归属整套删除。
+
+### 一、实现 —— `public/js/vehicles.js` / `hud.js`
+
+| 项目 | 实现 |
+|---|---|
+| 生成（`init()`） | `map.staticCars` 74 辆改走 `_spawnVehicle()`：`id = sp.id || 'park' + i`（`park0…park73`，全图 deterministic，联机两端编号一致）；保留原 `color`；`parked: true` 标记。`this.statics` 保留为空数组（兼容旧引用），`this.parkedCount = 74` |
+| 全部动态 | `parked` 车与 `vehicleSpawns` 车共用：Rapier `RigidBodyDesc.dynamic` + `createVehicleController`（4 轮悬挂 / 摩擦 / 转向 / 刹车）、`bodyOwner = { kind: 'vehicle', ref }`、`textures/内饰/玻璃` 同一套 `buildModel`；纳入 `findNear()` → 走近按 F 即可上车（`驾驶 皮卡「拓荒者」· W 电子油门…`） |
+| 玩法全部继承 | 11 类载具耐久（`vehdmg.js init()` 自动 `_ensure` 每辆 → 738 块分块车窗）、撞人 / 撞车物理、被爆炸掀飞（`applyImpulse` 唤醒）、NPC 招手搭乘（座位表）、`speedo.js` 速度表 / 氮气、存档、`hazard.js` 连环殉爆、雷达小方块 |
+| 联机 | `veh` 协议零改动：占车 `claim / pose / release` 按 `id=parkN` 走；`applyWelcome / _netPark` 把所有载具恢复动态刚体；别人开走的停放车本机自动切运动学回放 |
+| 远距休眠（`preStep`） | 无人且静止、距玩家 **>55m** 的载具：四轮清零后 `v._slp = true`，跳过 `ctrl.updateVehicle(h)`（省掉 130 多套车轮求解）；**<50m** 自动唤醒；被撞 / 被炸（`linvel > 0.3`）自动唤醒；`enter()` 强制唤醒。`G.vehicles.sleepCount()` / F10 可读 |
+| 低速驻车轻刹（`_idle`） | 无人车速度 <0.8 m/s 时四轮 `brake = 2.5` 驻车，防止停放车在坡上溜车；行驶中（≥0.8）保持自由滑行；残骸仍为抱死手刹 3 |
+| 距离可见性（`postStep`） | 非当前驾驶载具距玩家 >210m 时 `group.visible = false`（车模 + 6 块车窗 + 裂纹片整组隐藏），133 辆车不必全画 |
+| 雷达（`hud.js`） | 全城载具（含 74 辆停放车）全部显示在战术雷达上：停放车画 3.4px 淡黄点（`rgba(255,230,120,0.30)`），可驾驶车 / 当前座驾保持 5px 亮黄点 |
+
+### 二、实测（`/home/user/v459/v459_t.py` · 真实 Chromium + swiftshader · CPU 档 · 800×450）
+
+> 无头后台页 rAF 被浏览器节流，测试直接以固定 1/60s 步长调 `G.physics.update(1/60)`（内部正是 `preStep → Rapier step → postStep`，与主循环同一链路）。
+
+| 项目 | 结果 |
+|---|---|
+| 版本 / 报错 | `v4.59` · **0 pageerror / 0 错误日志** |
+| 车队构成 | 共 **136** 辆：动态刚体 **136 / 136**、带四轮控制器 **131**（其余 5 = 2 直升机 + 3 水上）、**parked 74**（taxi 11 / suv 20 / pickup 18 / van 15 / sports 7 / sedan 3）、`statics.length = 0`、`_spawnStatic` 已不存在、`bodyOwner` 指向错误 **0**、分块车窗 **738** 块 |
+| 休眠 | 训练场出生点时 **118 / 136** 休眠（18 辆在 50m 内保持唤醒）；`preStep` 均摊 **0.24 ms / 子步** |
+| 静置稳定 | 16.7m 外的 park3 连续 150 步（2.5s）：水平位移 **0.000m**（驻车轻刹 + 休眠不溜车） |
+| 靠近唤醒 | 玩家瞬移到休眠的 park2 旁 3.2m → 3 步后 `_slp = false`、车模 `visible = true` |
+| 上车驾驶 | `enter(park2 皮卡「拓荒者」)` → 按 W 90 步（1.5s）：**前进 3.95m、5.74 m/s（≈20.7 km/h）**；空格手刹 90 步 → **速度 0**；下车正常（`active = null`、`inVehicle = false`） |
+| 冲量唤醒 | 531m 外休眠的 park34 施加 3 m/s 冲量：3 步内被唤醒并被推动 0.14m，随后重新驻停休眠 |
+| 距离可见性 | 距玩家 >260m 的 74 辆 **0 辆可见**；<180m 的 41 辆 **41 辆可见** |
+| 回归 | roomdress 158 房 / 727 家具 / 156 容器 / 403,228 tris / empty 0 · colliders 28,230 · 天桥 9 · 信号灯 45 · AI 车流 14 · PerfGovernor 正常 · 参数台 34 项 · vehdmg 正常 |
+
+### 三、版本号与打包
+
+- 版本号升 **4.59**：`server.js`（头注 + `VERSION`）· `package.json`（version / description）· `package-lock.json` ×2 · `start.js` 兜底 · `public/index.html`（ver-chip / menu-foot / 关于段落）· `electron/main.js`（头注 + `CLIENT_VER`）· `electron/preload.js`。
+- 实拍 `v459-screenshots/`：01 主菜单 v4.59 · 02 街边停放车走近 → HUD「按 F 上车」提示 · 03 开着这辆原静态车（速度表 + 车速提示）· 04 密集停放车群俯视（全部可驾驶）。

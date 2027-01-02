@@ -824,7 +824,9 @@ export class VehicleManager {
   constructor(scene, map, physics, player, hud, sfx) {
     this.scene = scene; this.map = map; this.physics = physics; this.player = player; this.hud = hud; this.sfx = sfx;
     this.vehicles = [];       // 可驾驶
-    this.statics = [];        // 静态停放
+    this.statics = [];        // v4.59：旧静态停放车已全部改为动态载具（保留空数组兼容旧引用）
+    this.parkedCount = 0;     // v4.59：由静态转动态的停放车辆数
+    this._visT = 0;
     this.active = null;
     this.near = null;
     this.speed = 0;           // 当前车速 m/s
@@ -915,6 +917,7 @@ export class VehicleManager {
     v.rb.setBodyType(R.RigidBodyType.Dynamic, true);
     v.rb.setTranslation({ x, y, z }, true); v.rb.setRotation(this._q4(qArr), true);
     v.rb.setLinvel({ x: 0, y: 0, z: 0 }, true); v.rb.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    v._slp = false;
   }
 
   // 加入房间：服务器下发的全部载具状态
@@ -987,10 +990,15 @@ export class VehicleManager {
       const spec = VEHICLE_SPECS[sp.kind] || VEHICLE_SPECS.taxi;
       this._spawnVehicle({ ...spec, kind: sp.kind, x: sp.x, z: sp.z, yaw: sp.yaw || 0, baseY: (typeof sp.y === 'number' ? sp.y : 0), id: sp.id || ('car' + this.vehicles.length) });   // v2.8：sp.y = 高架桥面起落高度
     }
-    for (const sp of (this.map.staticCars || [])) {
-      const spec = { ...(VEHICLE_SPECS[sp.kind] || VEHICLE_SPECS.taxi), kind: sp.kind, color: sp.color || (VEHICLE_SPECS[sp.kind] || VEHICLE_SPECS.taxi).color };
-      this._spawnStatic({ ...spec, x: sp.x, z: sp.z, yaw: sp.yaw || 0 });
+    // v4.59：全城静态停放车 → 动态载具 —— 与开局可驾驶车同一套动态刚体 + 四轮控制器，可上车驾驶 / 被撞 / 被炸 / 联机同步
+    const staticCars = this.map.staticCars || [];
+    for (let i = 0; i < staticCars.length; i++) {
+      const sp = staticCars[i];
+      const base = VEHICLE_SPECS[sp.kind] || VEHICLE_SPECS.taxi;
+      const spec = { ...base, kind: sp.kind, color: sp.color || base.color };
+      this._spawnVehicle({ ...spec, x: sp.x, z: sp.z, yaw: sp.yaw || 0, id: sp.id || ('park' + i), parked: true });
     }
+    this.parkedCount = staticCars.length;
     // v4.16：水上载具 —— 沿海岸线自动选址停泊（2 艘快艇 + 1 艘游艇）
     if (this.map.islandRadius && this.map.islandSDF) {
       const boats = [['speedboat', 'boat0'], ['speedboat', 'boat1'], ['cruiser', 'boat2']];
@@ -1178,7 +1186,7 @@ export class VehicleManager {
     this.scene.add(model.group);
     const veh = {
       ...v, spec: v, rb: body, col, ctrl, group: model.group, wheels: model.wheels, defs,
-      steer: 0, speed: 0, restY, suspRest, occupied: false,
+      steer: 0, speed: 0, restY, suspRest, occupied: false, parked: !!v.parked, _slp: false,
       net: { owner: '', ownerName: '', mode: '', cur: null, tgt: null, spd: 0, vx: 0, vz: 0 },
       passengers: [], glass: model.glass || null, glassBase: model.glass ? model.glass.opacity : 0.78,   // v4.13：NPC 乘员
     };
@@ -1194,20 +1202,6 @@ export class VehicleManager {
     const comp = 16 / (4 * 46);     // ≈0.087
     v.connY = 0.18 + v.hy - (0.30 - comp) - v.wheelR;   // 使车底离地约 0.18m
     return v.connY + (0.30 - comp) + v.wheelR;
-  }
-
-  _spawnStatic(v) {
-    const R = this.physics.R, world = this.physics.world;
-    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, v.yaw || 0, 0));
-    const cy = v.hy + 0.10;
-    const body = world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(v.x, cy, v.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }));
-    const col = world.createCollider(R.ColliderDesc.cuboid(v.hx, v.hy, v.hz).setFriction(0.7), body);
-    this.physics.bodyOwner.set(col.handle, { kind: 'static' });
-    const model = buildModel(v, v.kind);
-    model.group.position.set(v.x, cy, v.z); model.group.quaternion.copy(q);
-    for (const w of model.wheels) w.pivot.position.set(w.wx, v.wheelR - (v.hy + 0.10), w.wz);
-    this.scene.add(model.group);
-    this.statics.push({ group: model.group });
   }
 
   /* ───────────── 查询 / 上下车 ───────────── */
@@ -1315,7 +1309,7 @@ export class VehicleManager {
   enter(v) {
     const p = this.player; if (!v || this.active || !p.alive) return false;
     if (v.dmg && v.dmg.dead) { this.hud.notify(`「${v.name}」已经报废了，开不动`, 'warn'); this.sfx.play('deny', { vol: 0.5 }); return false; }   // v4.16：残骸不可驾驶
-    this.active = v; v.occupied = true;
+    this.active = v; v.occupied = true; v._slp = false; v.rb.wakeUp();   // v4.59：休眠中的停放车 → 唤醒接管
     if (this.phys) this.phys.onEnter(v);            // v4.41：载具物理 2.0 状态复位
     p.inVehicle = v;
     p.vel.set(0, 0, 0);
@@ -1426,6 +1420,7 @@ export class VehicleManager {
 
   /* ───────────── 物理子步（驱动） ───────────── */
   preStep(h) {
+    const ppos = this.player && this.player.pos;
     for (const v of this.vehicles) {
       if (this._isRemote(v)) { this._remoteStep(v, h); continue; }     // v1.8：别人开的车走运动学回放，不跑车辆控制
       if (v.boat) {                                                    // v4.16：水上载具（快艇 / 游艇）
@@ -1438,11 +1433,30 @@ export class VehicleManager {
         continue;
       }
       if (v.dmg && v.dmg.dead) { this._wreckCycle(v, h); continue; }   // v4.16：报废残骸 —— 抱死手刹驻停
-      if (v === this.active && this.player.enabled && this.player.alive) this._drive(v, h);
-      else this._idle(v, h);
+      if (v === this.active && this.player.enabled && this.player.alive) { v._slp = false; this._drive(v, h); v.ctrl.updateVehicle(h); continue; }
+      // v4.59：远距休眠 —— 无人且静止、距玩家 >55m 的载具暂停车辆控制器（省 CPU）；被撞动 / 爆炸推动 / 玩家靠近（<50m）自动唤醒
+      if (ppos) {
+        const t = v.rb.translation(), dx = t.x - ppos.x, dz = t.z - ppos.z, d2 = dx * dx + dz * dz;
+        if (!v._slp) {
+          if (d2 > 55 * 55) {
+            const lv0 = v.rb.linvel(); if (Math.hypot(lv0.x, lv0.z) < 0.25) {
+              for (let i = 0; i < 4; i++) { v.ctrl.setWheelEngineForce(i, 0); v.ctrl.setWheelSteering(i, 0); v.ctrl.setWheelBrake(i, 0); }
+              v._slp = true;
+            }
+          }
+        } else if (d2 < 50 * 50) v._slp = false;
+      }
+      if (v._slp) {
+        const lv1 = v.rb.linvel();
+        if (Math.hypot(lv1.x, lv1.z) > 0.3) v._slp = false;   // 被撞 / 被炸 → 唤醒
+        else { v.speed = 0; continue; }
+      }
+      this._idle(v, h);
       v.ctrl.updateVehicle(h);
     }
   }
+  // v4.59：当前休眠（远距暂停控制器）的载具数，供 F10 / 无头测试读取
+  sleepCount() { let n = 0; for (const v of this.vehicles) if (v._slp) n++; return n; }
   // v4.16：残骸驻停（抱死四轮 + 强阻尼，不再响应油门）
   _wreckCycle(v, h) {
     for (let i = 0; i < 4; i++) { v.ctrl.setWheelEngineForce(i, 0); v.ctrl.setWheelSteering(i, 0); v.ctrl.setWheelBrake(i, 3); }
@@ -1511,9 +1525,10 @@ export class VehicleManager {
   }
 
   _idle(v, h) {
-    for (let i = 0; i < 4; i++) { v.ctrl.setWheelEngineForce(i, 0); v.ctrl.setWheelSteering(i, 0); v.ctrl.setWheelBrake(i, 0); }
-    // 无人驾驶时慢慢停下（模拟手刹驻车）
+    // v4.59：低速 / 静止时四轮轻刹驻车（防止全城停放车在坡上溜车），行驶中保持自由滑行
     const lv = v.rb.linvel(); const sp = Math.hypot(lv.x, lv.z);
+    const hold = sp < 0.8 ? 2.5 : 0;
+    for (let i = 0; i < 4; i++) { v.ctrl.setWheelEngineForce(i, 0); v.ctrl.setWheelSteering(i, 0); v.ctrl.setWheelBrake(i, hold); }
     if (sp > 0.05 && sp < 14) {
       const k = Math.min(1, h * 3.0);
       v.rb.applyImpulse({ x: -lv.x * v.mass * k * 0.5, y: 0, z: -lv.z * v.mass * k * 0.5 }, true);
@@ -1575,10 +1590,15 @@ export class VehicleManager {
   /* ───────────── 物理步进后：同步视觉 + 撞人 ───────────── */
   postStep(dt) {
     const p = this.player;
+    const ppos = p && p.pos, vis2 = 210 * 210;   // v4.59：133 辆载具按 210m 距离裁掉不可见车模
     for (const v of this.vehicles) {
       const t = v.rb.translation(), q = v.rb.rotation();
       v.group.position.set(t.x, t.y, t.z); v.group.quaternion.set(q.x, q.y, q.z, q.w);
       const remote = this._isRemote(v);
+      if (ppos) {
+        const vx = t.x - ppos.x, vz = t.z - ppos.z;
+        v.group.visible = (v === this.active) || (vx * vx + vz * vz) < vis2;
+      }
       if (v.heli) {                                   // v2.2：旋翼转动（有人开飞快转，停着慢转）
         const sp = v === this.active ? 34 : 2.4;
         if (v.rotor) v.rotor.rotation.y += dt * sp;
