@@ -164,12 +164,12 @@ export class Engine {
 
     // v4.22：画质档位 → 远裁剪 / 雾密度 / 色调映射（CPU 档关 ACES，省掉逐片元色调映射）；v4.58：覆盖层优先
     const far = ov.far > 0 ? ov.far : (q.far || 1500);
-    const fog = ov.fog > 0 ? ov.fog : (q.fog || 0.0017);
+    const fog = (ov.fog > 0 ? ov.fog : (q.fog || 0.0017)) * (this.envFogMul || 1);   // v4.69：地图环境倍率（夜晚 / 沙尘 / 雾岛）
     this.camera.far = far;
     this.camera.updateProjectionMatrix();
     if (this.scene.fog) { this.scene.fog.density = fog; this._fogDensity = fog; }
     this.renderer.toneMapping = q.tone === false ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = ov.exposure > 0 ? ov.exposure : 0.95;
+    this.renderer.toneMappingExposure = (ov.exposure > 0 ? ov.exposure : 0.95) * (this.envExpMul || 1);   // v4.69：地图环境曝光倍率
     this.isCpuTier = this.qualityKey === 'cpu';
 
     // 阴影：ov.shadows = null 跟随预设；true / false 强制开 / 关（CPU 档也可强制打开，用软阴影 1024 以上）

@@ -127,6 +127,7 @@ export class SaveSystem {
       };
     }
     if (G.police && G.police.enabled && mode === 'solo') rec.police = { wanted: G.police.wanted | 0, points: +((G.police.points || 0).toFixed(1)) };
+    rec.map = (G.mapDef && G.mapDef.id) || 'neon';   // v4.69：存档绑定地图（读档时若地图不同自动切图刷新）
     if (G.relicgate && G.relicgate.saveState) rec.relic = G.relicgate.saveState();   // v4.61：远古古钥拾取 + 封印石门状态
     if (G.build && G.build.exportBuilds) { try { rec.builds = G.build.exportBuilds(); } catch (e) {} }   // v4.64：玩家自建掩体（阵型多件）存档
     return rec;

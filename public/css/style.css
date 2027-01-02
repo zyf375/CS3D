@@ -1326,3 +1326,34 @@ body.cpu-mode .pause-box, body.cpu-mode #pause-overlay { backdrop-filter: none !
 #hud-top, #radar-wrap, #skill-hud, #charm-hud, #killfeed, #chat-log { opacity: var(--hud-op, 1); }
 #crosshair { transform: scale(var(--crosshair-scale, 1)); opacity: var(--crosshair-op, 1); }
 #chat-log { font-size: calc(13px * var(--chat-scale, 1)); }
+
+/* ══════════════════ v4.69：地图选择条 + 地图管理器面板 ══════════════════ */
+.map-btns button { font-size: 12px !important; padding: 7px 2px !important; white-space: nowrap; }
+.map-row2 { display: flex; align-items: center; gap: 8px; margin: -2px 0 10px 44px; }
+.map-row2 .role-desc, .home-start .map-row2 .role-desc { flex: 1 1 auto; margin: 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; color: #89a3b8; }
+.map-mgr-btn { flex: 0 0 auto; width: auto; margin: 0; padding: 5px 10px; font-size: 11.5px; border-radius: 8px; white-space: nowrap; }
+#map-mgr { position: fixed; inset: 0; z-index: 9700; display: flex; align-items: center; justify-content: center; background: rgba(2, 6, 12, .72); backdrop-filter: blur(6px); padding: 18px; }
+#map-mgr.hidden { display: none; }
+.mm-box { width: min(1120px, 96vw); max-height: 90vh; overflow: auto; background: linear-gradient(160deg, #08131f 0%, #0b1b2b 60%, #0a1626 100%); border: 1px solid rgba(62, 230, 255, .35); border-radius: 16px; box-shadow: 0 24px 80px rgba(0, 0, 0, .7), 0 0 60px rgba(62, 230, 255, .08) inset; padding: 18px 20px 14px; color: #dfeefc; }
+.mm-head { position: relative; margin-bottom: 12px; }
+.mm-title { font-size: 20px; font-weight: 800; letter-spacing: 1px; color: #eaf7ff; }
+.mm-ver { font-size: 11px; color: #7fd9ff; border: 1px solid rgba(62, 230, 255, .4); border-radius: 999px; padding: 1px 7px; margin-left: 6px; vertical-align: middle; }
+.mm-sub { font-size: 12px; color: #7d96ab; margin-top: 4px; }
+.mm-x { position: absolute; right: 0; top: 0; width: 30px; height: 30px; border-radius: 9px; border: 1px solid rgba(62, 230, 255, .3); background: rgba(3, 10, 18, .8); color: #9fc6dd; cursor: pointer; font-size: 14px; }
+.mm-x:hover { color: #fff; border-color: var(--cy); }
+.mm-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(248px, 1fr)); gap: 12px; }
+.mm-card { position: relative; cursor: pointer; border: 1px solid rgba(96, 140, 170, .35); border-radius: 13px; padding: 10px 12px 12px; background: rgba(4, 12, 22, .78); transition: .16s; display: flex; flex-direction: column; gap: 5px; }
+.mm-card:hover { border-color: var(--mc, var(--cy)); transform: translateY(-2px); box-shadow: 0 10px 28px rgba(0, 0, 0, .45); }
+.mm-card.on { border-color: var(--mc, var(--cy)); box-shadow: 0 0 0 1px var(--mc, var(--cy)) inset, 0 0 26px -6px var(--mc, var(--cy)); background: rgba(8, 22, 36, .92); }
+.mm-cv { width: 100%; height: auto; border-radius: 9px; display: block; border: 1px solid rgba(255, 255, 255, .08); }
+.mm-tag { font-size: 11px; font-weight: 700; color: var(--mc, #8fd8ff); letter-spacing: .5px; }
+.mm-tag.world { color: #7fe3ff; }
+.mm-name { font-size: 16px; font-weight: 800; color: #eef9ff; letter-spacing: .5px; }
+.mm-sub2 { font-size: 10.5px; color: #6f8aa0; letter-spacing: .6px; }
+.mm-desc { font-size: 12px; line-height: 1.55; color: #a9c2d6; }
+.mm-feat { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; color: #8fd0e8; margin-top: 2px; }
+.mm-meta { font-size: 11px; color: #7d96ab; margin-top: 3px; border-top: 1px dashed rgba(120, 160, 190, .25); padding-top: 6px; }
+.mm-foot { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+.mm-note { flex: 1 1 280px; font-size: 12px; color: #8fa9bd; }
+.mm-acts { display: flex; gap: 8px; }
+.mm-acts .btn { width: auto; margin: 0; padding: 7px 12px; font-size: 12.5px; border-radius: 9px; }

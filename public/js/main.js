@@ -40,6 +40,7 @@ import { TrenchSystem } from './trench.js';       // v2.6：阵地战
 import { MODE_INFO, MP_MODES } from './modes.js'; // v2.6：玩法模式说明
 import { ServiceSystem } from './services.js';    // v2.8：功能性建筑办事交互
 import { CivicSystem } from './civicpro.js';    // v4.68：公共服务建筑群 1.0 —— 学校 / 图书馆 / 公用电话亭（真能用）
+import { MapManager, mapShortName, mapName, MAP_IDS } from './mapmgr.js';   // v4.69：多地图系统 + 地图管理器（战区边界 / 出生点 / 环境天气 / 联机地图同步）    // v4.68：公共服务建筑群 1.0 —— 学校 / 图书馆 / 公用电话亭（真能用）
 import { CityLife } from './citylife.js';
 import { StreetFolk } from './streetfolk.js';     // v4.32：街头职业（摊贩 / 乞丐 / 艺人 / 擦鞋匠 / 卖报人 / 算命 / 画师 / 协管 / 摄影 / 外卖 / 遛狗人）+ 摊位模型
 import { StreetProps } from './streetprops.js';   // v4.32：城市街头杂物扩容（InstancedMesh 批量摆放 ~640 件：纸箱 / 筐 / 托盘 / 垃圾袋 / 购物车 / 水马 / A 字招牌 / 轮胎 …）
@@ -496,6 +497,7 @@ async function boot() {
 
   await step(58, '搭建霓虹城 Neon City（3×3 路网 · 4 栋可进入建筑 · 高楼上屋顶 · 招牌 / 路灯 / 掩体 / 载具点）…');
   G.map = new GameMap(engine.scene, textures);
+  MapManager.setup(G);   // v4.69：多地图 —— 战区地图加装边界 / 指挥部 / 补给箱 / 掩体 / 载具 / 工地（物理与物品初始化之前）
 
   await step(68, '初始化特效与 WebAudio 合成音效…');
   G.effects = new Effects(engine.scene, G.map);
@@ -548,6 +550,7 @@ async function boot() {
   G.player = new Player(engine, G.map, G.effects, G.sfx, G.remote, null, { team: 'T', physics: G.physics });
   G.hud = new Hud(G.player, G.remote, G.map, G.effects, G.sfx);
   G.player.hud = G.hud;
+  MapManager.attach(G);   // v4.69：多地图 —— 出生点重定向 / 雷达战区边界环 / 位置条 / 环境光照雾 / 天气粒子
 
   // —— v1.2：载具 + 物品系统 ——
   G.vehicles = new VehicleManager(engine.scene, G.map, G.physics, G.player, G.hud, G.sfx);
@@ -601,6 +604,7 @@ async function boot() {
   G.towerpro = new TowerPro(G);   // v4.39：高楼电梯（F）/ 自动扶梯传送带
   G.interiorLights = new InteriorLights(G);   // v2.9：室内电灯（动态点光源池）
   G.cyber = buildCyberpunk(G.map, engine.scene, engine);
+  MapManager.applyEnv(G, G.mapDef);   // v4.69：赛博朋克氛围已在 buildCyberpunk 里写入环境 —— 战区地图在其之后再套用本图环境（夜空穹顶 / 引擎 Sky / 太阳 / 雾 / 曝光）
   G.coast = buildCoastPro(G.map, engine.scene, engine);   // v4.11：周边地标 2.0（纯视觉 + 动画）   // v4.9：赛博朋克城市层（纯视觉 + 导视，不改任何碰撞/选址）
   G.build.trench = G.trench;
   G.hud.tomb = G.tomb; G.hud.trench = G.trench; G.hud.story = G.story;
@@ -755,6 +759,7 @@ async function boot() {
   const stunCk = $('stun-check'); if (stunCk) { stunCk.checked = G.stunWanted; stunCk.addEventListener('change', () => { G.stunWanted = stunCk.checked; LS.set('stun', G.stunWanted); if (G.p2p) G.p2p.setStun(G.stunWanted); }); }
 
   bindMenu();
+  try { MapManager.mountMenu(); } catch (e) { console.warn('[mapmgr] mountMenu', e); }   // v4.69：主菜单地图选择条 + 地图管理器面板
   setupSettings();   // v4.37：设置页 + 主菜单视图切换
   setupPauseMp();    // v4.58：联机暂停面板（改名 / 换队 / 转职 / 成员列表 / 请求平衡）
   bindPointer();
@@ -1174,6 +1179,10 @@ async function enterGame(solo) {
 
   const modeSelEl = document.querySelector('#mode-btns button.on');
   const modeSel = modeSelEl && MP_MODES.includes(modeSelEl.dataset.mode) ? modeSelEl.dataset.mode : 'classic';
+  if (G.mapDef && G.mapDef.kind === 'zone' && (modeSel === 'tomb' || modeSel === 'trench')) {   // v4.69：寻墓 / 阵地战只在完整世界地图
+    $('menu-error').textContent = `⚰ 寻墓 / 🛡 阵地战需要完整地图：当前是战区地图「${G.mapDef.name}」。请把「地图」切回「🏙 霓虹城 · 全域」并刷新，或改用经典团战 / 单机训练。`;
+    return;
+  }
   G.sfx.resume(); G.sfx.startAmbient();
   closeSettings(); setMenuView('home');
   $('menu').classList.add('hidden');
@@ -1265,7 +1274,7 @@ async function enterGame(solo) {
   });
   if (specWanted) { try { G.p2p.closeAll(); G.p2p.setEnabled(false); } catch (e) {} G.p2p = null; G.hud.setHint('正在以观战身份进入房间…', 5); }   // v3.3：观战不需要 P2P 状态通道
   else { G.p2p.setNet(net); G.p2p.setEnabled(G.p2pWanted); }
-  const joinMsg = { t: 'join', name, room, team: teamSel, role: roleSel, mode: modeSel, spec: specWanted || undefined };   // v1.9：职业 · v2.6：玩法模式 · v3.3：观战席位
+  const joinMsg = { t: 'join', name, room, team: teamSel, role: roleSel, mode: modeSel, spec: specWanted || undefined, map: (G.mapDef && G.mapDef.id) || MapManager.currentId };   // v4.69：携带地图 id，服务器校验同房地图一致   // v1.9：职业 · v2.6：玩法模式 · v3.3：观战席位
   net.rejoin(joinMsg);   // v3.2：记住 join —— 断线自动重连后自动重发，服务端按 IP 席位续接原命数
   net.send(joinMsg);
 }
@@ -1286,6 +1295,11 @@ const STORY_TITLES = STORY_CHAPTERS.map((c) => c.title);   // v4.43：9 章由 s
 
 async function enterStory(chapterIdx) {
   if (G.active) return;
+  if (G.mapDef && G.mapDef.kind === 'zone') {   // v4.69：剧情 / 任务只在霓虹城 · 全域
+    try { sessionStorage.setItem('cs3d_menu_msg', `📖 剧情战役只在「🏙 霓虹城 · 全域」开放：已将地图切回全域并刷新，请再次点击「开始剧情」。`); } catch (e) {}
+    MapManager.select('neon', { silentUrl: false });
+    location.reload(); return;
+  }
   const name = (($('name-input').value || '').trim() || '夜枭').slice(0, 12);
   G.sfx.resume(); G.sfx.startAmbient();
   closeSettings(); setMenuView('home');
@@ -1345,6 +1359,11 @@ function refreshQuestSelect(selIdx) {
 }
 async function enterQuest(chapterIdx) {
   if (G.active) return;
+  if (G.mapDef && G.mapDef.kind === 'zone') {   // v4.69：潮汐任务只在霓虹城 · 全域
+    try { sessionStorage.setItem('cs3d_menu_msg', `🌊 潮汐任务只在「🏙 霓虹城 · 全域」开放：已将地图切回全域并刷新，请再次点击「继续任务」。`); } catch (e) {}
+    MapManager.select('neon', { silentUrl: false });
+    location.reload(); return;
+  }
   const name = (($('name-input').value || '').trim() || '夜枭').slice(0, 12);
   G.sfx.resume(); G.sfx.startAmbient();
   closeSettings(); setMenuView('home');
@@ -1384,6 +1403,10 @@ async function loadFromMenu(slotId) {
   const rec = G.save.read(slotId); if (!rec) return false;
   G.save._loading = true;
   try {
+    if (rec.mode === 'solo' && rec.map && rec.map !== ((G.mapDef && G.mapDef.id) || 'neon') && mapDefOk(rec.map)) {   // v4.69：单机存档绑定地图 → 自动切图刷新
+      try { sessionStorage.setItem('cs3d_menu_msg', `💾 存档来自地图「${mapName(rec.map)}」：已切换地图并刷新，请再次点击「继续游戏」。`); } catch (e) {}
+      MapManager.select(rec.map, { silentUrl: false }); G.save._loading = false; location.reload(); return false;
+    }
     if (rec.mode === 'solo') {
       const tm = rec.team === 'CT' ? 'CT' : 'T';
       document.querySelectorAll('#team-btns button').forEach(b => b.classList.toggle('on', b.dataset.team === tm));
@@ -1591,7 +1614,7 @@ function wireNet(net) {
     try { G.trench.setActive(false); G.tomb.setActive(false); } catch (e) {}
     G.phase = 'waiting';
     if (G.p2p) G.p2p.closeAll();
-    try { net.rejoin({ t: 'join', name: G.myName || (($('name-input') || {}).value || '玩家'), room: m.room, team: 'auto', role: G.player.role, mode: G.mode, spec: G.spec || undefined }); } catch (e) {}
+    try { net.rejoin({ t: 'join', name: G.myName || (($('name-input') || {}).value || '玩家'), room: m.room, team: 'auto', role: G.player.role, mode: G.mode, spec: G.spec || undefined, map: (G.mapDef && G.mapDef.id) || 'neon' }); } catch (e) {}
   });
   net.on('snap', (m) => G.remote.applySnapshot(m.p, performance.now()));
   // v1.8：载具位置联机同步
@@ -1801,10 +1824,11 @@ const LAN_MODE_INFO = { classic: ['⚔', '经典团战'], tomb: ['⚰', '寻墓�
 let _lanTimer = null, _lanBusy = false, _lanData = null;
 function escHtml(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function lanHostOf(n) { return (n.ip || (n.ips && n.ips[0]) || '127.0.0.1') + ':' + n.port; }
+function mapDefOk(id) { return MAP_IDS.indexOf(id) >= 0; }
 function lanRoomRow(r, btnAttr) {
   const mi = LAN_MODE_INFO[r.mode] || LAN_MODE_INFO.classic; const live = r.phase === 'live';
   const stTxt = live ? '战斗中' : r.phase === 'end' ? '结算中' : '等待中';
-  return `<div class="lan-room"><span class="lr-name">${escHtml(r.id)}</span><span class="lr-mode ${live ? 'live' : ''}">${mi[0]} ${mi[1]} · ${stTxt}</span><span class="lr-meta">${r.players} 人${r.specs ? ' · 👁' + r.specs : ''}${r.round ? ' · 第 ' + r.round + ' 局' : ''}</span>${btnAttr}</div>`;
+  return `<div class="lan-room"><span class="lr-name">${escHtml(r.id)}</span><span class="lr-mode ${live ? 'live' : ''}">${mi[0]} ${mi[1]} · ${stTxt}</span><span class="lr-meta">${r.players} 人${r.specs ? ' · 👁' + r.specs : ''}${r.round ? ' · 第 ' + r.round + ' 局' : ''}${r.map && r.map !== 'neon' ? ' · 🗺 ' + escHtml(mapShortName(r.map)) : ''}</span>${btnAttr}</div>`;
 }
 async function refreshLanPanel() {
   if (_lanBusy) return;
@@ -2105,6 +2129,7 @@ function frame(now) {
     if (G.social && cad2) G.social.update(dt2, t);   // v4.52：NPC 社交（对话推进 / 气泡淡入淡出 / 碰头搭话 / 串门 / 接电话 / 招呼）
     if (G.services && cad3) G.services.update(dt3);   // v2.8：功能区最近柜台检测
     if (G.civic && cad2) G.civic.update(dt2);   // v4.68：公共设施就近判定 + 拨号等待 + 外卖配送
+    if (G.maprt && cad2) G.maprt.update(dt2, t);   // v4.69：战区天气粒子跟随镜头 + 边界提醒
     if (G.stationlife && cad2) G.stationlife.update(dt2, t);   // v4.47：地铁站内交互就近判定
     if (G.uglife && cad2) G.uglife.update(dt2, t);   // v4.51：地下城 3.0 物件就近判定 / 动态发光件 / 粒子
     if (G.relicgate && cad2) G.relicgate.update(dt2, t);   // v4.61：古钥浮动 / 石门下沉动画 / 模式兼容自动解锁

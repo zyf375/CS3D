@@ -6343,3 +6343,71 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 - 实拍 `v468-screenshots/`：01 主菜单 v4.68 · 02 学校校门（门柱 / 伸缩门 / 校名石 / 门卫室 / 导览牌 / 教学楼）· 03 校园（升旗台 / 篮球半场 / 教学楼）· 04 初一(1)班教室（黑板 / 讲台 / 课桌椅）· 05 计算机教室（CRT 显示器阵列）· 06 图书馆外观 · 07 图书馆书架区 · 08 图书馆阅览区 · 09 公用电话亭 · 10 课堂测验界面 · 11 公用电话拨号盘界面。
 - 版本号升 **4.68**：`server.js`（头注 + `VERSION`）· `package.json` · `package-lock.json` ×2 · `start.js` 兜底 · `electron/main.js`（头注 + `CLIENT_VER`）· `electron/preload.js` · `public/index.html`（ver-chip / footer / 关于当前版本 + 上一版 v4.67）。
 - 打包：`CS3D-LAN-v4.68.zip` · `CS3D-Client-Windows-x64-v4.68.zip` · `CS3D-Client-Linux-x64-v4.68.zip`，并同步 GitHub `zyf375/CS3D` main。
+
+---
+
+## 九十七、v4.69 多地图 + 地图管理器（霓虹城 · 全域 / 星港 · 集装箱码头 / 星河 · 航天基地 / 雾隐岛 · 忘川镇 —— 即选即玩的战区）
+
+> 回应「添加新地图，增加地图管理器」：新建 `public/js/mapmgr.js`（地图注册表 `MAPS` + 地图管理器 `MapManager` + 运行时 `MapRuntime`）。原有完整世界成为默认地图 **🏙 霓虹城 · 全域**；新增 3 张战区地图，共用同一座城市，但各自圈出一块 **圆形战区**：独立边界、独立出生点、独立指挥部 / 补给 / 掩体 / 载具 / 假人 / 工地，独立环境光照与天气粒子；主菜单新增「地图」选择条与「🗺 地图管理器」卡片面板；联机房间按首位进房玩家的地图锁定，单机存档绑定地图。
+
+### 1. 四张地图
+
+| 地图 | 类型 | 战区圆（中心 / 半径） | 环境 | 战区内容（自动落位，按净空搜索避让既有碰撞） |
+|---|---|---|---|---|
+| 🏙 **霓虹城 · 全域** `neon` | 完整世界（默认） | —（整座岛 + 跨海大桥 + 雾隐岛） | 原版晴 · 微雾 | 全模式：故事 9 章 / 潮汐任务 / 寻墓 / 阵地战 / 联机经典团战 |
+| ⚓ **星港 · 集装箱码头** `harbor` | 战区 | (58, 212) / 108m（直径 216m） | 夜港细雨 + 星点 · 雾色 0x0a1522 · 雾密度 ×1.5 · 曝光 ×1.35 · 冷蓝月光 0.9 | 港务调度中心 / 集装箱堆场 / 南堆场 / 港区加油站 / 码头仓库 / 塔吊 ×2；补给 5（军需 2 / 工具箱 2 / 医疗柜 1）· 载具 2（皮卡 / SUV）· 掩体 7 · 假人 6 · 警戒桩 27 · 警示牌 5 |
+| 🚀 **星河 · 航天基地** `space` | 战区 | (-22, -212) / 126m（直径 250m） | 暮色发射日橙色沙尘 · 引擎 Sky 渲染暮色苍穹（turbidity 13 / rayleigh 3.0）· 雾色 0xc98a55 · 雾密度 ×1.15 · 曝光 ×1.05 · 橙色夕阳 2.7 | 总装测试厂房 / 发射台 · 火箭 / 推进剂储罐区 / 指挥控制中心 / 航天科普馆 / 安检岗；补给 5（军需 2 / 工具箱 2 / 医疗柜 1）· 载具 2（皮卡 / SUV）· 掩体 6 · 假人 6 · 警戒桩 22 · 警示牌 4 |
+| 🌫 **雾隐岛 · 忘川镇** `foghold` | 战区 | (1160, -300) / 205m（直径 410m） | 雾夜阴雨 + 星点 · 雾色 0x1a2433 · 雾密度 ×2.0 · 曝光 ×1.46 · 冷月光 1.05 | 忘川镇 / 潮汐修道院 / 沉没档案馆 / 试炼竞技场 · 桥头检查站；补给 6（军需 3 / 工具箱 2 / 医疗柜 1）· 无载具（岛上无公路）· 掩体 6 · 假人 6 · 警戒桩 9 · 警示牌 3 |
+
+> 战区是「圈在完整城市上的战场」：战区内的全部建筑（堆场集装箱、总装厂房、火箭发射台、指挥中心、科普馆、忘川镇民居、修道院、档案馆、竞技场……）都能照常进入 / 搜刮 / 破坏，战区外只是被边界挡住。
+
+### 2. 地图管理器（MapManager）
+
+- **主菜单**：「地图」一行四个按钮（🏙 霓虹城 / ⚓ 星港 / 🚀 星河 / 🌫 雾隐岛），下方一行显示当前地图简介 + 「🗺 地图管理器」按钮；点选即写入 `localStorage.cs3d_map` 并同步 URL `?map=harbor|space|foghold`（默认地图不带参数），若当前页面已按旧地图构建（URL 深链）则自动 `reload` 重建世界。
+- **管理器面板 `#map-mgr`**（`index.html` 只加 `#map-btns` / `#map-desc` / `#btn-open-maps` 三个挂载点，面板 DOM 由 `mapmgr.js` 自建，样式 `.mm-*` 追加在 `style.css` 末尾）：每张地图一张卡片 —— **Canvas 2D 平面预览图**（渐变底 + 网格 + 战区圆虚线圈 + 地标方块 + 黄色补给点 + 白色指挥部 + 战区名，全域图则画主岛 / 内城街区 / 跨海大桥 / 雾隐岛示意）、已选标记、图标 + 标签、名称与副标题、描述、3 条特性、`时段 · 天气 · 半径 · 补给数 · 载具数`。点卡片即选择（写 localStorage + URL），`Esc` / 点遮罩 / ✕ 关闭；「↺ 恢复默认」一键切回霓虹城 · 全域；底部提示「已选择 X —— 当前世界仍是 Y，开始下一局或刷新后生效」。
+- **解析顺序**：URL `?map=` → `localStorage.cs3d_map` → `neon`。模块导出 `MAPS` / `MAP_IDS` / `mapDef(id)` / `mapName(id)` / `mapShortName(id)`，`MapManager.info(G)` 输出当前地图运行态（供 LAN 列表 / 测试 / 调试）。
+- **模式兼容**：寻墓 / 阵地战 / 剧情战役 / 潮汐任务只在「霓虹城 · 全域」开放 —— 战区地图下点开始会提示并要求切回；若点「开始剧情 / 继续任务」且当前是战区地图，自动切回全域并 `reload`，菜单错误行显示原因（`sessionStorage.cs3d_menu_msg` 跨 reload 传递）。
+
+### 3. 战区运行时（`MapManager.setup` → `MapRuntime` → `MapManager.attach`）
+
+- **接线顺序**：`main.js` 在 `new GameMap(...)` 之后立刻 `MapManager.setup(G)`（此时物理与物品系统尚未初始化，可安全 push `lootSpots` / `vehicleSpawns` / `colliders` / `lots`，改写 `dummySpawns`）；在 `new Player` + `new Hud` 之后 `MapManager.attach(G)`（包装 `spawnAt`、`hud._drawRadar`、`hud._locText`，建天气 / 星空，应用环境）；主循环 `if (G.maprt && cad2) G.maprt.update(dt2, t)`。
+- **战区边界**：包装 `map.constrainIsland` —— 先走原岛屿 / 跨海大桥 / 雾隐岛的 SDF 推回，再把圆外点按径向压回 `r − 1.4m` 以内（返回 true）；HUD 侧在距边界 < 14m 时每 6 秒提醒一次「⛔ 已接近战区边界（剩余 Nm）」并播 deny 音。
+- **出生点与指挥部**：T 出生点 = 主出生点（`def.spawn` 附近 2.2m 净空）；CT 出生点 = 主出生点正前方 30m 处的净空点（距 T 出生点 > 12m，朝向相反）；**指挥部** = 主出生点正前方 10.5m 处（3.4m 净空，找不到就原地）—— 指挥部告示牌正对出生来路。单机出生点 / 指挥部 / 假人 / 补给 / 掩体 / 载具 / 工地均经 `_findClear(map, x, z, r, inz, land)` 环形搜索净空（圆 vs AABB 精确判定、在陆地 / 岛内、在战区内），与既有建筑 / 道路 / 碰撞体零冲突（harbor 实测：出生点 (64, 236)，指挥部 (64.4, 229.1)，CT (59.5, 206.3)；space：(-18, -150) / (-26.8, -155.7) / (-43.2, -166.3)；foghold：(1008, -292) / (1011, -283.9) / (1020.5, -264.7)）。
+- **出生点重定向**：包装 `G.player.spawnAt` —— 任何落点 (x, z) 不在战区内（单机 T 家 (0, 23.5)、联机服务器 `spawnPoints` 的 T/CT 家、死亡重生、房间重进）都改到战区对应队伍出生点（`spawns.T` / `spawns.CT`，按 `G.player.team`）+ 朝向（T 用主朝向、CT 反向）；实测 `spawnAt(0, 0, 23.5)` 在 3 张战区图都落到战区内。
+- **战区指挥部**（`_buildBase`，局部坐标以 `spawn.yaw` 定向，+z 朝出生来路）：指挥帐篷（3.8×2.0×3.2m 帆布墙 + 四元数拼合的双坡顶（BoxGeometry 2.34×0.1×3.5 绕局部 Z 轴 ±0.62 rad）+ 屋脊 + 深色门帘 + 顶灯，带碰撞）、两翼沙袋 4 只（各带碰撞）、战区旗杆（8m 钢管 + 双面军旗 + 发光旗顶）、照明灯柱 ×2（4.2m 杆 + 发光灯头）、战区告示牌 ×2（`map._signPlane`：地图名 + 战区副标题 / 「战区禁区 · 越界自动拉回」规则小牌，两根立柱，正对出生来路）。
+- **战区补给**：`crates` → `map.lootSpots.push({ id:'zn_*', kind, name, region: def.id, zone:true })`，`ItemSystem.init()` 自动生成可搜刮容器（军需箱 / 工具箱 / 医疗柜），每个补给点旁加一条彩色发光标识条（军需青 / 工具橙 / 医疗绿）；全部 id 以 `zn_` 开头且唯一。
+- **战区掩体**：混凝土隔离墩（2.2×0.86×0.5m + 黄色警示条 + `map.addBox` 碰撞），围绕出生点 / 指挥部一圈，可蹲可挡子弹。
+- **战车载具 / 训练假人 / 战区工地**：`vehicles` → `map.vehicleSpawns`（pickup / suv，经净空搜索后落位）；`dummies` → 重写 `map.dummySpawns`（单机 6 个假人围在出生点前方）；在指挥部旁找一块 18×14m 净空 push 进 `map.lots`（按 V 搭掩体）。
+- **边界警戒桩 + 警示牌**：圆周 28 等分，落海 / 落碰撞体的跳过（harbor 27 根 / space 22 根 / foghold 9 根），存活者用 `InstancedMesh` 渲染（1.5m 钢管桩 + 主题色发光带）；东 / 南 / 西 / 北四个方向立在陆地上的「⛔ 战区边界 — ZONE BOUNDARY · 前方禁止通行」牌（带碰撞；harbor 3 面 + 指挥部 2 面 = 5，space 4，foghold 3）。雾隐岛战区大半在海上，只在岛陆侧立桩。
+- **HUD**：`hud._drawRadar` 在雷达（裁剪在雷达框内）追加橙色虚线战区圆 + 「战区」字样（驾车 R=110 / 步行 R=72 自动换算比例）；`hud._locText` 战区地图返回 `图标 + 地图名 · 距边界 Nm`，全域地图走原路名条。
+
+### 4. 环境与天气
+
+- `engine.js`：`_applyQuality()` 里 `fog = (ov.fog>0 ? ov.fog : q.fog) * (this.envFogMul || 1)`、`toneMappingExposure = (ov.exposure>0 ? ov.exposure : 0.95) * (this.envExpMul || 1)` —— 换画质档 / 参数台调雾 / 曝光后倍率仍生效。
+- **接入时机（重要）**：整座城市在 `main.js` 第 606 行 `buildCyberpunk(...)` 里写入赛博朋克黄昏氛围（紫红雾 0x2a1440 / 紫红日 0xff7a55 1.85 / 紫半球光 0.78 / 紫天穹顶 `cyber-sky` / 隐藏引擎 Sky / 曝光 1.06）—— 它在 `MapManager.attach` 之后执行，所以 `main.js` 在 `G.cyber = buildCyberpunk(...)` 之后再次调用 `MapManager.applyEnv(G, G.mapDef)` 覆盖为本图环境。
+- `MapManager.applyEnv(G, def)`：按 `theme.env` 设置 `eng.sunDir`（方位角 / 仰角）+ `sun.position`、`sun.color / intensity`、`hemi.color / groundColor / intensity`、`scene.fog.color`、`scene.environmentIntensity`、`envFogMul / envExpMul`，随后 `setQuality(eng.qualityKey)` 重算雾密度与曝光，并把阴影相机重新对准玩家。天空：**航天基地**隐藏 `cyber-sky`、显示引擎 Sky 并写入 `turbidity 13 / rayleigh 3.0 / mie 0.014 / sunPosition`、`scene.background = null`；**星港 / 雾隐岛**沿用 `cyber-sky` 夜空穹顶（自带星点）+ `background 0x05030e`；**霓虹城 · 全域** 恢复 cyberpunk 原版（雾 0x2a1440 / 日 0xff7a55 1.85 / 半球 0.78 / envInt 0.42 / 曝光 1.06 / `cyber-sky` 可见 / 引擎 Sky 隐藏 / 倍率 1）。
+- 天气粒子（`MapRuntime.makeWeather`）：`rain`（900 颗雨丝，CPU 档 162）与 `dust`（700 颗浮尘，CPU 档 126）用本地坐标 `Points` 围绕镜头循环（每帧 `pts.position = (cam.x, cam.y − 0.55H, cam.z)`，粒子在盒内下落 / 漂移 / 摇摆 / 回绕），`sizeAttenuation` 开启；带星空的战区（harbor / foghold）额外加 720 颗（CPU 260）`mapStars` 星点（`fog:false`、`frustumCulled:false`）。
+
+### 5. 联机地图同步（server.js）
+
+- 客户端 `join` 消息（首次进入 + `rejoin` 重进）携带 `map: G.mapDef.id`。
+- `Room.setMap(id)`：房间首个进房的人决定 `room.map`（校验在 `MAP_IDS = ['neon','harbor','space','foghold']` 内，非法值按 `neon`）；之后进房者 `map` 不一致 → 直接回 `{ t:'err', code:'map', msg:'🗺 房间「X」的地图是「A」，你选择的是「B」——无法加入。请先在主菜单地图里切到「A」再进房…' }` 且不入场（客户端 `net.on('err')` → `backToMenu(msg)` 显示在菜单错误行）。
+- 战区地图房间强制 `classic`（`setMode` 对 `tomb/trench` 一律回落 classic）；`welcomeMsg` 带 `map: room.map || 'neon'`；`/api/info` 房间列表带 `map`，客户端 LAN 房间行在非 neon 时追加 `· 🗺 星港` 之类地图短名；房间迁移（`movePlayer`）携带源房间地图，目标房间地图不同同样被拒。
+- 联机出生点无需改服务端坐标：服务器下发的 T / CT 出生点不在战区内时，客户端 `spawnAt` 包装自动改到战区对应队伍出生点。
+
+### 6. 存档
+
+- `save.js` `snapshot()` 增加 `rec.map`（单机存档绑定地图）；`main.js loadFromMenu` 读到地图不同的单机存档时，自动 `MapManager.select(rec.map)` + `location.reload()`，刷新后菜单提示「💾 存档来自地图 X：已切换地图并刷新，请再次点击继续游戏」。
+
+### 7. 测试与交付
+
+- 服务端地图锁测试（`/tmp/ws469.js`，Node ws 客户端连 `PORT=8231`）：A 以 `harbor` 进 `rm1` → `welcome.map='harbor'`；B 以 `space` 进 `rm1` → `err:map`「房间 rm1 的地图是星港 · 集装箱码头，你选择的是星河 · 航天基地」；C 以 `harbor` 进 `rm1` → 正常入场；E 以 `foghold` 进 `rm3` → welcome；G 以 `neon` 进 `rm5` → welcome ✅
+- 无头测试（`/home/user/v469/v469_map.py`，Chromium + SwiftShader，CPU 画质档，`?map=<id>` 深链进入，单张顺序运行）：
+  - **霓虹城 · 全域（默认，无参数）**：boot 74.4s / 就绪 183.1s，**0 pageerror / 0 console error**；版本 chip v4.69；菜单 4 个地图按钮 + 选中 `neon`；管理器面板可见 / 4 张卡片 / 4 张预览图非空（采样 568 点，176~293 色）；`mapDef.id=neon` 无战区组；出生点 (0, 23.5) 不变；环境 = cyberpunk 原版（雾 0x2a1440 · 密度 0.0052 · 日 0xff7a55 1.85 · 半球 0.78 · envInt 0.42）；`_locText` =「📍 朝阳路 × 明珠大道 · 内城」。
+  - **星港 · 集装箱码头**：boot 76.7s / 就绪 177.6s，**0 / 0**；`zone_harbor` 组存在；rt：posts 27 / signs 5 / tent 1 / sandbags 4 / flag 1 / lights 2 / crates 5 / cover 7 / vehicles 2；lootSpots(zone) 5 = 容器 5；载具 2 辆在运行（`vehRuntime 2`）；假人 6；战区工地 1 个；碰撞盒 29,261；出生 (64, 236) 在战区内（距中心 24.7m）；`constrainIsland` 把圆外 30m 的点推回到 106.6m（= 108 − 1.4 ✓）；`spawnAt(0,0,23.5)` → (64, 236) 在战区内；环境：fogMul 1.5 / expMul 1.35 / 雾密度 0.0078 / 雾色 0a1522 / 曝光 1.282 / 日 9fb4ff 0.9 / 半球 0.62 / envInt 0.34；`mapWeather_rain` 162 粒可见（CPU 档），`mapStars` 存在；`_locText` =「⚓ 星港 · 集装箱码头 · 距边界 83m」。
+  - **星河 · 航天基地**：boot 74.5s / 就绪 173.8s，**0 / 0**；rt：posts 22 / signs 4 / tent 1 / sandbags 4 / flag 1 / lights 2 / crates 5 / cover 6 / vehicles 2；容器 5；载具 2；假人 6；战区工地 1（F 提示「空地 · 星河 · 航天基地 · 战区工地：按 V 打开搭建菜单」）；碰撞盒 29,259；出生 (-18, -150) 距中心 62m（在战区内）；推回 124.6m；`spawnAt(0,0,23.5)` → (-18, -150)；环境：fogMul 1.15 / expMul 1.05 / 雾密度 0.00598 / 雾色 c98a55 / 曝光 0.997 / 日 ffa258 2.7 / 半球 0.55 / envInt 0.45 / Sky turbidity 13；`mapWeather_dust` 126 粒；`_locText` =「🚀 星河 · 航天基地 · 距边界 64m」。
+  - **雾隐岛 · 忘川镇**（环境微调后复测）：boot 73.6s / 就绪 163.9s，**0 / 0**；rt：posts 9 / signs 3 / tent 1 / sandbags 4 / flag 1 / lights 2 / crates 6 / cover 6 / vehicles 0；容器 6；载具 0；假人 6；战区工地 1；碰撞盒 29,258；出生 (1008, -292) 在战区内；推回 203.6m（= 205 − 1.4 ✓）；`spawnAt(0,0,23.5)` → (1008, -292)；环境：fogMul 2.0 / expMul 1.46 / 雾密度 0.0104 / 雾色 1a2433 / 曝光 1.387 / 日 b9c6ff 1.05 / 半球 0.8 / envInt 0.32；`mapWeather_rain` 162 粒；`mapStars` 存在；`_locText` =「🌫 雾隐岛 · 忘川镇 · 距边界 53m」。
+  - 四张地图均验证：`radarWrapped=true`（雷达战区虚线环）、版本 chip `v4.69`、管理面板 4 卡且当前图高亮、预览 canvas 全部非空。
+- 实拍 `v469-screenshots/`：menu_neon（主菜单 v4.69：地图选择条 4 键 + 描述 + 地图管理器按钮）· menu_{harbor,space,foghold}_panel（地图管理器面板：4 张卡片 / 预览图 / 当前图高亮 / 底部提示与按钮）· neon_01_city（霓虹城 · 全域 内城夜景与路名条）· harbor_01_base（星港指挥部：战区告示牌「星港 · 集装箱码头」+ 规则牌 + 帐篷 / 旗杆 / 灯柱 / 沙袋 / 雨夜）· harbor_02_wide（港区高空俯瞰：写字楼、塔吊与橙色虚线战区雷达环）· harbor_03_boundary（距边界 16m 的码头仓储区与细雨）· harbor_04_landmark（港务调度中心北侧，位置条「距边界 1m」+ 便利店招牌）· harbor_05_crate_vehicle（港区军需箱：可搜刮容器 + 发光标识 + 八角标记）· space_01_base（航天基地指挥部：橙色暮色天空 + 告示牌「星河 · 航天基地」+ 旗杆 + 假人 + 战区工地 F 提示）· space_02_wide（基地上空俯瞰：沙土地与一圈橙色警戒桩）· space_03_boundary（基地南侧：高架、天桥、树阵与黄昏街道）· space_05_crate_vehicle（厂区通道里的航天军需箱）· foghold_01_base（雾隐岛指挥部：告示牌「雾隐岛 · 忘川镇」+ 桥头检查站）· foghold_02_town（忘川镇屋顶与亮窗俯瞰）· foghold_03_boundary（从岛边界回看星港跨海大桥斜拉索）· foghold_04_crate（忘川镇军需箱）· foghold_05_abbey（雾中的潮汐修道院）
+- 版本号升 **4.69**：`server.js`（头注 + `VERSION`）· `package.json` · `package-lock.json` ×2 · `start.js` 兜底 · `electron/main.js`（头注 + `CLIENT_VER`）· `electron/preload.js` · `public/index.html`（ver-chip / footer / 关于当前版本）。
+- 打包：`CS3D-LAN-v4.69.zip` · `CS3D-Client-Windows-x64-v4.69.zip` · `CS3D-Client-Linux-x64-v4.69.zip`，并同步 GitHub `zyf375/CS3D` main。

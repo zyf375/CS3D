@@ -12,6 +12,7 @@
  *  - v4.22：CPU 极速渲染 —— engine.js detectGPU() 自动识别软件渲染并默认切到 cpu 画质档；新建 public/js/cpufast.js（Standard/Phong → Lambert 降级、点光限流 3 盏、扫描跳过不可见子树）；新建 public/js/fastworld.js（静态合批按 40m 格子烘成顶点色大网格 + 大地图三角按格拆块 + 角色远近 LOD 替身（远景单网格、原模型移出场景图）+ 动态刚体道具融成单网格 + 可破坏墙件碎后重烘 + 小物件组/可破坏件/上层楼体距离与视锥剔除）；main.js 主循环在 cpu 档对重逻辑分频（2/3 帧一次，累加 dt）；culling.js cpu 档关闭自适应分辨率**
  *  - v4.23：毒品 / 戒断系统 + 掺毒假药 + CT 补偿 —— status.js 新增 high_coke / high_meth / high_heroin / withdraw / nausea 与 DRUGS 表；items.js 新增可卡因 / 冰毒 / 海洛因 / 纳洛酮 / 掺毒止痛药（按阵营显示：T 识破 ⚠，CT 伪装成普通止痛药），T 产业楼室内加黑帮补给柜；player.js 毒瘾窗口 / 戒断到期（恶心 · 眩晕 · 掉血）· 复吸缓解 · CT 制式火力（伤害 +15% / 射速 +10% / 备弹 +40%）；copbuddy.js CT 城内警力支援（按 J 呼叫巡警跟班，最多 4 名）
  *  - v4.35：换弹动作与人物动作大升级 —— 第一人称新增 reloadanim.js（双臂持枪 + 按枪型分阶段换弹：步枪/狙击/冲锋枪/手枪抽匣→取新匣→推入→拍匣底→拉栓/套筒；霰弹逐发装填 + 泵动；RPG 装火箭弹；M79 折管装 40mm 榴弹；双持手枪下压交替；弹匣为真独立模型并从枪身弹出掉落；切枪旋转、冲刺倾枪、横移侧倾、蹲姿内收、落地缓冲）· 第三人称人物动作 2.0（remote.js _animateChar：基于位移速度的步态步频/摆腿/髋部起伏/躯干反向扭转/冲刺腾空摆臂，冲刺前倾、蹲姿、腾空/落地缓冲、换弹（flags bit5 左手摸匣→装匣→拉栓 + 枪身倾斜下压）、瞄准（bit6 双臂收拢）、开枪后坐 onShot()、转向侧倾、待机呼吸、头部随俯仰；server.js flags 掩码 0x3f→0x7f）
+ *  - v4.69：多地图系统 + 地图管理器（mapmgr.js，新建）—— 地图注册表 MAPS ×4：霓虹城 · 全域（默认完整世界）+ 星港 · 集装箱码头（战区圆 cx58 cz212 r108 · 夜港细雨 + 星空）/ 星河 · 航天基地（cx-22 cz-212 r126 · 暮色沙尘）/ 雾隐岛 · 忘川镇（cx1160 cz-300 r205 · 雾夜阴雨）；MapManager：主菜单地图选择条（#map-btns）+ 地图管理器面板（#map-mgr 卡片 / Canvas 2D 预览图 / 描述 / 特性 / meta）、localStorage(cs3d_map) + URL ?map= 深链；战区运行时 MapRuntime：圆形战区边界接入 map.constrainIsland 推回 + 贴边 HUD 提醒、出生点重定向（spawnAt 包装：单机 / 联机 / 死亡重生落点不在战区内时改用战区 T/CT 出生点）、战区指挥部（指挥帐篷 / 沙袋弧 / 军旗 / 照明灯柱 / 战区告示牌）、补给箱 push lootSpots、混凝土掩体（碰撞盒）、载具 push vehicleSpawns、训练假人改写 dummySpawns、战区工地 push lots、边界警戒桩 InstancedMesh + 四面「战区边界」牌；环境管线 engine.js envFogMul/envExpMul 乘入雾密度与曝光 + applyEnv（太阳方向 / 颜色 / 强度 / 天空 turbidity·rayleigh·mie / 半球光 / 雾色 / environmentIntensity）；天气粒子（雨 / 浮尘跟随镜头）+ 星空 Points；雷达橙色虚线战区环 + 位置条显示地图名与距边界；联机：join 携带 map、房间首人决定 room.map（Room.setMap），不一致 err code=map 拒绝入场，welcome / /api/lan 列表带 map；寻墓 / 阵地战 / 剧情 / 任务只在霓虹城 · 全域；单机存档保存 rec.map，读档地图不同自动切图刷新
  *  - v4.68：公共服务建筑群 1.0（civicpro.js，新建）—— ① 滨海实验学校（x 27..85, z 372..408）：可进入教学楼（6 间功能教室：初一(1)班/初一(2)班/初二(1)班/科学实验室/计算机教室/教师办公室兼广播室，隔墙 + 门洞 + 黑板 + 课桌椅 + 讲台 + 实验台 + 计算机 + 广播设备 + 走廊图书角/直饮水机/公告栏/荣誉柜）+ 校园（校门 + 门柱伸缩门 + 校名石 + 门卫室 + 砖柱铁艺围墙 + 升旗台国旗 + 篮球半场篮架 + 乒乓球台×2 + 绿化路灯宣传栏），讲台按 F 随堂测验（答对 +学识 +课堂笔记）、实验台做实验、计算机教室上机领题单、广播台播校园广播、升旗台升旗、篮球架投篮、直饮水机喝水、导览牌看平面图；② 星城市民图书馆（x -116..-84, z 117..139，门朝北）：借阅台 + 自助借还机 + 8 组书架 + 阅览长桌×2 + 馆藏检索终端 + 报刊架，按 F 借阅 10 本书目（读完打卡 +学识 +读书笔记）、OPAC 查馆藏下载电子资料、阅览桌静心阅读 +8HP、报刊架看头条；③ 城市公用电话亭 ×10：按 F 摘机进入拨号盘（LCD 屏/12 键/退格/挂断/号码簿），可拨 110 报警（自首消通缉）/120 急救（+25HP）/119/122/114 查号/12117 报时/62008888 实验学校总机/62001140 市图书馆/5566 星城快餐外卖（$15，10 秒后送到电话亭 +30HP）/12345 市民热线，市话 $0.5/次；共 26 个交互点、10 个交互种类、39 块牌面、+488 碰撞盒
  *  - v4.67：市政基础设施写实化 1.0（infrapro.js，新建）—— ① 星港跨海大桥：双索面实体钢管斜拉索（每塔每侧 2 排 × 12 根 = 96 根）+ 桥面索导管 / 塔端锚箱；混凝土索塔包覆（模板带 / 塔冠 / 避雷针 / 航空障碍灯 / 竖向轮廓灯 / 横梁检修栏杆）；桥面中央分隔带（混凝土护栏 + 防眩板 + 轮廓标）、两侧波形梁护栏（立柱 + 双波形梁 + 反光片）、伸缩缝、反光道钉、排水口、钢箱梁竖向加劲肋 / 桥底纵肋 / 两侧检修走道、塔基承台 + 防撞护舷、引桥挡土墙 / 引桥墩 / 桥台、入桥与出桥门架式绿底方向标志牌；② 滨海高架快速路：分段 T 梁（5 道纵梁）+ 盖梁端头、伸缩缝、桥侧集水管 + 墩柱落水管、四端出入口方向门架、盖梁桥铭牌；③ 9 座人行天桥：双面桥名铭牌 + 桥底限高牌；④ 6 座地铁 / 地下街入口：屋顶双面灯箱冠 + 顶棚检修爬梯；⑤ 雾隐岛桥头检查站：大跨钢桁雨棚 + 照灯阵 + 收费岛 ×2 + 栏杆机 + 车道绿灯 + 减速带 + 第二收费亭 + 停车检查门架牌
  *  - v4.66：行业楼群 2.0 + 城市布局 7.0 + 机场 2.0 —— ① T 组织产业 8 → 14 个行业（indbuilding.js / terror.js 新增 6 种专属产业楼：赤铁拆解场 scrap / 熔炉铸造厂 foundry / 金龙地下赌场 casino / 无影黑诊所 clinic / 黑讯中继站 relay / 青藤温室种植场 grow，各自专属屋顶造型 + 室内陈设 + 碰撞 + 掉落，全岛 14 处据点自动选址，机场用地不再落点）；② 城市布局 7.0（citylayout7.js，main.js 在布局 6.0 后调用）—— 复用净空校验在建成区缝隙里按尺寸降级选址：4 座社区篮球半场（15×9m 场地 + 场线 + 双篮架 + 三面围网 + 长椅灯柱）、6 处社区健身角（橡胶垫 + 漫步机 / 单杠 / 太极揉推轮 / 拉伸架）、7 座便民服务亭 + 快递柜（临街），全部登记碰撞盒与雷达矩形；③ 机场 2.0（expansion.js 临空经济区）—— 跑道边灯 / 中线灯 / 阈值绿红灯 / 滑行道蓝色引导灯 / PAPI 四灯 / 风向袋 / 4 根停机坪高杆灯（全部合并几何）、第二架静态客机（142,-326）、可进入「机场消防站 ARFF（184..232,-336..-314）」+ 2 辆消防车 + 消防员 NPC + 搜刮点、航站楼 T1 新增安检通道 ×2 / 门式安检机 / 免税货架 / 候机咖啡吧与更多搜刮点 NPC、航站楼前广场新增出租车候客区招牌 / 长椅 / 行道树 / 静态出租车
@@ -109,7 +110,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { LanDiscovery, lanIPs, lanInfos, lanBroadcasts } = require('./lan-discovery');
 
-const VERSION = '4.68';
+const VERSION = '4.69';
 const PORT = parseInt(process.env.PORT || '8090', 10);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const TICK_MS = 50;               // 20Hz 逻辑帧
@@ -342,6 +343,8 @@ const TRENCH_FLAG = {
   scoreMoney: 150,       // 每次夺旗交付奖励军费
 };
 const TB_KIND_CN = { hq: '指挥所', wire: '铁丝网拒马', hesco: 'HESCO 防爆墙', barrier: '钢铁路障', dragon: '龙牙反坦克锥', bunker: '混凝土碉堡', sentry: '前沿哨卡', tower: '瞭望哨塔', radar: '战场雷达站', ammo: '弹药补给箱', med: '野战急救站', shop: '野战商店', spawn: '前线复活点' };
+const MAP_IDS = ['neon', 'harbor', 'space', 'foghold'];   // v4.69：地图注册表（与 public/js/mapmgr.js 保持一致）
+const MAP_NAMES = { neon: '霓虹城 · 全域', harbor: '星港 · 集装箱码头', space: '星河 · 航天基地', foghold: '雾隐岛 · 忘川镇' };
 function modeName(m) { return m === 'tomb' ? '寻墓模式' : m === 'trench' ? '阵地战' : '经典团战'; }
 
 const MIME = {
@@ -393,6 +396,7 @@ class Room {
     this.seats = new Map();
     // v2.6：玩法模式（房间模式由第一个进房的人选择；之后进同一个房间的人沿用）
     this.mode = null;            // classic | tomb | trench（null = 还没人进过这个房间）
+    this.map = null;             // v4.69：房间地图 id（neon | harbor | space | foghold）—— 第一个进房的人决定，其他玩家必须一致
     this.relics = new Map();     // 寻墓：id -> { id, name, x, y, z, state:'idle'|'carried'|'done', by, byName, team, home:{x,y,z} }
     this.tombScore = { T: 0, CT: 0 };
     this.tb = new Map();         // 阵地战：id -> { id, kind:'hq'|'shop'|'spawn', team, x, z, yaw, hp, max, alive, by, name }
@@ -488,10 +492,17 @@ class Room {
 
   /* ───────────── v2.6：模式初始化 / 重置 ───────────── */
 
+  setMap(id) {   // v4.69：房间地图 —— 首个进房者决定，后来者必须一致；返回是否一致
+    if (MAP_IDS.indexOf(id) < 0) id = 'neon';
+    if (!this.map) { this.map = id; console.log(`[room ${this.id}] 地图：${MAP_NAMES[id] || id}（${id}）`); }
+    return this.map === id;
+  }
+
   setMode(mode) {
     if (MP_MODES.indexOf(mode) < 0) mode = 'classic';
-    if (this.mode) return;
+    if (this.mode) { if (this.map && this.map !== 'neon' && (this.mode === 'tomb' || this.mode === 'trench')) this.mode = 'classic'; return; }   // v4.69：战区地图只跑经典团战
     this.mode = mode;
+    if (this.map && this.map !== 'neon' && (mode === 'tomb' || mode === 'trench')) { this.mode = 'classic'; return; }
     if (mode === 'tomb') this.resetRelics();
     if (mode === 'trench') { this.buildTrenchBase(true); this.resetFlags(); }   // v4.65：阵地战同时初始化双方阵地旗
     console.log(`[room ${this.id}] 玩法模式：${modeName(mode)}`);
@@ -1067,6 +1078,7 @@ function welcomeMsg(room, p, extra) {
   const mode = room.mode || 'classic';
   return Object.assign({
     t: 'welcome', id: p.id, room: room.id, team: p.team, name: p.name, role: p.role,
+    map: room.map || 'neon',                                        // v4.69：房间地图
     resumed: false, seat: null,
     net: { p2p: true, rtc: true, seatTtl: SEAT_TTL, p2pVer: 2, snapHz: 10, hbMs: HEARTBEAT_MS },   // v3.2 网络层能力宣告 · v4.24 加 P2P 协议版本 / 快照频率 / 心跳
     charms: Array.isArray(p.charms) ? p.charms : [],                // v3.5：本人佩戴的徽章（进房 / 续接时恢复）
@@ -1117,6 +1129,17 @@ function normIp(addr) {
 
 function handleJoin(ws, msg) {
   const room = getRoom(msg.room);
+  // v4.69：房间地图 —— 第一个进房的人决定；地图不一致直接拒绝入场（客户端 err → 返回主菜单并提示）
+  {
+    const want = MAP_IDS.indexOf(msg.map) >= 0 ? msg.map : 'neon';
+    if (!room.setMap(want)) {
+      const cur = room.map, curName = MAP_NAMES[cur] || cur, wantName = MAP_NAMES[want] || want;
+      const pmsg = `🗺 房间「${room.id}」的地图是「${curName}」，你选择的是「${wantName}」——无法加入。请先在主菜单「地图」里切到「${curName}」（可在地图管理器里点选）再进房，或换个房间号 / 让房主换图。`;
+      try { if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'err', code: 'map', msg: pmsg, room: room.id, roomMap: cur, yourMap: want })); } catch (e) {}
+      console.log(`[room ${room.id}] ✖ 拒绝 ${sanitizeName(msg.name || '?')}：地图不一致（房间 ${cur} / 玩家 ${want}）`);
+      return;
+    }
+  }
   // v2.6：房间玩法模式 —— 第一个进房的人决定（classic / tomb / trench）；后来的人沿用房间已有模式
   room.setMode(msg.mode);
   const ip = ws.ip || normIp(ws._socket && ws._socket.remoteAddress);
@@ -1237,7 +1260,7 @@ function movePlayer(room, p, targetId, byWho) {
   const to = cleanRoomId(targetId);
   if (!targetId || to === room.id) { room.send(p, { t: 'sys', text: `已经在房间「${room.id}」了（用法：/room 新房间号）` }); return false; }
   const ws = p.ws;
-  const info = { name: p.name, team: p.team, role: p.role, mode: room.mode, spec: !!p.spec };
+  const info = { name: p.name, team: p.team, role: p.role, mode: room.mode, spec: !!p.spec, map: room.map || 'neon' };
   room.saveSeat(p);
   room.players.delete(p.id);
   room.releaseVehicles(p.id);
@@ -1249,7 +1272,7 @@ function movePlayer(room, p, targetId, byWho) {
   ws.roomId = ''; ws.playerId = '';
   console.log(`[room ${room.id}] ➜ ${p.name} 被${byWho || '服务器'}移到房间「${to}」`);
   // 新房间按全新入场处理（fresh:true 不吃旧席位），保留原名字 / 阵营 / 职业 / 玩法模式
-  handleJoin(ws, { room: to, name: info.name, team: info.team === 'SPEC' ? undefined : info.team, role: info.role, mode: info.mode, fresh: true, movedFrom: room.id, spec: info.spec });
+  handleJoin(ws, { room: to, name: info.name, team: info.team === 'SPEC' ? undefined : info.team, role: info.role, mode: info.mode, map: info.map, fresh: true, movedFrom: room.id, spec: info.spec });
   roomsChanged();
   return true;
 }
@@ -2102,7 +2125,7 @@ const server = http.createServer((req, res) => {
     const body = JSON.stringify({ ips: lanIPs(), port: PORT, version: VERSION, platform: process.platform, arch: process.arch, broadcasts: lanBroadcasts(),
       lan: { nodeId: NODE_ID, name: NODE_NAME, udpPort: lan.udpPort, discovery: !!lan.sock },
       feature: { p2p: true, rtc: true, p2pVer: 2, seatResume: IP_SEAT_RESUME, seatTtl: SEAT_TTL, roomMove: ROOM_MOVE_ENABLED, spec: true, lanDiscovery: true, snapHz: 10, hbMs: HEARTBEAT_MS },
-      rooms: [...rooms.values()].map(r => ({ id: r.id, players: r.humanCount(), specs: r.specCount(), phase: r.phase, round: r.round, mode: r.mode || 'classic', seats: r.seats.size, names: [...r.players.values()].filter(x => !x.spec).map(p => p.name) })), time: Date.now() });
+      rooms: [...rooms.values()].map(r => ({ id: r.id, players: r.humanCount(), specs: r.specCount(), phase: r.phase, round: r.round, mode: r.mode || 'classic', map: r.map || 'neon', seats: r.seats.size, names: [...r.players.values()].filter(x => !x.spec).map(p => p.name) })), time: Date.now() });
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end(body);
   }
