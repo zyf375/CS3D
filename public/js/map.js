@@ -23,6 +23,7 @@ import { buildMunicipal } from './municipal.js';
 import { buildSkybridges } from './skybridge.js';   // v4.55：天桥网络 + 交通系统 2.0（信号灯 / 绿波带 / AI 车流；roadNet 已就绪）
 import { buildCityscape } from './cityscape.js';   // v4.56：城市布局 5.0 —— 街景秩序与路名导视（路名牌 / 指路牌 / 中央隔离护栏 / 地面导向箭头）
 import { buildInfraPro } from './infrapro.js';   // v4.67：市政基础设施写实化 1.0（跨海大桥 / 高架 / 天桥 / 地铁口 / 桥头检查站）
+import { buildCivicPro } from './civicpro.js';   // v4.68：公共服务建筑群 1.0（滨海实验学校 / 星城市民图书馆 / 公用电话亭×10）
 import { buildRoomDress } from './roomdress.js';   // v4.57：全城房间陈设 2.0 —— 每间房再见缝插针摆满功能件 + 可搜刮容器 + 地毯/挂钟
 
 const MAT_RESIST = { brick: 1.0, wood: 0.55, metal: 1.6, concrete: 1.2, container: 1.45, sand: 0.9, glass: 0.35 };
@@ -158,6 +159,7 @@ export class GameMap {
     this.skybridge = buildSkybridges(this);   // v4.55：天桥网络 + 交通系统 2.0（信号灯 / 绿波带 / AI 车流；roadNet 已就绪）
     this.cityscape = buildCityscape(this);   // v4.56：城市布局 5.0 —— 路名牌 / 指路牌 / 中央隔离护栏 / 地面导向箭头（需在 skybridge 之后：读取 45 个信号路口）
     this.infrapro = buildInfraPro(this);     // v4.67：市政基础设施写实化 1.0（需在 bridge / elevated / skybridge 之后）
+    this.civic = buildCivicPro(this);        // v4.68：公共服务建筑群 1.0（学校 / 图书馆 / 电话亭；需在全部建筑碰撞盒就绪后、房间陈设之前）
     this.roomdress = buildRoomDress(this);   // v4.57：全城房间陈设 2.0（塔楼 / 医院 / 市政 每间房补功能件 + 可搜刮容器；需在全部建筑碰撞盒与 lootSpots 就绪之后）
     this._clearHoleObstacles();      // v4.47：清掉压在 6 个地下入口楼梯井上的路灯/杂物/碰撞盒（否则会挡住下地阶梯）   // v4.26：城市布局 3.0 —— 中环新城 6 组团（广场 + 新式楼宇，自动避开既有建筑 / 道路 / 海岸）
     this._finalizeWindows();         // v3.8：全部建筑的窗框 / 玻璃实例合批（InstancedMesh），并把玻璃可破坏件绑定到实例
