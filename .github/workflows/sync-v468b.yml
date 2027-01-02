@@ -1,0 +1,40 @@
+name: sync-v468b
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-v468b.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Pull v4.68 LAN package (booth fix) and commit to main
+        shell: bash
+        run: |
+          set -euxo pipefail
+          rm -f /tmp/cs3d.zip
+          ok=0
+          for i in $(seq 1 30); do
+            if curl -fL --retry 3 --retry-delay 2 --retry-all-errors --connect-timeout 30 --max-time 600 -C - -o /tmp/cs3d.zip "https://aka.doubaocdn.com/s/QQXp5pUGgS"; then ok=1; break; fi
+            echo "download attempt $i failed, size=$(stat -c %s /tmp/cs3d.zip 2>/dev/null || echo 0)"
+            sleep 3
+          done
+          test "$ok" = "1"
+          ls -la /tmp/cs3d.zip
+          unzip -tq /tmp/cs3d.zip | tail -1
+          rm -rf /tmp/x && mkdir -p /tmp/x
+          unzip -q /tmp/cs3d.zip -d /tmp/x
+          ls /tmp/x | head -20
+          cd "$GITHUB_WORKSPACE"
+          rsync -a --delete --exclude '.git' --exclude '.github' /tmp/x/ ./
+          grep -c "addPt(id, 'phone', '公用电话亭', 0, 0.15, { F" public/js/civicpro.js
+          git rm -q --ignore-unmatch .github/workflows/sync-v468.yml .github/workflows/sync-v468b.yml
+          git config user.name cs3d-sync-bot
+          git config user.email cs3d-sync-bot@users.noreply.github.com
+          git add -A
+          git commit -m "v4.68 公共服务建筑群 1.0 修订：电话亭交互点坐标修复（滨海实验学校 / 星城市民图书馆 / 公用电话亭×10）"
+          git push origin HEAD:main || (git pull --rebase origin main && git push origin HEAD:main)
