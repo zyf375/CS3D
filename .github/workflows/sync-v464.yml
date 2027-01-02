@@ -1,0 +1,32 @@
+name: sync-v464
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sync-v464.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download LAN zip
+        run: |
+          curl -fL -o /tmp/cs3d.zip 'https://aka.doubaocdn.com/s/5wfcQvUdqK'
+          rm -rf /tmp/x && mkdir -p /tmp/x && cd /tmp/x && unzip -q /tmp/cs3d.zip
+          ls -la /tmp/x | head
+      - name: Rsync and push
+        run: |
+          rsync -a --delete --exclude '.git' --exclude '.github' /tmp/x/ ./
+          git config user.name 'cs3d-sync'
+          git config user.email 'sync@users.noreply.github.com'
+          git add -A
+          git commit -m 'v4.64 玩家搭建系统 3.0: 阵型预设 T / 滚轮点击选蓝图 / 自建掩体随存档保存恢复' || echo 'nothing to commit'
+          git push
+      - name: Remove this workflow
+        run: |
+          git rm -q .github/workflows/sync-v464.yml
+          git commit -m 'chore: remove one-shot sync workflow' || true
+          git push
