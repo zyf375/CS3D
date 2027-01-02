@@ -16,7 +16,7 @@ import * as THREE from 'three';
 import { extraSDF } from './bridge.js';
 import TerrainPro, { TERRAIN_VERSION } from './terrainpro.js';   // v4.70：新地图地形系统 2.0（高台 / 台地 / 沙丘 / 积水洼 / 木栈道 / 乱石滩 / 地表贴花）
 
-export const MAP_VERSION = '4.70';
+export const MAP_VERSION = '4.71';
 const LS_KEY = 'cs3d_map';
 
 /* ══════════════════════════════ 地图注册表 ══════════════════════════════ */
@@ -31,8 +31,8 @@ export const MAPS = [
   },
   {
     id: 'harbor', name: '星港 · 集装箱码头', sub: 'HARBOR WARZONE', icon: '⚓', tag: '新地图 · 战区', kind: 'zone',
-    desc: '港区 216m 圆形战区：七排集装箱堆场与两座塔吊、港务调度中心、港区加油站、码头仓库。入夜细雨，霓虹倒映在湿漉的码头上；战区指挥部设在堆场中路的空地。',
-    features: ['潮汐装卸高台（双侧斜坡可登）· 防波堤乱石堆 · 雨夜积水洼', '集装箱堆场迷宫（可翻越 / 可作掩体）· 塔吊 · 港务调度中心 · 加油站', '夜港细雨 + 星空 + 战区补给 5 处 + 2 辆载具'],
+    desc: '港区 216m 圆形战区：七排集装箱堆场与两座塔吊、港务调度中心、港务货运站·冷链仓库（可进入）、港区加油站。入夜细雨，霓虹倒映在湿漉的码头上；战区指挥部设在堆场中路的空地。',
+    features: ['潮汐装卸高台（双侧斜坡可登）· 防波堤乱石堆 · 雨夜积水洼', '集装箱堆场迷宫（可翻越 / 可作掩体）· 塔吊 · 港务调度中心（调度大屏 / 沙盘 / 终端）· 加油站', 'v4.71 可进入建筑：港务货运站·冷链仓库（货检大厅 + -18℃ 冷藏库）· 调度终端 / 冷链温控台', '夜港细雨 + 星空 + 战区补给 5 处 + 2 辆载具'],
     meta: { size: '直径 216 m', weather: '夜 · 细雨', time: '深夜', terrain: '装卸高台 · 防波堤乱石 · 积水洼' },
     theme: {
       accent: '#ffb648', bg: ['#08111f', '#16324a'], stars: true,
@@ -63,13 +63,13 @@ export const MAPS = [
     landmarks: [
       { x: 53, z: 140, w: 50, d: 30, n: '港务调度中心' }, { x: 78, z: 176, w: 84, d: 22, n: '集装箱堆场' },
       { x: 78, z: 264, w: 72, d: 24, n: '南堆场' }, { x: 111, z: 138, w: 26, d: 16, n: '港区加油站' },
-      { x: -98, z: 240, w: 84, d: 54, n: '码头仓库' }, { x: 52, z: 278, w: 8, d: 8, n: '塔吊' }, { x: 100, z: 278, w: 8, d: 8, n: '塔吊' },
+      { x: -32, z: 229, w: 26, d: 18, n: '港务货运站·冷链仓库' }, { x: 52, z: 278, w: 8, d: 8, n: '塔吊' }, { x: 100, z: 278, w: 8, d: 8, n: '塔吊' },
     ],
   },
   {
     id: 'space', name: '星河 · 航天基地', sub: 'AEROSPACE BASE WARZONE', icon: '🚀', tag: '新地图 · 战区', kind: 'zone',
     desc: '航天基地 250m 圆形战区：74m 总装测试厂房、发射台火箭与发射塔、推进剂储罐区、指挥控制中心、航天科普馆。暮色发射日，橙色沙尘笼罩发射坪。',
-    features: ['红岩台地（245m 高 · 双斜坡可登）· 东西沙丘 · 陨石坑缘', '火箭发射台 · 总装厂房（可进入）· 燃料储罐区 · 指挥中心 · 科普馆', '暮色沙尘 + 受光橙色天穹 + 战区补给 5 处 + 2 辆载具'],
+    features: ['红岩台地（245m 高 · 双斜坡可登）· 东西沙丘 · 陨石坑缘', '火箭发射台 · 总装测试厂房（芯级模型 / 总装检测终端）· 燃料储罐区 · 指挥控制中心（主控大屏 / 任务终端）· 科普馆（返回舱 / 火箭 / 航天服 / 导览屏）· 安检岗', '暮色沙尘 + 受光橙色天穹 + 战区补给 5 处 + 2 辆载具'],
     meta: { size: '直径 250 m', weather: '暮色 · 沙尘', time: '黄昏', terrain: '红岩台地 · 沙丘 · 陨石坑' },
     theme: {
       accent: '#ff7a45', bg: ['#2b1608', '#7a3a12'], stars: false,
@@ -106,7 +106,7 @@ export const MAPS = [
   {
     id: 'foghold', name: '雾隐岛 · 忘川镇', sub: 'FOGHOLD ISLE WARZONE', icon: '🌫', tag: '新地图 · 战区', kind: 'zone',
     desc: '跨海大桥彼岸的雾隐岛 410m 圆形战区：桥头检查站、忘川渔镇、潮汐修道院、沉没档案馆、试炼竞技场与观星台。雾夜阴雨，海雾压城。',
-    features: ['忘川北丘 / 南岸草丘（双层草丘 · 斜坡可登）· 礁石群', '沼泽水塘 + 架空木栈道（可走）· 忘川镇 · 修道院 · 档案馆 · 观星台', '雾夜浓雾 + 阴雨 + 战区补给 6 处（岛上无公路，无载具）'],
+    features: ['忘川北丘 / 南岸草丘（双层草丘 · 斜坡可登）· 礁石群', '沼泽水塘 + 架空木栈道（可走）· 忘川镇 · 修道院 · 档案馆 · 观星台', 'v4.71 可进入建筑：忘川镇 6 间民居（酒馆 / 渔具铺 / 渔夫家 / 守夜人小屋 / 杂货铺 / 渔市仓）· 潮汐修道院主堂 · 沉没档案馆 · 检查站岗亭', '雾夜浓雾 + 阴雨 + 战区补给 6 处（岛上无公路，无载具）'],
     meta: { size: '直径 410 m', weather: '雾夜 · 阴雨', time: '深夜', terrain: '双层草丘 · 沼泽木栈道 · 礁石群' },
     theme: {
       accent: '#a98bff', bg: ['#0a0d1c', '#1f2440'], stars: true,
@@ -193,6 +193,9 @@ export const MapManager = {
       const tr = G.map && G.map.terrainRt;
       out.terrain = (tr && tr.stats) ? tr.stats : null;
     }
+    // v4.71：新地图可进入建筑 + 交互终端（雾隐岛 / 星港 / 航天；任意地图都可查询）
+    const zb = G && G.map && G.map.zbData;
+    if (zb) out.zb = { stats: zb.stats, buildings: zb.buildings.map(b => ({ id: b.id, name: b.name, zone: b.zone, x0: b.x0, z0: b.z0, x1: b.x1, z1: b.z1, door: b.door, inside: b.inside, cold: b.cold || null, coldInside: b.coldInside || null })), points: zb.points.map(p => ({ id: p.id, name: p.name, x: p.x, z: p.z, r: p.r, zone: p.zone })) };
     return out;
   },
 

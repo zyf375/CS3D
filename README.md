@@ -6506,3 +6506,82 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 
 - 版本号升 **4.70**：`server.js`（头注 + `VERSION`）· `package.json`（4.70.0 + description）· `package-lock.json` ×2 · `start.js` 兜底 · `electron/main.js`（头注 + `CLIENT_VER`）· `electron/preload.js` · `public/index.html`（ver-chip / footer / 关于当前版本段）· `public/js/mapmgr.js`（`MAP_VERSION` + 头注）· 新模块 `terrainpro.js`（`TERRAIN_VERSION`）。
 - 打包：`CS3D-LAN-v4.70.zip` · `CS3D-Client-Windows-x64-v4.70.zip` · `CS3D-Client-Linux-x64-v4.70.zip`，同步 GitHub `zyf375/CS3D` main 并核验。
+
+## 九十九、v4.71 新地图可进入建筑（三张战区地图建筑室内化 · F 键交互终端 ZoneBldSystem）
+
+> 一句话：v4.69 的「实心方块建筑」在 v4.70 加了地形之后，这一版把它们真正「挖空」了 —— 雾隐岛 10 栋实心屋全部改成有门 / 有室内陈设 / 有灯光 / 有战利品 / 有 NPC 的可进入建筑，星港新建可进入的「港务货运站 · 冷链仓库」并升级港务调度中心与加油站，航天基地 4 栋既有建筑室内全部翻新，另加 8 个按 F 使用的交互终端（终端简报 / 馆藏检索 / 休息回血 / 科普讲解）。
+
+### 1. 新模块 `public/js/zonebld.js`（约 960 行，ES module，程序化贴图零外部资源）
+
+- 导出 `ZONEBLD_VERSION = '4.71'`、`buildFogholdGate` / `buildFogholdTown` / `buildFogholdAbbey` / `buildFogholdArchive` / `buildZoneBld(map)`、`class ZoneBldSystem`。
+- **基础设施**：
+  - `zbData(map)` → `map.zbData = { buildings, points, stats }`（建筑清单 / 交互点清单 / 统计）。`mapmgr.js` 的 `info(G)` 末尾追加 `zb` 字段（单机 `?map=` 深链也会输出）。
+  - 程序化 Canvas 贴图：`signTex`（发光招牌：门楣 / 门牌 / 馆名牌）、`screenTex(map, kind)`（终端屏幕：`port` 港务调度图 / `cold` 冷链温控 / `vab` 总装检测 / `mcc` 航天任务 / `museum` 科普导览 / `archive` 馆藏检索 / `*` 星空），结果按 `map._zbTex` 缓存复用。
+  - 建造工具箱 `KIT(map, group)`：`box(x0,x1,y0,y1,z0,z1,mat,collide,cmat)`（轴对齐实体 + 可选 `map.addBox` 碰撞）、`cyl` / `sphere` / `plane(x,y,z,w,h,rotY,rotX,mat)`、`sign(text, sub, color, x, y, z, rotY, w, h)`、`glow(x,y,z,w,h,rotY,color,tex)`（自发光面板）、`light(x,y,z,color,int,dist)`（点光）、`wall(axis, fixed, t, a0, a1, y0, y1, mat, gaps, lintelMat, gapH)`（按「洞口数组」自动切段的墙：`axis='x'` 表示沿 x 方向、z=fixed 的墙，`axis='z'` 表示沿 z 方向、x=fixed 的墙；`gapH>0` 时洞口上方补过梁）、`ceilingTubes(x0,x1,z0,z1,y,nx,nz,color)`（吸顶灯带阵列，转调 `P.ceilingTubes`）。
+  - 家具库 `P`（全部带碰撞/合法材质）：`bed / table / stool / barrel / crate / shelf(x,z,w,d,h,rot,color,items) / counter(x0,x1,z0,z1,h,body,top) / bench / deskPC(x,z,rot,monColor) / lamp(x,y,z,color,lit,int,dist) / ceilingTubes / netRack(x,z,rot,w) / suit(x,z)`。
+- **新增交互系统 `class ZoneBldSystem`（`G.zonebld`）**：
+
+| 能力 | 实现 |
+|---|---|
+| 就近提示 | `update(dt)` 自计时，遍历 `zbData.points`（水平半径 `r` 内且高度差 < 2.4m）→ `promptText()` 返回「按 F 使用 {icon} {name}」，冷却中显示剩余秒数 |
+| 打开面板 | `tryUse()` → `#zb-ov.show` + `.zb-card`（`_ensureDom()` 首次注入 `#zb-style` 样式）；面板含屏幕预览 `.zb-scr img`（`screenTex.image.src` 程序化屏幕图）、说明行 `.zb-lines`、结果提示 `.zb-msg`、按钮 `[data-act="do"]` / `[data-act="close"]` |
+| 按键 | `handleKey(e)`：`Esc` 关闭；`Enter` / `F` 直接触发动作；关闭后 `onClose` 回调（`main.js` 重新锁定鼠标） |
+| 动作类型 | `doc`（文档：`items.inv.add('doc_folder',1)`，带 `once` 已领取校验，返回 `{added,left}`，统计 `stats.docs++`）· `heal`（回血：`p.applyHeal` 或直接改 `p.hp`；带 `cost` 时检查现金；战斗外满血且带 `cost` 不扣钱，提示「生命值已满 · 省下 $N」）· `study`（学识 +1）· `pick`（循环切换文本摘录）· `cd`（冷却记录，重复触发提示「⏳ 请 N 秒后再来」） |
+| 接线（`main.js` 9 处） | `G.zonebld = new ZoneBldSystem(G)`（在 `G.civic` 之前）；`onClose` 恢复鼠标锁定；`overlayOpen()` 计入 `zonebld.isOpen`；提示清空条件、`handleKey`、F 键 `tryUse()`、`promptText`、`update(dt)` 均在 `civic` 之前接入 |
+
+### 2. 雾隐岛 · 忘川镇（10 栋实心建筑全部空心化）
+
+| 建筑 | 位置 / 尺寸 | 门 | 室内陈设 · 灯光 · 人物 · 战利品 · 交互 |
+|---|---|---|---|
+| 检查站岗亭 `fg_gate` | 原 `x 992.5..997.5, z -254.8..-250.2` | 西门 `z=-252.6`（宽 1.3）+ 南窗洞 | 登记台 / 电台 / 储物柜 / 边检员 NPC / 2 处战利品 / 门楣招牌 |
+| 潮汐渔夫的家 `fg_house_fisher` | (1022, -226) · 10×8 · h5.4 | 东门 `z=-226.4` | 空心屋 `hollowHouse`：床 / 桌 / 凳 / 桶 / 货架 / 吊灯 / 暖光窗 |
+| 忘川酒馆 `fg_house_inn` | (1036, -208) · 9×9 · h6.2 | 北门 `x=1036` | 吧台 `counter`（x 1037.6..1039.0）+ 酒柜货架 + 老板「老陈」NPC + 交互点 **`zb_fg_inn`**（x 1036.3, z -206.4, r2.1：喝一碗忘川鱼汤 $3 · +18 HP · cd45） |
+| 忘川渔具铺 `fg_house_tackle` | (1056, -216) · 11×8 · h5.0 | 北门 | 货架 / 渔网 / 木桶 / 柜台 / 老板「阿海」NPC |
+| 守夜人的小屋 `fg_house_warden` | (1060, -236) · 8×8 · h6.8 | 西门 `z=-236` | 床 / 桌 / 壁灯 / 守夜人「老钟」NPC |
+| 忘川杂货铺 `fg_house_store` | (1020, -206) · 8×7 · h4.6 | 东门 `z=-206` | 多组货架 + 柜台 + 掌柜「三婶」NPC |
+| 忘川渔市仓 `fg_house_market` | (1042, -240) · 12×7 · h6.0 平顶 | 南门 `x=1042` | 鱼摊 / 冰台 / 木桶 / 吊灯 / 鱼贩「阿浪」NPC |
+| 潮汐修道院主堂 `fg_abbey` | x 1105..1131, z -401..-383 | 西门 `z=-392`（宽2.3）· 东门 `z=-388`（宽2.1） | 列柱 ×4、长椅左右各 4 排、祭坛 + 踏步台（y0.16）、彩窗 + 外立面暖光窗、双吊灯、4 处战利品、执事「莫里斯」NPC、交互点 **`zb_fg_abbey`**（祭坛烛台 x 1116.1, z -396.3, y0.16, r2.1：点烛祈祷 +10 HP · cd60）。女儿墙 / 前石阶 / 钟楼 / 屋顶祭坛 / 地宫仍由 `bridge.js` 保留 |
+| 沉没档案馆 `fg_archive` | x 1247..1269, z -240..-224 · h9.5 | 南门 `x=1258`（宽3.2）· 西门 `z=-236.2`（宽2.0） | 西排书架 ×3、东排书架 ×4、中排书架 ×2、阅览桌 ×2、半沉水面（透明平面 8.5×7.0）、馆藏检索台 `counter` + `screen 'archive'` + 大屏、5 处战利品、馆员「柏舟」与抄写员「阿澄」NPC、交互点 **`zb_fg_archive`**（检索台 x 1260.2, z -226.2, r2.2：首次下载「沉没档案馆抄本」doc_folder，之后每次换一条馆藏摘录） |
+
+### 3. 星港 · 集装箱码头（新建冷链仓库 + 既有 2 栋升级）
+
+- **新建可进入建筑「港务货运站 · 冷链仓库」`hb_cfs`**（x -44..-20, z 221..237, 墙高 6.9, 总高 7.4 · 2 个房间 · 2 名 NPC · 6 处战利品）：
+  - 外墙 0.42m；东墙主门 `z=232.4`（宽 3.2，卷帘门框 + 雨棚 + 发光招牌「星港港务货运站 / HARBOR CFS」）；隔墙 `z=228.6` 开移门洞 `x -34.9..-32.3` 通往冷藏库；东西立面霓虹雨棚灯 + 2 盏投光灯。
+  - **港务大厅**（z 228.6..237）：X 光安检机（拱门 + 传送带）、托盘 / 纸箱 ≥3 组、重型货架 (-41.6, 230.5)、办公桌 + 显示器 (-21.6, 230.0)、6 条长条灯 + 点光、货检员 NPC (-27.4, 234.2)、战利品 `zb_hb_safe1 / zb_hb_drawer1 / zb_hb_tool1 / zb_hb_med1 / zb_hb_file1 / zb_hb_mil3`（分布在冷库与大厅）。
+  - **冷藏库**（z 221..228.6）：两排重型货架 `z 222.9 / 225.3`（x -42.4..-23.0）+ 冻品箱、温控台 + `screen 'cold'` 竖屏（x -42.3..-41.9）、冷库蓝白点光、冷库管理员 NPC (-30.6, 226.3)、交互点 **`zb_hb_cold`**（温控台 x -41.0, z 227.3, r2.0：倒一杯热姜茶 +12 HP · cd60）。
+- **港务调度中心**（既有 EB 建筑室内升级）：南墙三联调度大屏（每块 4.16×1.9m，`screen 'port'`，`x 57.0 / 61.3 / 65.6`）+ 顶部横梁；港区立体沙盘（4.2×2.4m 台体 + 微缩集装箱 / 塔吊）；调度终端桌（x 58.5, z 139.5，竖屏朝南）+ 交互点 **`zb_hb_dispatch`**（x 58.5, z 138.5, r2.1：首次下载「港区调度图」）；北墙 / 西墙壁挂看板；吸顶灯带 6×3 + 点光；新增 2 处战利品 `zb_hb_file2 (29.1, 133.6)`、`zb_hb_drawer2 (60.8, 141.4)`。
+- **港区加油站便利店**：吸顶灯带、门楣价目灯箱招牌「港区加油站 · 24H」（92# 7.32 / 95# 7.85 / 柴油 6.98）、点光。
+
+### 4. 星河 · 航天基地（4 栋既有建筑室内升级）
+
+| 建筑 | 新增内容 |
+|---|---|
+| 总装测试厂房 `sp_vab`（x -140..-66, z -286..-238） | **芯级 1:10 火箭模型**（底座 + 芯级 + 4 枚助推器，高 ≈3.42m，位于 (-108, -263.2)）、吸顶灯 8×2、3 面检测大屏（南墙 2 块 + 西墙 1 块，`screen 'vab'`）、检测终端桌（-100.8, -263.2 竖屏朝南）、点光、2 处战利品 `zb_sp_file1 (-134.8, -242.6)` / `zb_sp_mil3 (-120.3, -241.2)`、交互点 **`zb_sp_vab`**（( -100.8, -264.3 )：首次下载「总装检测报告」） |
+| 航天指挥控制中心 `sp_mcc`（x 30..95, z -272..-232） | 南墙 **12.6m 主控大屏**（`screen 'mcc'`）+ 两侧小屏（x 76.4 / 94.6）、2 组指挥席（x 82.0 / 88.6, z -251.6，每席 3 联屏）、吸顶灯 6×2、点光、任务终端桌（79.6, -262.6 竖屏朝北）、交互点 **`zb_sp_mcc`**（(79.6, -261.4)：首次下载「发射任务简报」）、3 处战利品 `zb_sp_drawer1 (88.6, -253.2)` / `zb_sp_file2 (93.4, -244.6)` / `zb_sp_med2 (31.0, -246.4)` |
+| 航天科普馆 `sp_museum`（x 30..88, z -208..-170） | 返回舱展品 (56, -185)、火箭模型台（57.4..59.8 × -193.6..-192.2）、航天服展架 (44.6, -189.0) 与 (44.6, -191.4)、导览屏柱（68.6, -184.4，`screen 'museum'`）、东墙 2 幅大屏、吸顶灯 6×2、点光、交互点 **`zb_sp_museum`**（(68.6, -185.6)：听一段讲解 学识 +1 · cd30）、2 处战利品 `zb_sp_drawer2 (68.6, -183.0)` / `zb_sp_file3 (31.2, -186.6)` |
+| 安检岗 `sp_security`（x -24..-14, z -124..-116） | 吸顶灯板、墙面安检屏（-19.9, 1.95, -123.66）、东墙招牌「航天基地 · 安检岗」、点光 |
+
+### 5. 接线与改动文件
+
+- `public/js/zonebld.js`：**新建**（约 960 行）。
+- `public/js/bridge.js`：顶部 import 4 个雾隐岛构建函数；4.1 岗亭实心段 → `buildFogholdGate`；4.2 6 个 `gothHouse` 实心体 → `buildFogholdTown`；4.3 主堂实心 box → `buildFogholdAbbey`（删除旧哥特窗 / 木门，保留女儿墙 / 前石阶 / 钟楼 / 屋顶祭坛 / 地宫）；4.4 档案馆实心 box → `buildFogholdArchive`（保留女儿墙盖板 / 门廊柱 / 顶棚 / 外墙窗带检索循环新增 `|wx - R.x| < 2.7` 跳过正门 / 招牌）。
+- `public/js/map.js`：import `buildZoneBld`；`this.civic = buildCivicPro(this)` 之后、`roomdress` 之前调用 `this.zonebld = buildZoneBld(this)`（星港 + 航天基地的既有 EB 室内升级与冷链仓库新建）。
+- `public/js/main.js`：9 处接线（创建 / onClose 锁鼠 / overlayOpen / 提示清空 / handleKey / F 键 / promptText / update）。
+- `public/js/mapmgr.js`：`MAP_VERSION = '4.71'`；三张地图 `desc / features` 补 v4.71 可进入建筑说明；`harbor.landmarks` 新增 `{x:-32, z:229, w:26, d:18, n:'港务货运站·冷链仓库'}`（替换原码头仓库标记）；`info(G)` 追加 `zb`（stats / buildings / points）。
+
+### 6. 无头测试（`/home/user/v471/v471_map.py`，Chromium + SwiftShader / CPU 画质档，三图顺序单跑，均 0 pageerror / 0 console error）
+
+| 地图 | 版本 | 启动耗时 | 行走路径（`__walk` 真实按键 W 走位，起点→航点） | 交互终端（F 键 `tryUse` → 面板 → `_doAction` → 关闭） |
+|---|---|---|---|---|
+| 🌫 雾隐岛 | v4.71 | 约 231s | **11 / 11 通过**：岗亭西门、6 间民居各门（渔夫家东门 / 酒馆北门+吧台提示 / 渔具铺北门 / 守夜人西门 / 杂货铺东门 / 渔市仓南门）、修道院西门+堂内穿行+东门、档案馆南门+检索台提示+西门；全部 `inside=true`、`okY=true`、无卡帧 | `zb_fg_inn`（满血 → 「❤ 生命值已满 · 省下 $3」，二次触发冷却 13s 提示）· `zb_fg_abbey`（满血提示 + cd60）· `zb_fg_archive`（doc_folder +1；二次触发换摘录） |
+| ⚓ 星港 | v4.71 | 约 223s | **4 / 4 通过**：冷链仓库东门、大厅 → 冷藏库隔间、港务调度中心北门 + 调度终端提示、加油站便利店南门 | `zb_hb_cold`（+12 HP / cd60）· `zb_hb_dispatch`（doc_folder +1，二次「已经领取过了」） |
+| 🚀 航天基地 | v4.71 | 约 236s | **7 / 7 通过**：总装测试厂房东门 + 走到模型与终端、指挥控制中心西门 + 走到终端、科普馆北门 + 走到导览屏、安检岗南门 | `zb_sp_vab`（doc_folder +1）· `zb_sp_mcc`（doc_folder +1）· `zb_sp_museum`（学识 +1，cd30） |
+
+- 汇总（`G.map.zbData.stats`，按构建计数）：可进入建筑 **10** 条（雾隐岛 9 + 冷链仓库 1）/ 房间 **17** / 碰撞体 **468** / 网格 **6152** / 三角面 **89132** / 招牌 **46** / 战利品 **38**（与 `items.containers` 的 `zb_*` 数量一致）/ 功能 NPC **12** / 交互终端 **8**。
+- 实拍截图（`v471-screenshots/` 共 13 张）：`foghold_01_town_night · 02_inn · 03_abbey_out · 04_abbey_in · 05_archive_out · 06_archive_in · harbor_01_cfs_exterior · 02_cfs_hall · 03_cfs_coldroom · 04_dispatch_interior · space_01_vab_model · 02_mcc_interior · 03_museum`。
+- 过程中修掉的问题：① `P.ceilingTubes` 挂在 `P` 上而 `KIT` 未转调 → 增加 `K.ceilingTubes` 别名；② 调用多传一个 `K` 导致 `BoxGeometry` 宽为 `NaN`（224 个 NaN 网格）→ 修正调用后复查为 0；③ 档案馆南门被馆员 NPC 站位卡住 → 柏舟移至 (1259.9, -228.9)；④ 招牌文字镜像 → `rotY` 改为 0；⑤ 带 `cost` 的回血点在满血时会白扣钱 → 满血直接提示「省下 $N」不扣费；⑥ 战利品 `region` 校验：`outer` 非法 → 改为 `port` / `space`。
+
+### 7. 版本号与交付
+
+- 版本号升 **4.71**：`server.js`（头注 + `VERSION`）· `package.json`（4.71.0 + description）· `package-lock.json` ×2 · `start.js` 兜底 · `electron/main.js`（头注 + `CLIENT_VER`）· `electron/preload.js` · `public/index.html`（版本角标 / 页脚 / 关于段）· `mapmgr.js`（`MAP_VERSION`）· `zonebld.js`（`ZONEBLD_VERSION`）。
+- 打包：`CS3D-LAN-v4.71.zip` · `CS3D-Client-Windows-x64-v4.71.zip` · `CS3D-Client-Linux-x64-v4.71.zip`，同步 GitHub `zyf375/CS3D` main 并核验。

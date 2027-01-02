@@ -39,6 +39,7 @@ import { TombSystem } from './tomb.js';           // v2.6：寻墓模式
 import { TrenchSystem } from './trench.js';       // v2.6：阵地战
 import { MODE_INFO, MP_MODES } from './modes.js'; // v2.6：玩法模式说明
 import { ServiceSystem } from './services.js';    // v2.8：功能性建筑办事交互
+import { ZoneBldSystem } from './zonebld.js';   // v4.71：新地图可进入建筑交互终端（港务调度/冷链温控/总装检测/航天任务/科普导览/酒馆吧台/修道院烛台/档案馆检索）
 import { CivicSystem } from './civicpro.js';    // v4.68：公共服务建筑群 1.0 —— 学校 / 图书馆 / 公用电话亭（真能用）
 import { MapManager, mapShortName, mapName, MAP_IDS, mapDef, MAPS } from './mapmgr.js';   // v4.69：多地图系统 + 地图管理器（战区边界 / 出生点 / 环境天气 / 联机地图同步）    // v4.68：公共服务建筑群 1.0 —— 学校 / 图书馆 / 公用电话亭（真能用）
 import { CityLife } from './citylife.js';
@@ -623,6 +624,7 @@ async function boot() {
   G.quest = new QuestSystem(); G.quest.bind(G);   // v4.18：《潮汐之钥》
   // —— v2.8：功能性建筑办事交互（诊所急救 / 派出所消星 / 银行取现 / 彩票 / 领补给 / 建材 / 修车 …）——
   G.services = new ServiceSystem(G);
+  G.zonebld = new ZoneBldSystem(G);   // v4.71：新地图可进入建筑的 F 键交互终端（地图数据来自 map.zbData.points）
   G.civic = new CivicSystem(G);   // v4.68：公共服务建筑群（学校讲台/实验室/计算机/广播/图书馆借阅检索/公用电话拨号）
   G.citylife = new CityLife(engine.scene, G.map, G.physics, G.player, G.hud, G.sfx, G.effects);   // v4.6：城市生活系统（沿路摆放 + 交互 + 水粒子）
   // —— v4.32：街头职业（17 种摊位 / 地摊模型 + 点位 + 塑料凳交互 + 热气粒子）与街头杂物扩容（InstancedMesh，cull.chunkAll 之前创建）——
@@ -703,6 +705,7 @@ async function boot() {
   G.npcinteract.remote = G.remote; G.npcinteract.citylife = G.citylife;
   G.npcs.interact = G.npcinteract;   // npc.js promptOf 委托：按职业显示专属提示
   G.npcinteract.onClose = () => { if (G.active && !overlayOpen()) { hidePause(); tryLock(); } };
+  G.zonebld.onClose = () => { if (G.active && !overlayOpen()) { hidePause(); tryLock(); } };   // v4.71：关闭新地图终端面板 → 重新锁定鼠标
   G.civic.onClose = () => { if (G.active && !overlayOpen()) { hidePause(); tryLock(); } };   // v4.68：关闭学校/图书馆/电话面板 → 重新锁定鼠标
   // —— v4.52：NPC 社交系统（NPC 自己会聊天：行人碰头搭话 / 串门找摊主乞丐 / 接电话 / 招呼玩家）——
   G.social = createNpcSocial({ npcs: G.npcs, map: G.map, player: G.player, hud: G.hud, sfx: G.sfx, engine,
@@ -992,7 +995,7 @@ function bindMenu() {
   $('btn-leave').addEventListener('click', (e) => { e.stopPropagation(); if (G.save && G.solo) G.save.autoSave(true, true); location.reload(); });
 }
 
-const overlayOpen = () => !!(G.hud && (G.hud.buyOpen || G.hud.chatOpen)) || !!(G.items && G.items.anyOpen()) || !!(G.trade && G.trade.isOpen) || !!(G.npcinteract && G.npcinteract.isOpen) || !!(G.terror && G.terror.isOpen) || !!(G.copbuddy && G.copbuddy.isOpen) || !!(G.civic && G.civic.isOpen);   // v4.68：含公共设施面板
+const overlayOpen = () => !!(G.hud && (G.hud.buyOpen || G.hud.chatOpen)) || !!(G.items && G.items.anyOpen()) || !!(G.trade && G.trade.isOpen) || !!(G.npcinteract && G.npcinteract.isOpen) || !!(G.terror && G.terror.isOpen) || !!(G.copbuddy && G.copbuddy.isOpen) || !!(G.civic && G.civic.isOpen) || !!(G.zonebld && G.zonebld.isOpen);   // v4.68：含公共设施面板 / v4.71：含新地图终端面板
 // v2.2：玩家当前站在哪块空地（内城废弃工地 / 外城各区空地）
 const lotAt = (x, z) => { const ls = (G.map && G.map.lots) || []; for (const L of ls) if (x > L.x0 && x < L.x1 && z > L.z0 && z < L.z1) return L; return null; };
 
@@ -1033,6 +1036,7 @@ function bindWorldInput() {
     if (G.hud.chatOpen) return;
     if (G.trade && G.trade.isOpen) return;   // v4.13：交易面板打开时交给面板自己的按键处理（ESC / F 关闭）
     if (G.npcinteract && G.npcinteract.isOpen) return;   // v4.48：职业交互面板打开时交给面板自己处理
+    if (G.zonebld && G.zonebld.handleKey(e)) return;   // v4.71：新地图终端面板按键（Esc 关闭 / Enter·F 触发主操作）
     if (G.civic && G.civic.handleKey(e)) return;   // v4.68：学校测验 / 图书 / 校园终端 / 公用电话拨号盘按键处理
     if (e.code === 'KeyI') {
       if (G.hud.buyOpen) return;
@@ -1071,6 +1075,7 @@ function bindWorldInput() {
       if (G.elevators && G.elevators.isElevators && elevatorTryUse(G.elevators)) return;   // v4.47：地铁/地下建筑电梯（呼梯 → 进轿厢 → 升降 → 出梯）
       if (G.stationlife && G.stationlife.tryUse()) return;   // v4.47：地铁站内交互（售票机/售货机/长椅/闸机/问询处/寄存柜…）
       if (G.uglife && G.uglife.tryUse()) return;   // v4.51：地下城 3.0 交互物件（抓娃娃机/街机/祭坛/反应堆控制台…）
+      if (G.zonebld && G.zonebld.tryUse()) return;   // v4.71：新地图终端（调度/温控/检测/任务/导览/吧台/烛台/检索台）
       if (G.civic && G.civic.tryUse()) return;   // v4.68：学校讲台/实验台/计算机/广播/图书角/图书馆/检索终端/电话亭/升旗台/篮球架/直饮水机
       // v4.32：站在摊位前先与摊主 / 乞丐 / 艺人等街头职业 NPC 交互（距离不比塑料凳远时）；v4.48：打开职业交互面板
       {
@@ -1158,7 +1163,7 @@ function updatePrompt() {
   const el = G.items && G.items.elPrompt; if (!el) return;
   if (G.spec) { if (_lastPrompt !== '') { _lastPrompt = ''; el.classList.add('hidden'); } return; }   // v3.3：观战不显示交互提示
   const p = G.player; let txt = '';
-  if (G.hud.buyOpen || G.hud.chatOpen || G.items.anyOpen() || (G.trade && G.trade.isOpen) || (G.npcinteract && G.npcinteract.isOpen) || (G.terror && G.terror.isOpen) || (G.copbuddy && G.copbuddy.isOpen) || (G.civic && G.civic.isOpen)) txt = '';
+  if (G.hud.buyOpen || G.hud.chatOpen || G.items.anyOpen() || (G.trade && G.trade.isOpen) || (G.npcinteract && G.npcinteract.isOpen) || (G.terror && G.terror.isOpen) || (G.copbuddy && G.copbuddy.isOpen) || (G.civic && G.civic.isOpen) || (G.zonebld && G.zonebld.isOpen)) txt = '';
   else if (G.vehicles.active) txt = G.vehicles.promptText ? G.vehicles.promptText() : `${G.vehicles.active.name} · 下车`;
   else if (!p.alive) txt = '';
   else if (p.sit) txt = G.citylife && G.citylife.promptText ? G.citylife.promptText() : '按 F 起身';
@@ -1175,6 +1180,7 @@ function updatePrompt() {
   else if (G.elevators && G.elevators.isElevators && elevatorPrompt(G.elevators)) txt = elevatorPrompt(G.elevators);   // v4.47：入口/地下楼层电梯提示
   else if (G.stationlife && G.stationlife.promptText && G.stationlife.promptText()) txt = G.stationlife.promptText();   // v4.47：地铁站内设备提示
   else if (G.uglife && G.uglife.promptText && G.uglife.promptText()) txt = G.uglife.promptText();   // v4.51：地下城 3.0 物件提示
+  else if (G.zonebld && G.zonebld.promptText && G.zonebld.promptText()) txt = G.zonebld.promptText();   // v4.71：新地图终端提示（按 F 使用 …）
   else if (G.civic && G.civic.promptText && G.civic.promptText()) txt = G.civic.promptText();   // v4.68：学校 / 图书馆 / 公用电话亭交互提示
   // v4.32：街头职业 NPC 提示优先于城市交互物（站在摊位前先显示「与摊主交易 / 施舍 / 打赏点歌 …」）
   else if (G.npcs && G.npcs.nearNpc && G.npcs.nearNpc.job && !G.npcs.nearNpc.ride && G.npcs.nearDist <= ((G.citylife && G.citylife.near) ? Math.hypot(G.citylife.near.p.x - p.pos.x, G.citylife.near.p.z - p.pos.z) : 99) + 0.4) txt = G.npcs.promptOf(G.npcs.nearNpc);
@@ -2287,6 +2293,7 @@ function frame(now) {
     if (G.npcinteract && cad3) G.npcinteract.update(dt3, t);   // v4.48：职业交互面板冷却刷新 + 环境职业行为（路口提醒 / 警察警告 / 摊贩吆喝）
     if (G.social && cad2) G.social.update(dt2, t);   // v4.52：NPC 社交（对话推进 / 气泡淡入淡出 / 碰头搭话 / 串门 / 接电话 / 招呼）
     if (G.services && cad3) G.services.update(dt3);   // v2.8：功能区最近柜台检测
+    if (G.zonebld && cad2) G.zonebld.update(dt2);   // v4.71：新地图终端就近判定 / 冷却计时
     if (G.civic && cad2) G.civic.update(dt2);   // v4.68：公共设施就近判定 + 拨号等待 + 外卖配送
     if (G.maprt && cad2) G.maprt.update(dt2, t);   // v4.69：战区天气粒子跟随镜头 + 边界提醒
     if (G.stationlife && cad2) G.stationlife.update(dt2, t);   // v4.47：地铁站内交互就近判定

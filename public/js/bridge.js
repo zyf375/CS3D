@@ -7,6 +7,7 @@
  *  · 导出给 quest.js：PLACES（各地标坐标）/ BRIDGE / FAR
  * ═══════════════════════════════════════════════════════════════════════════ */
 import * as THREE from 'three';
+import { buildFogholdGate, buildFogholdTown, buildFogholdAbbey, buildFogholdArchive } from './zonebld.js';   // v4.71：雾隐岛可进入建筑（岗亭 / 忘川镇 6 间民居 / 潮汐修道院主堂 / 沉没档案馆）
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const _smin = (a, b, k) => { const h = clamp(0.5 + 0.5 * (b - a) / k, 0, 1); return b + (a - b) * h - k * h * (1 - h); };
@@ -301,8 +302,7 @@ export function buildBridge(map) {
     for (const sz of [-1, 1]) { boxMesh(g, M.stone, x - 1.2, x + 1.2, 0, 7.5, zc + sz * 10 - 1.2, zc + sz * 10 + 1.2); map.addBox(x - 1.2, 0, zc + sz * 10 - 1.2, x + 1.2, 7.5, zc + sz * 10 + 1.2, 'concrete'); }
     boxMesh(g, M.steelDark, x - 1.5, x + 1.5, 7.5, 9.2, zc - 11.4, zc + 11.4);
     boxMesh(g, M.neonC, x - 1.6, x + 1.6, 7.4, 7.62, zc - 11.2, zc + 11.2);
-    boxMesh(g, M.stone, x + 2.5, x + 7.5, 0, 3.4, zc + 11.2, zc + 16); map.addBox(x + 2.5, 0, zc + 11.2, x + 7.5, 3.4, zc + 16, 'concrete');
-    boxMesh(g, M.winWarm, x + 4.2, x + 6.8, 1.1, 2.2, zc + 11.12, zc + 11.3);
+    buildFogholdGate(map, g, M);   // v4.71：岗亭改为空心可进入（西侧门 + 登记台 + 电台 + 储物柜 + 边检员）
     signMesh(g, '雾隐岛检查站', x - 1.7, 5.0, zc + 1, -Math.PI / 2, 7, 1.4, '#ffd84d');
     // 闸杆（红白）—— 装饰
     const bar = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 13), new THREE.MeshStandardMaterial({ color: 0xd94a3d, roughness: 0.6 }));
@@ -311,12 +311,7 @@ export function buildBridge(map) {
   // 4.2 忘川镇（渔村：6 间屋 + 栈桥 + 码头灯）
   {
     const t = PLACES.town;
-    gothHouse(map, g, M, t.x - 18, t.z - 4, 10, 8, 5.4, { roof: M.roofRed, roofH: 2.8 });
-    gothHouse(map, g, M, t.x - 4, t.z + 14, 9, 9, 6.2, { roof: M.roof });
-    gothHouse(map, g, M, t.x + 16, t.z + 6, 11, 8, 5.0, { roof: M.roofRed, roofH: 3.0 });
-    gothHouse(map, g, M, t.x + 20, t.z - 14, 8, 8, 6.8, { roof: M.roof });
-    gothHouse(map, g, M, t.x - 20, t.z + 16, 8, 7, 4.6, { roof: M.roof, roofH: 2.6 });
-    gothHouse(map, g, M, t.x + 2, t.z - 18, 12, 7, 6.0, { roof: M.roofRed, flat: true });
+    buildFogholdTown(map, g, M);   // v4.71：6 间实心石屋 → 可进入民居（渔夫家 / 忘川酒馆 / 渔具铺 / 守夜人小屋 / 杂货铺 / 渔市仓）
     // 栈桥（伸进海湾）
     boxMesh(g, M.wood, t.x - 32, t.x - 26, 0.2, 0.5, -280, -252); map.addBox(t.x - 32, 0, -280, t.x - 26, 0.5, -252, 'wood');
     for (let z = -278; z <= -254; z += 6) { boxMesh(g, M.wood, t.x - 33, t.x - 25.6, 0.5, 1.15, z - 0.2, z + 0.2); }
@@ -327,7 +322,7 @@ export function buildBridge(map) {
   {
     const A = PLACES.abbey;
     const x0 = A.x - 13, x1 = A.x + 13, z0 = A.z - 9, z1 = A.z + 9;
-    boxMesh(g, M.stone, x0, x1, 0, 3.4, z0, z1); map.addBox(x0, 0, z0, x1, 3.4, z1, 'concrete');
+    buildFogholdAbbey(map, g, M);   // v4.71：主堂改空心可进入（东/西侧门 · 列柱 · 长椅 · 祭坛 · 彩窗 · 吊灯；屋顶平台顶面保持 y=3.4）
     boxMesh(g, M.stoneDark, x0 - 0.5, x1 + 0.5, 3.4, 3.75, z0 - 0.5, z1 + 0.5);   // 女儿墙
     map.addBox(x0 - 0.5, 3.4, z0 - 0.5, x1 + 0.5, 3.75, z0, 'concrete');
     map.addBox(x0 - 0.5, 3.4, z1, x1 + 0.5, 3.75, z1 + 0.5, 'concrete');
@@ -342,9 +337,7 @@ export function buildBridge(map) {
     // 钟（铜色 + 发光钟面）
     const bell = new THREE.Mesh(new THREE.SphereGeometry(1.6, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), M.gold); bell.position.set(x1 - 3, 17.4, z0 + 3); g.add(bell);
     const clock = new THREE.Mesh(new THREE.CircleGeometry(1.9, 20), M.win); clock.position.set(x1 - 3, 20.2, z0 - 0.85); g.add(clock);
-    // 主堂哥特窗 + 正门
-    for (let k = 0; k < 5; k++) { const wx = x0 + 3 + k * 5.2; boxMesh(g, M.win, wx - 0.6, wx + 0.6, 1.1, 2.9, z1 + 0.05, z1 + 0.12); boxMesh(g, M.win, wx - 0.6, wx + 0.6, 1.1, 2.9, z0 - 0.12, z0 - 0.05); }
-    boxMesh(g, M.wood, A.x - 1.8, A.x + 1.8, 0, 2.9, z1 + 0.06, z1 + 0.16);
+    // 主堂正门外立面招牌（v4.71：正门为装饰假门，真入口在东/西侧门；哥特窗/彩窗由 zonebld.buildFogholdAbbey 生成）
     signMesh(g, '潮汐修道院', A.x, 3.1, z1 + 0.3, 0, 7, 1.3, '#7be0ff');
     // 屋顶祭坛（任务目标：潮汐之钥·上）
     boxMesh(g, M.stoneDark, A.x - 1.2, A.x + 1.2, 3.75, 4.6, A.z - 1.2, A.z + 1.2); map.addBox(A.x - 1.2, 3.75, A.z - 1.2, A.x + 1.2, 4.6, A.z + 1.2, 'concrete');
@@ -358,11 +351,11 @@ export function buildBridge(map) {
   {
     const R = PLACES.archive;
     const x0 = R.x - 11, x1 = R.x + 11, z0 = R.z - 8, z1 = R.z + 8;
-    boxMesh(g, M.stoneWet, x0, x1, 0, 9.5, z0, z1); map.addBox(x0, 0, z0, x1, 9.5, z1, 'concrete');
+    buildFogholdArchive(map, g, M);   // v4.71：实心石楼 → 空心高厅可进入（南门 + 西侧门 · 两列高书架 · 阅览桌 · 馆藏检索台；屋面板顶面 y=9.5）
     boxMesh(g, M.stoneDark, x0 - 0.4, x1 + 0.4, 9.5, 10.1, z0 - 0.4, z1 + 0.4);
     for (let k = 0; k < 4; k++) { const cx = x0 + 2 + k * 5.6; boxMesh(g, M.stone, cx - 0.5, cx + 0.5, 0, 3.4, z1 + 6, z1 + 7); map.addBox(cx - 0.5, 0, z1 + 6, cx + 0.5, 3.4, z1 + 7, 'concrete'); }
     boxMesh(g, M.stone, x0, x1, 3.4, 4.2, z1 + 5.6, z1 + 7.4);
-    for (let k = 0; k < 6; k++) { const wx = x0 + 2 + k * 3.6; boxMesh(g, M.winWarm, wx - 0.7, wx + 0.7, 1.2, 3.0, z1 + 0.04, z1 + 0.12); }
+    for (let k = 0; k < 6; k++) { const wx = x0 + 2 + k * 3.6; if (Math.abs(wx - R.x) < 2.7) continue; boxMesh(g, M.winWarm, wx - 0.7, wx + 0.7, 1.2, 3.0, z1 + 0.04, z1 + 0.12); }
     boxMesh(g, M.win, x0 + 4, x0 + 9, 6.2, 8.0, z1 + 0.04, z1 + 0.10);
     signMesh(g, '沉没档案馆', R.x, 5.0, z1 + 7.5, 0, 7, 1.3, '#ffd84d');
   }
