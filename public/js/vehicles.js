@@ -32,6 +32,27 @@ export const VEHICLE_SPECS = {
 
 /* ───────────── 车轮模型 v1.5（胎纹轮胎 + 胎肩 + 铝合金 10 辐轮毂 + 刹车盘 + 中心盖/螺钉） ───────────── */
 let _tireMat, _rimMat, _rimDark, _discMat, _caliperMat, _spokeGeo, _hubGeo, _lugGeo;
+/* v4.56 轮毂外观 2.0：轮辐 / 中心盖材质 & 卡钳配色按车种区分（跑车亮银红钳、肌肉车枪灰橙钳、警车黑圈红钳、货车铸铁灰圈…） */
+const RIM_STYLE = {
+  sports: { rim: 0xd8dfe8, rough: 0.16, cal: 0xd1241c }, muscle: { rim: 0x3a3f47, rough: 0.28, cal: 0xe5451f },
+  suv: { rim: 0x9ca5af, rough: 0.30, cal: 0x9aa0a8 }, pickup: { rim: 0x6f777f, rough: 0.38, cal: 0xc26a1f },
+  van: { rim: 0xb0b8c2, rough: 0.34, cal: 0x60676f }, taxi: { rim: 0xc4cad2, rough: 0.26, cal: 0x23272d },
+  police: { rim: 0x262b31, rough: 0.32, cal: 0xc6261c }, bus: { rim: 0xd2d8e0, rough: 0.30, cal: 0x2c3238 },
+  truck: { rim: 0x828a93, rough: 0.36, cal: 0x8a4418 },
+};
+const _rimStyleCache = new Map(), _calStyleCache = new Map();
+function rimMatFor(kind) {
+  const st = RIM_STYLE[kind]; if (!st) return _rimMat;
+  let m = _rimStyleCache.get(kind);
+  if (!m) { m = new THREE.MeshStandardMaterial({ color: st.rim, roughness: st.rough, metalness: 0.95 }); _rimStyleCache.set(kind, m); }
+  return m;
+}
+function calMatFor(kind) {
+  const st = RIM_STYLE[kind]; if (!st) return _caliperMat;
+  let m = _calStyleCache.get(kind);
+  if (!m) { m = new THREE.MeshStandardMaterial({ color: st.cal, roughness: 0.38, metalness: 0.45 }); dressMaterial(m, 'polymer', { normalScale: 0.2, map: false }); _calStyleCache.set(kind, m); }
+  return m;
+}
 function _wheelMats() {
   if (_tireMat) return;
   // 胎纹贴图：贴在轮胎圆柱侧面上（u 绕圆周），横向块状花纹 + 两条纵向排水槽
@@ -53,9 +74,9 @@ function _wheelMats() {
   _lugGeo = new THREE.CylinderGeometry(1, 1, 1, 6); _lugGeo.rotateZ(Math.PI / 2);
 }
 const _wheelGeoCache = new Map();
-function wheelParts(r, w) {
+function wheelParts(r, w, kind = '') {
   _wheelMats();
-  const key = r.toFixed(3) + '|' + w.toFixed(2);
+  const key = r.toFixed(3) + '|' + w.toFixed(2) + '|' + kind;
   let geos = _wheelGeoCache.get(key);
   if (!geos) {
     // ① 轮胎本体（带胎纹的圆柱侧面 + 两个胎肩圆环）→ 合并成一个几何
@@ -96,10 +117,10 @@ function wheelParts(r, w) {
   const pivot = new THREE.Group();
   const spin = new THREE.Group(); pivot.add(spin);
   const tire = new THREE.Mesh(geos.tire, _tireMat); tire.castShadow = true; spin.add(tire);
-  spin.add(new THREE.Mesh(geos.rim, _rimMat));
+  spin.add(new THREE.Mesh(geos.rim, rimMatFor(kind)));
   spin.add(new THREE.Mesh(geos.dark, _rimDark));
   spin.add(new THREE.Mesh(geos.disc, _discMat));
-  pivot.add(new THREE.Mesh(geos.caliper, _caliperMat));
+  pivot.add(new THREE.Mesh(geos.caliper, calMatFor(kind)));
   return { pivot, spin };
 }
 // 按材质合并车身静态网格（大幅减少 draw call；只合并 buildModel 的直属子网格，轮子之后再加）
@@ -622,7 +643,7 @@ export function buildModel(spec, kind) {
   const wheels = [];
   const halfTrack = spec.track, wbF = spec.wbF, wbR = spec.wbR, ww = 0.26;
   for (const [wx, wz] of [[-halfTrack, wbF], [halfTrack, wbF], [-halfTrack, -wbR], [halfTrack, -wbR]]) {
-    const wh = wheelParts(r, ww); g.add(wh.pivot);
+    const wh = wheelParts(r, ww, kind); g.add(wh.pivot);
     wheels.push({ ...wh, wx, wz });
   }
   return { group: g, wheels, glass };

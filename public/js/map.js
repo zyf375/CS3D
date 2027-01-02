@@ -20,7 +20,8 @@ import { dressFacade3D } from './facade3d.js';
 import { buildTowerFloors } from './towers.js';
 import { buildHospital } from './hospital.js';
 import { buildMunicipal } from './municipal.js';
-import { buildSkybridges } from './skybridge.js';   // v4.55：9 座造型各异的天桥 + 45 路口协同信号灯 + 14 辆 AI 地面车流   // v4.54：滨海市政大楼（办事大厅 + 走廊 + 10 个功能房间，布局优化、每间房都有家具/容器/NPC）   // v4.53：滨海总医院（10 个功能房间 + 门诊大厅 + 走廊，每间房都有家具与容器）   // v4.39：高楼 2.0（逐层真墙/可碎玻璃/楼梯/电梯/扶梯/功能房间）   // v4.2：立面 3D 精修（窗台/腰线/壁柱/阳台/空调外机）   // v4.1：店铺专用家具/陈设构建库
+import { buildSkybridges } from './skybridge.js';   // v4.55：天桥网络 + 交通系统 2.0（信号灯 / 绿波带 / AI 车流；roadNet 已就绪）
+import { buildCityscape } from './cityscape.js';   // v4.56：城市布局 5.0 —— 街景秩序与路名导视（路名牌 / 指路牌 / 中央隔离护栏 / 地面导向箭头）
 
 const MAT_RESIST = { brick: 1.0, wood: 0.55, metal: 1.6, concrete: 1.2, container: 1.45, sand: 0.9, glass: 0.35 };
 const CITY = 82;                           // 内城（霓虹城）半径：±82 → 164m × 164m（v2.1 起是 720m 世界的中心城区）
@@ -153,6 +154,7 @@ export class GameMap {
     this.hospital = buildHospital(this);   // v4.53：西南海岬 滨海总医院（需在 towers39 之后：要用 towerLights / 且在 _finalizeWindows 之前）
     this.municipal = buildMunicipal(this);   // v4.54：西南城区 滨海市政大楼（需在 hospital 之后、_clearHoleObstacles 之前）
     this.skybridge = buildSkybridges(this);   // v4.55：天桥网络 + 交通系统 2.0（信号灯 / 绿波带 / AI 车流；roadNet 已就绪）
+    this.cityscape = buildCityscape(this);   // v4.56：城市布局 5.0 —— 路名牌 / 指路牌 / 中央隔离护栏 / 地面导向箭头（需在 skybridge 之后：读取 45 个信号路口）
     this._clearHoleObstacles();      // v4.47：清掉压在 6 个地下入口楼梯井上的路灯/杂物/碰撞盒（否则会挡住下地阶梯）   // v4.26：城市布局 3.0 —— 中环新城 6 组团（广场 + 新式楼宇，自动避开既有建筑 / 道路 / 海岸）
     this._finalizeWindows();         // v3.8：全部建筑的窗框 / 玻璃实例合批（InstancedMesh），并把玻璃可破坏件绑定到实例
   }

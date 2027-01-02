@@ -28,8 +28,8 @@ import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const SKYBRIDGE_INFO = {
-  name: '滨海城市天桥网络', en: 'BINHAI SKYBRIDGE NETWORK', version: '4.55',
-  bridges: 9, signals: 45, aiCars: 14, cycle: 28,
+  name: '滨海城市天桥网络', en: 'BINHAI SKYBRIDGE NETWORK', version: '4.56',
+  bridges: 9, signals: 45, aiCars: 14, cycle: 28, carKinds: ['sedan', 'suv', 'hatch'],
 };
 
 const RC = [-60, -30, 0, 30, 60];
@@ -420,17 +420,157 @@ function buildTraffic(m, root, M, stats) {
   const carHead = new THREE.MeshBasicMaterial({ color: 0xfff2c0 });
   const carTail = new THREE.MeshBasicMaterial({ color: 0xff2a1a });
   const gCars = new THREE.Group(); gCars.name = 'traffic_cars'; root.add(gCars);
-  function makeCarMesh(col) {
+  /* ───────────── v4.56 AI 车流外观 2.0：3 种车身（三厢轿车 / SUV / 两厢小车）× 7 色 ───────────── */
+  const carRim = new THREE.MeshStandardMaterial({ color: 0xcfd6de, roughness: 0.26, metalness: 0.92 });
+  const carAmber = new THREE.MeshBasicMaterial({ color: 0xffb020 });
+  const carPlate = new THREE.MeshStandardMaterial({ color: 0xe9eef3, roughness: 0.5, metalness: 0.1 });
+  const carStyles = ['sedan', 'suv', 'hatch'];
+  const CAR_DIMS = {
+    sedan: { W: 1.82, L: 4.50, r: 0.33, hx: 0.79, wbF: 1.38, wbR: 1.38 },
+    suv:   { W: 1.92, L: 4.60, r: 0.37, hx: 0.84, wbF: 1.42, wbR: 1.42 },
+    hatch: { W: 1.70, L: 3.88, r: 0.30, hx: 0.74, wbF: 1.22, wbR: 1.18 },
+  };
+  function buildSedan(bb, M, D) {
+    const { W, L, r, hx, wbF, wbR } = D, hW = W / 2;
+    bb.box(M.dark, 0, 0.34, 0, W + 0.02, 0.14, 2.9);                               // 侧裙
+    bb.box(M.body, 0, 0.63, 0, W, 0.46, L * 0.985);                               // 下车身
+    bb.box(M.dark, 0, 0.875, 0, W + 0.012, 0.035, L * 0.80);                      // 腰线饰条
+    bb.box(M.body, 0, 0.905, 1.52, W * 0.92, 0.10, 1.26, 0, -0.05);               // 引擎盖
+    bb.box(M.body, 0, 0.905, -1.60, W * 0.90, 0.10, 0.86, 0, 0.045);              // 后备箱盖
+    bb.box(M.glass, 0, 1.15, -0.16, W * 0.86, 0.46, 2.16);                        // 座舱玻璃
+    bb.box(M.body, 0, 1.41, -0.28, W * 0.80, 0.075, 1.60);                        // 车顶
+    for (const sx of [-1, 1]) {
+      bb.box(M.body, sx * W * 0.42, 1.15, 0.86, 0.075, 0.56, 0.08, 0, 0.50);      // A 柱
+      bb.box(M.body, sx * W * 0.42, 1.15, -1.14, 0.09, 0.52, 0.10, 0, -0.42);     // C 柱
+      bb.box(M.dark, sx * (hW - 0.004), 1.13, -0.22, 0.05, 0.46, 0.09);           // B 柱
+      bb.box(M.body, sx * (hW + 0.085), 1.045, 0.60, 0.17, 0.085, 0.12);          // 后视镜壳
+      bb.box(M.glass, sx * (hW + 0.10), 1.045, 0.665, 0.13, 0.06, 0.02);          // 镜片
+      bb.box(M.rim, sx * (hW + 0.008), 0.845, 0.12, 0.02, 0.03, 0.15);            // 门把手（前）
+      bb.box(M.rim, sx * (hW + 0.008), 0.845, -0.76, 0.02, 0.03, 0.15);           // 门把手（后）
+      bb.box(M.dark, sx * (hW + 0.002), 0.63, 0.36, 0.012, 0.44, 0.014);          // 门缝
+      bb.box(M.dark, sx * (hW + 0.002), 0.63, -0.60, 0.012, 0.44, 0.014);
+      for (const zz of [wbF, -wbR]) bb.box(M.dark, sx * (hW + 0.006), 0.46, zz, 0.065, 0.11, r * 2.52, 0, 0, 0);   // 轮眉
+      bb.cyl(M.dark, sx * hx, r, wbF, r, 0.24, 0, 0, Math.PI / 2);                // 前轮胎
+      bb.cyl(M.dark, sx * hx, r, -wbR, r, 0.24, 0, 0, Math.PI / 2);               // 后轮胎
+      bb.cyl(M.rim, sx * (hx + 0.012), r, wbF, r * 0.60, 0.248, 0, 0, Math.PI / 2);
+      bb.cyl(M.rim, sx * (hx + 0.012), r, -wbR, r * 0.60, 0.248, 0, 0, Math.PI / 2);
+      bb.cyl(M.dark, sx * (hx + 0.02), r, wbF, r * 0.20, 0.252, 0, 0, Math.PI / 2);
+      bb.cyl(M.dark, sx * (hx + 0.02), r, -wbR, r * 0.20, 0.252, 0, 0, Math.PI / 2);
+      bb.box(M.head, sx * W * 0.32, 0.74, L / 2 - 0.01, W * 0.21, 0.10, 0.06);     // 大灯
+      bb.box(M.head, sx * W * 0.32, 0.655, L / 2 - 0.005, W * 0.23, 0.028, 0.03);  // 日行灯
+      bb.box(M.amber, sx * W * 0.435, 0.53, L / 2 - 0.02, 0.10, 0.055, 0.04);      // 转向灯
+      bb.box(M.tail, sx * W * 0.31, 0.82, -L / 2 + 0.005, W * 0.25, 0.10, 0.055);  // 尾灯
+      bb.cyl(M.rim, sx * 0.42, 0.25, -L / 2 + 0.02, 0.045, 0.12, Math.PI / 2, 0, 0); // 排气
+    }
+    bb.box(M.glass, 0, 1.15, 0.80, W * 0.80, 0.42, 0.06, 0, 0.55);                // 前挡风斜面
+    bb.box(M.glass, 0, 1.15, -1.20, W * 0.79, 0.40, 0.06, 0, -0.50);              // 后挡风斜面
+    bb.box(M.dark, 0, 0.44, L / 2 - 0.03, W * 0.99, 0.30, 0.16);                  // 前保险杠
+    bb.box(M.dark, 0, 0.44, -L / 2 + 0.03, W * 0.99, 0.28, 0.16);                 // 后保险杠
+    bb.box(M.dark, 0, 0.67, L / 2 - 0.02, W * 0.46, 0.15, 0.06);                  // 进气格栅
+    bb.box(M.rim, 0, 0.715, L / 2 + 0.005, W * 0.44, 0.028, 0.025);               // 格栅镀铬条
+    bb.box(M.tail, 0, 0.82, -L / 2 + 0.008, W * 0.40, 0.032, 0.03);               // 贯穿尾灯
+    bb.box(M.plate, 0, 0.50, L / 2 + 0.008, 0.44, 0.11, 0.02);                    // 前牌照
+    bb.box(M.plate, 0, 0.62, -L / 2 - 0.008, 0.44, 0.11, 0.02);                   // 后牌照
+    bb.box(M.body, 0, 1.465, -1.02, 0.05, 0.075, 0.17);                           // 鲨鱼鳍天线
+    bb.box(M.body, 0, 1.43, -1.10, W * 0.74, 0.045, 0.16);                        // 尾翼
+  }
+  function buildSuv(bb, M, D) {
+    const { W, L, r, hx, wbF, wbR } = D, hW = W / 2;
+    bb.box(M.dark, 0, 0.42, 0, W + 0.03, 0.13, 3.3);                              // 侧裙
+    bb.box(M.body, 0, 0.74, 0, W, 0.62, L * 0.985);                               // 车身
+    bb.box(M.body, 0, 1.045, 1.50, W * 0.92, 0.12, 1.28, 0, -0.04);               // 引擎盖
+    bb.box(M.glass, 0, 1.39, -0.42, W * 0.88, 0.50, 2.70);                        // 座舱玻璃
+    bb.box(M.body, 0, 1.675, -0.48, W * 0.84, 0.095, 2.52);                       // 车顶
+    bb.box(M.body, 0, 1.61, -1.70, W * 0.80, 0.055, 0.26);                        // 后扰流板
+    for (const sx of [-1, 1]) {
+      bb.box(M.body, sx * W * 0.42, 1.39, 0.88, 0.085, 0.60, 0.10, 0, 0.46);      // A 柱
+      bb.box(M.body, sx * W * 0.43, 1.39, -1.42, 0.10, 0.55, 0.12, 0, -0.18);     // C 柱
+      bb.box(M.body, sx * W * 0.435, 1.39, -1.76, 0.10, 0.55, 0.10);              // D 柱
+      bb.box(M.dark, sx * (hW - 0.004), 1.37, -0.26, 0.05, 0.50, 0.10);           // B 柱
+      bb.box(M.dark, sx * (hW - 0.004), 1.37, -1.02, 0.05, 0.50, 0.08);           // 中柱
+      bb.box(M.rim, sx * W * 0.36, 1.775, -0.48, 0.06, 0.06, 2.30);               // 车顶行李架
+      bb.box(M.dark, sx * (hW + 0.06), 0.375, 0, 0.13, 0.05, 2.45);               // 侧踏板
+      bb.box(M.body, sx * (hW + 0.095), 1.24, 0.66, 0.19, 0.10, 0.13);            // 后视镜
+      bb.box(M.glass, sx * (hW + 0.115), 1.24, 0.73, 0.14, 0.07, 0.02);
+      bb.box(M.rim, sx * (hW + 0.008), 1.00, 0.14, 0.02, 0.035, 0.16);            // 门把手
+      bb.box(M.rim, sx * (hW + 0.008), 1.00, -0.74, 0.02, 0.035, 0.16);
+      bb.box(M.dark, sx * (hW + 0.002), 0.76, 0.40, 0.012, 0.56, 0.016);          // 门缝
+      bb.box(M.dark, sx * (hW + 0.002), 0.76, -0.50, 0.012, 0.56, 0.016);
+      bb.box(M.dark, sx * (hW + 0.002), 0.76, -1.32, 0.012, 0.56, 0.016);
+      for (const zz of [wbF, -wbR]) bb.box(M.dark, sx * (hW + 0.006), 0.52, zz, 0.075, 0.13, r * 2.46);
+      bb.cyl(M.dark, sx * hx, r, wbF, r, 0.28, 0, 0, Math.PI / 2);
+      bb.cyl(M.dark, sx * hx, r, -wbR, r, 0.28, 0, 0, Math.PI / 2);
+      bb.cyl(M.rim, sx * (hx + 0.014), r, wbF, r * 0.58, 0.288, 0, 0, Math.PI / 2);
+      bb.cyl(M.rim, sx * (hx + 0.014), r, -wbR, r * 0.58, 0.288, 0, 0, Math.PI / 2);
+      bb.cyl(M.dark, sx * (hx + 0.022), r, wbF, r * 0.20, 0.292, 0, 0, Math.PI / 2);
+      bb.cyl(M.dark, sx * (hx + 0.022), r, -wbR, r * 0.20, 0.292, 0, 0, Math.PI / 2);
+      bb.box(M.head, sx * W * 0.32, 0.86, L / 2 - 0.01, W * 0.22, 0.12, 0.06);
+      bb.box(M.head, sx * W * 0.32, 0.765, L / 2 - 0.005, W * 0.24, 0.03, 0.03);
+      bb.box(M.amber, sx * W * 0.44, 0.66, L / 2 - 0.02, 0.11, 0.06, 0.04);
+      bb.box(M.tail, sx * W * 0.34, 0.98, -L / 2 + 0.005, W * 0.22, 0.13, 0.06);
+      bb.cyl(M.rim, sx * 0.46, 0.28, -L / 2 + 0.02, 0.05, 0.12, Math.PI / 2, 0, 0);
+    }
+    bb.box(M.glass, 0, 1.39, 0.80, W * 0.82, 0.50, 0.06, 0, 0.50);                // 前挡风
+    bb.box(M.glass, 0, 1.40, -1.74, W * 0.80, 0.46, 0.06, 0, -0.16);              // 后窗
+    bb.box(M.dark, 0, 0.50, L / 2 - 0.03, W * 0.99, 0.36, 0.17);                  // 前保险杠
+    bb.box(M.rim, 0, 0.32, L / 2 - 0.02, W * 0.62, 0.08, 0.10);                   // 前银色护板
+    bb.box(M.dark, 0, 0.50, -L / 2 + 0.03, W * 0.99, 0.34, 0.17);                 // 后保险杠
+    bb.box(M.rim, 0, 0.33, -L / 2 + 0.02, W * 0.60, 0.08, 0.10);                  // 后护板
+    bb.box(M.dark, 0, 0.86, L / 2 - 0.02, W * 0.50, 0.20, 0.07);                  // 进气格栅
+    for (const yy of [-0.06, 0, 0.06]) bb.box(M.rim, 0, 0.86 + yy, L / 2 + 0.008, W * 0.46, 0.025, 0.025);  // 格栅镀铬条
+    bb.box(M.plate, 0, 0.56, L / 2 + 0.012, 0.44, 0.11, 0.02);
+    bb.box(M.plate, 0, 0.66, -L / 2 - 0.012, 0.44, 0.11, 0.02);
+    bb.box(M.dark, 0, 1.76, -1.42, 0.05, 0.08, 0.18);                             // 天线
+  }
+  function buildHatch(bb, M, D) {
+    const { W, L, r, hx, wbF, wbR } = D, hW = W / 2;
+    bb.box(M.dark, 0, 0.32, 0, W + 0.02, 0.13, 2.5);
+    bb.box(M.body, 0, 0.61, 0, W, 0.44, L * 0.985);
+    bb.box(M.dark, 0, 0.845, 0, W + 0.012, 0.032, L * 0.80);
+    bb.box(M.body, 0, 0.87, 1.24, W * 0.92, 0.10, 1.05, 0, -0.06);                // 短引擎盖
+    bb.box(M.glass, 0, 1.15, -0.22, W * 0.86, 0.46, 2.10);
+    bb.box(M.body, 0, 1.405, -0.42, W * 0.81, 0.075, 1.86);                       // 车顶（延伸到尾门）
+    bb.box(M.body, 0, 1.425, -1.34, W * 0.78, 0.05, 0.20);                        // 尾门小扰流
+    for (const sx of [-1, 1]) {
+      bb.box(M.body, sx * W * 0.42, 1.15, 0.66, 0.075, 0.56, 0.09, 0, 0.58);      // A 柱
+      bb.box(M.body, sx * W * 0.42, 1.15, -1.30, 0.095, 0.55, 0.12, 0, -0.22);    // C 柱
+      bb.box(M.dark, sx * (hW - 0.004), 1.13, -0.24, 0.05, 0.46, 0.09);
+      bb.box(M.body, sx * (hW + 0.08), 1.04, 0.48, 0.16, 0.08, 0.11);
+      bb.box(M.glass, sx * (hW + 0.095), 1.04, 0.535, 0.12, 0.055, 0.02);
+      bb.box(M.rim, sx * (hW + 0.008), 0.835, 0.02, 0.02, 0.03, 0.14);
+      bb.box(M.dark, sx * (hW + 0.002), 0.61, 0.28, 0.012, 0.42, 0.014);
+      bb.box(M.dark, sx * (hW + 0.002), 0.61, -0.66, 0.012, 0.42, 0.014);
+      for (const zz of [wbF, -wbR]) bb.box(M.dark, sx * (hW + 0.006), 0.43, zz, 0.065, 0.10, r * 2.52);
+      bb.cyl(M.dark, sx * hx, r, wbF, r, 0.22, 0, 0, Math.PI / 2);
+      bb.cyl(M.dark, sx * hx, r, -wbR, r, 0.22, 0, 0, Math.PI / 2);
+      bb.cyl(M.rim, sx * (hx + 0.012), r, wbF, r * 0.62, 0.228, 0, 0, Math.PI / 2);
+      bb.cyl(M.rim, sx * (hx + 0.012), r, -wbR, r * 0.62, 0.228, 0, 0, Math.PI / 2);
+      bb.cyl(M.dark, sx * (hx + 0.02), r, wbF, r * 0.20, 0.232, 0, 0, Math.PI / 2);
+      bb.cyl(M.dark, sx * (hx + 0.02), r, -wbR, r * 0.20, 0.232, 0, 0, Math.PI / 2);
+      bb.box(M.head, sx * W * 0.33, 0.72, L / 2 - 0.01, W * 0.22, 0.10, 0.06);
+      bb.box(M.head, sx * W * 0.33, 0.635, L / 2 - 0.005, W * 0.24, 0.028, 0.03);
+      bb.box(M.amber, sx * W * 0.44, 0.52, L / 2 - 0.02, 0.10, 0.055, 0.04);
+      bb.box(M.tail, sx * W * 0.34, 0.80, -L / 2 + 0.005, W * 0.20, 0.14, 0.055);
+      bb.cyl(M.rim, sx * 0.40, 0.24, -L / 2 + 0.02, 0.042, 0.11, Math.PI / 2, 0, 0);
+    }
+    bb.box(M.glass, 0, 1.15, 0.60, W * 0.80, 0.44, 0.06, 0, 0.60);                // 前挡风
+    bb.box(M.glass, 0, 1.15, -1.33, W * 0.79, 0.44, 0.06, 0, -0.22);              // 尾门玻璃
+    bb.box(M.dark, 0, 0.42, L / 2 - 0.03, W * 0.99, 0.28, 0.15);
+    bb.box(M.dark, 0, 0.42, -L / 2 + 0.03, W * 0.99, 0.26, 0.15);
+    bb.box(M.dark, 0, 0.65, L / 2 - 0.02, W * 0.46, 0.15, 0.06);
+    bb.box(M.rim, 0, 0.695, L / 2 + 0.005, W * 0.44, 0.028, 0.025);
+    bb.box(M.tail, 0, 0.80, -L / 2 + 0.008, W * 0.40, 0.032, 0.03);
+    bb.box(M.plate, 0, 0.50, L / 2 + 0.008, 0.42, 0.10, 0.02);
+    bb.box(M.plate, 0, 0.58, -L / 2 - 0.008, 0.42, 0.10, 0.02);
+  }
+  function makeCarMesh(col, style) {
     const g = new THREE.Group(), bb = new Batch();
-    const bodyM = new THREE.MeshStandardMaterial({ color: col, roughness: 0.42, metalness: 0.55 });
-    bb.box(bodyM, 0, 0.62, 0, 1.82, 0.56, 4.4);
-    bb.box(bodyM, 0, 0.94, -0.25, 1.66, 0.2, 2.6);
-    bb.box(carGlass, 0, 1.14, -0.25, 1.58, 0.44, 2.2);
-    bb.box(bodyM, 0, 1.38, -0.25, 1.5, 0.08, 2.0);
-    bb.box(carDark, 0, 0.42, 2.2, 1.86, 0.24, 0.14); bb.box(carDark, 0, 0.42, -2.2, 1.86, 0.24, 0.14);
-    for (const sx of [-0.84, 0.84]) for (const sz of [-1.38, 1.38]) bb.cyl(carDark, sx, 0.33, sz, 0.33, 0.22, 0, 0, Math.PI / 2);
-    for (const sx of [-0.62, 0.62]) { bb.box(carHead, sx, 0.68, 2.21, 0.34, 0.12, 0.05); bb.box(carTail, sx, 0.7, -2.21, 0.32, 0.1, 0.05); }
+    const bodyM = new THREE.MeshStandardMaterial({ color: col, roughness: 0.34, metalness: 0.62 });
+    const M = { body: bodyM, dark: carDark, glass: carGlass, head: carHead, tail: carTail, rim: carRim, amber: carAmber, plate: carPlate };
+    const D = CAR_DIMS[style] || CAR_DIMS.sedan;
+    if (style === 'suv') buildSuv(bb, M, D); else if (style === 'hatch') buildHatch(bb, M, D); else buildSedan(bb, M, D);
     bb.flush(g);
+    g.userData.carStyle = style || 'sedan';
     return g;
   }
   function pickNext(prev, cur) {
@@ -449,14 +589,15 @@ function buildTraffic(m, root, M, stats) {
       }
       if (a < 0) continue;
       const na = net.nodes[a], nb = net.nodes[b2];
-      const grp = makeCarMesh(carCols[i % carCols.length]); gCars.add(grp);
-      const car = { a, b: b2, u: Math.random() * 0.8, speed: 6, vmax: 8.5 + Math.random() * 3.5, x: na.x, z: na.z, yaw: 0, r: 1.9, grp };
+      const style = carStyles[(i * 2 + ((i / 4) | 0)) % carStyles.length];
+      const grp = makeCarMesh(carCols[i % carCols.length], style); gCars.add(grp);
+      const car = { a, b: b2, u: Math.random() * 0.8, speed: 6, vmax: 8.5 + Math.random() * 3.5, x: na.x, z: na.z, yaw: 0, r: 1.9, grp, style };
       // 初始落位
       { const dx = nb.x - na.x, dz = nb.z - na.z, L = Math.hypot(dx, dz) || 1; car.x = na.x + dx * car.u + (-dz / L) * 1.9; car.z = na.z + dz * car.u + (dx / L) * 1.9; car.yaw = Math.atan2(dx, dz); }
       grp.position.set(car.x, 0.03, car.z); grp.rotation.y = car.yaw;
       cars.push(car);
     }
-    stats.aiCars = cars.length;
+    stats.aiCars = cars.length; stats.carStyles = carStyles; stats.carModels = cars.map(c => c.style || 'sedan');
   }
   initCars(14);
   let lastSec = -1;

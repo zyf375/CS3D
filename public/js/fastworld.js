@@ -167,6 +167,8 @@ export class FastWorld {
       for (const p of (m.dynamicProps || [])) if (p && p.mesh) addTree(p.mesh);
       for (const g of (m.aaGuns || [])) if (g && g.pivot) addTree(g.pivot);
       for (const p of (m.windowOpenings || [])) if (p && p.mesh) addTree(p.mesh);
+      // v4.56：AI 车流（v4.55 起每帧移动）不参与静态合批，否则车模会被烘进静态块、只能停在初始位置
+      try { if (m.traffic && m.traffic.cars) for (const c of m.traffic.cars) if (c && c.grp) addTree(c.grp); } catch (e) {}
       const bs = [].concat(m._blds || [], m.buildings || []);
       for (const b of bs) if (b && b.upperMesh) addTree(b.upperMesh);
     } catch (e) { /* 保护失败时宁可少合并 */ }

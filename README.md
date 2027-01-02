@@ -5688,3 +5688,75 @@ NPC（`r.npc`）、警员（`r.cop`）、T 守卫 / 训练假人（`r.fixed`）�
 | 调试中修掉的问题 | ① `buildBridge` 初版把桥的横向中心误写成 `c`（沿路位置）而非 `def.road`，9 座桥全部叠建在 `c≈-84..88` 造成互相挤压、5 座楼梯走不上去、灯箱错位 → 改为 `u 中心 = def.road`、`v 中心 = def.c`（与 `probe.py` 净空矩形一致），复测 9/9 全绿且推挤为 0；② `ubox` 传入字符串材质名（`'steelD'`/`'paint'` 等）被直接当成材质挂到 Mesh 上 → `ubox` 内统一解析 `M[name]`；③ 540 灯泡的 `InstancedMesh` 被 `cull.chunkAll` 分块后原网格 `count` 被置 0、颜色刷新落到不可见网格 → 加 `userData.noChunk = true`（保留 1 次绘制调用）；④ 跟车缓冲 5.4m 导致最小车距仅 1.0m → 放宽到 6.4m 后最小车距 2.0m；⑤ `hwS` 在 `tower / ramp` 分支之后才声明（TDZ）→ 提到 `buildBridge` 顶部 |
 | 实拍 | `v455-screenshots/01.png`（钢桁架天桥）· `02.png`（帆塔斜拉天桥）· `03.png`（钢拱天桥）· `04.png`（玻璃廊桥）· `05.png`（观景塔梯天桥）· `06.png`（风雨廊桥）· `07.png`（坡道天桥）· `08.png`（钢箱梁下穿天桥 · 高架下）· `09.png`（路口信号灯 + 驶近的 AI 车流）· `10.png`（悬索天桥）· `11.png`（玻璃廊桥桥面步行视角）· `12.png`（钢桁架桥面桁架视角）· `13.png`（路口灯杆与四向灯头 · 站在路中的仰视视角） |
 | 版本号 | 升 4.55：`server.js` / `package.json` / `package-lock.json` / `start.js` / `public/index.html` / `electron/main.js` / `electron/preload.js` |
+
+---
+
+## 八十四、v4.56 城市布局 5.0 + 载具外观 2.0（路名导视系统 · 街景秩序 · 3 车型 AI 车流 · 按车种轮毂）
+
+> 版本：v4.56 ｜ 新建 `public/js/cityscape.js` ｜ 改动 `skybridge.js` / `vehicles.js` / `fastworld.js` / `map.js` ｜ 无头测试 0 pageerror
+
+### 一、这一版做了什么
+
+| 方向 | 内容 |
+|---|---|
+| 路名体系 | 内城 5 横 5 纵 + 内环四路统一命名（见下表），成为全城路名牌 / 指路牌 / 代码里 `roadName(axis, c)` 的统一数据源 |
+| 路名牌 | 45 个信号路口里 43 个立起**双向路名牌**（绿底白字 + 英文 + 指向箭头，沿同一根不锈钢立柱上下两层、互相垂直），2 个路口因四角全被占（gaps=2）自动跳过 |
+| 指路牌 | 内环 20 个出入口立**蓝底白字指路牌**（「滨海市区 / BINHAI CITY」标题 + 3 行：方向箭头 / 目的地 / 距离，双立柱，牌面朝向路口，发光字） |
+| 街景秩序 | **明珠大道（x=0）与滨海大道（z=0）中央隔离护栏**：25 段共 160m（立柱 + 两道横梁 + 底座 + 琥珀反光片，分段 6.4m、段间 0.7m、路口端头退让 5.6m，遇载具 / 静态车 / NPC / 搜刮点自动跳段） |
+| 地面标线 | 内城 25 个信号路口 × 4 个进口道 × 2 条车道 = **168 枚地面导向箭头**（右侧通行：内侧左转道 + 外侧直行道；按行驶方向旋转；3 个位置被占跳过） |
+| 载具外观 2.0（AI 车流） | `skybridge.js` 的 14 辆 AI 车重做为 **3 种车身**（三厢轿车 4.50m / SUV 4.60m / 两厢小车 3.88m）× 7 色：引擎盖斜面 + 座舱玻璃 + A/B/C/D 柱 + 车顶 + 轮眉 + 门缝 + 门把手 + 后视镜（带镜片）+ 大灯 / 日行灯 / 转向灯 / 尾灯（轿车贯穿尾灯）+ 格栅镀铬条 + 前后保险杠 + 牌照 + 排气 + 合金轮毂（胎 + 轮辐 + 中心盖）+ 天线 / 扰流板 |
+| 载具外观 2.0（可驾驶车） | `vehicles.js` 轮毂 / 刹车卡钳**按车种着色**（`RIM_STYLE` 9 种：跑车亮银红钳、肌肉车枪灰橙钳、SUV 银灰、皮卡深灰橙钳、面包车银、出租车银黑钳、警车黑圈红钳、公交亮银、货车铸铁灰） |
+| 修复 | `fastworld.js` 静态合批保护清单加入 **AI 车流**（v4.55 的车流网格被烘进静态块，只能显示在起点；现在 14 辆车真的在街上跑） |
+
+### 二、路名一览
+
+| 走向 | 路名（坐标） |
+|---|---|
+| 东西向（z） | 北港路 z=-60 · 学府路 z=-30 · **滨海大道 z=0** · 朝阳路 z=30 · 金湾路 z=60 |
+| 南北向（x） | 西城路 x=-60 · 青云路 x=-30 · **明珠大道 x=0** · 东港路 x=30 · 望海路 x=60 |
+| 内环（±104） | 内环北路 z=-104 · 内环南路 z=104 · 内环西路 x=-104 · 内环东路 x=104 |
+
+指路牌目的地按方位生成：北侧入口「市中心 1.4km / 市政大楼 0.8km / 滨海总医院 2.1km」、南侧入口「市中心 / 东港金融街 / 滨海总医院」、东西入口「市中心 / 市政大楼 / 滨海水族馆（奥体中心 / 滨海码头）」等。
+
+### 三、数据
+
+| 项目 | 数值 |
+|---|---|
+| 路名牌 | 43 根立柱 / 86 块牌面（中文 + 英文 + 箭头，绿色发光贴图，共 20 张路名贴图复用） |
+| 指路牌 | 20 块（60 行目的地）/ 40 根立柱 |
+| 中央隔离护栏 | 25 段 / 160.0m（明珠大道 12 段、滨海大道 13 段，全部位于 x=0 或 z=0 中线） |
+| 地面导向箭头 | 168 枚（直行 / 左转 2 个合并网格，alpha 透明贴花，`renderOrder=2` + polygonOffset） |
+| 新增碰撞盒 | 108（路名柱 43 + 指路牌立柱 40 + 护栏 25，高度 0.92~2.7m，走 `m.addBox` 全链路） |
+| 网格 | cityscape 自有 5 个合批网格（立柱组 ×2 / 底座 / 反光片 / 箭头 ×2），其余贴图面按材质合并 |
+| AI 车流 | 14 辆：轿车 7 · 两厢 4 · SUV 3（每车 8 个材质批次：车漆 / 黑件 / 玻璃 / 大灯 / 尾灯 / 轮毂 / 琥珀灯 / 牌照） |
+| 可驾驶车 | 62 辆全部正常生成，卡钳 / 轮毂按车种配色生效 |
+
+### 四、文件与接线
+
+| 文件 | 改动 |
+|---|---|
+| `public/js/cityscape.js`（新建，约 330 行） | `CITYSCAPE_INFO`、`roadName`、`bladeTex` / `guideTex` / `arrowTex`、`makeTester`（碰撞盒 + 载具点位 + 搜刮点 + 路网距离净空校验）、`buildCityscape(m)` → `m.cityscape = { info, stats, signs, gates, barriers, names, roadName }` |
+| `public/js/map.js` | `import { buildCityscape }`；构造函数 `this.skybridge = buildSkybridges(this)` 之后 `this.cityscape = buildCityscape(this)`（需在 skybridge 之后：读取 45 个信号路口坐标） |
+| `public/js/skybridge.js` | `buildSedan` / `buildSuv` / `buildHatch` + `makeCarMesh(col, style)`；`cars[i].style`、`stats.carStyles` / `stats.carModels`；`SKYBRIDGE_INFO.version` 4.56 + `carKinds` |
+| `public/js/vehicles.js` | `RIM_STYLE` 9 车种配色 + `rimMatFor` / `calMatFor`；`wheelParts(r, w, kind)` 缓存键加入车种；`buildModel` 传 `kind` |
+| `public/js/fastworld.js` | `_collectProtected()` 新增保护 `m.traffic.cars[*].grp` |
+| `README.md` | 本章节（八十四） |
+| 版本号 | 4.55 → 4.56（7 处：`server.js` 头注 + `VERSION`、`package.json` version + description、`package-lock.json`×2、`start.js` 兜底字符串、`public/index.html` ver-chip / menu-foot / 关于段落（旧当前版本改为上一版并新增当前版本段）、`electron/main.js` 头注 + `CLIENT_VER`、`electron/preload.js` version） |
+
+### 五、无头测试（`/home/user/v456/v456_t.py`，真实 Chromium + swiftshader · CPU 档）
+
+| 项目 | 结果 |
+|---|---|
+| 统计 | signs 43 · signBlades 86 · gaps 2 · guideSigns 20 · guideRows 60 · barrierSegs 25 · barrierMeters 160.0 · arrows 168 · colliders 108 |
+| 路名牌净空 | 43/43 全部有效命名（ew + ns），距最近路段中线 < 4.2m 的：**0** |
+| 指路牌净空 | 20/20，距路段中线 < 4.5m 的：**0**，每块 3 行目的地 |
+| 护栏 | 25 段全部在 x=0 / z=0 中线上（offAxis 0）；与载具点位重叠 0 · 与 NPC/搜刮点重叠 0；`collideXZ` 实测从 x=0.25 推向 x=0.46（dx +0.21，碰撞生效） |
+| 地面箭头 | 168 枚（2 个 alpha 网格存活，fastworld 合批后可见），按进口道车道方向旋转 |
+| 回归 | 天桥 9 座 · 信号灯 45 · AI 车流 14 全部保持；`fastworld.applied = true` 下 AI 车模仍为独立组（每车 8 个网格，children 数 8~8，bbox y 0.02~1.50 / 长 4.6m），不再被烘进静态块 |
+| 车流外观 | 轿车 7 · 两厢 4 · SUV 3；14 辆车 `userData.carStyle` 分布正确 |
+| 可驾驶载具 | `G.vehicles.vehicles` 62 辆正常生成；跑车卡钳色 `0xd1241c` 生效（calFound=true） |
+| 碰撞盒总量 | 27350（+108） |
+| 页面错误 | **0** |
+| 实拍 | `v456-screenshots/01.png`（朝阳路路名牌特写）· `02.png`（内城路口街景 + 天桥）· `03.png`（蓝底指路牌近景）· `04.png`（明珠大道护栏 + 导向箭头）· `05.png`（进口道箭头 + 出租车）· `06.png`（AI 车流三车型列队：SUV / 轿车 / 两厢）· `07.png`（可驾驶跑车近景 + 路名牌）· `08.png`（内城俯瞰）· `09.png`（行驶中的 AI SUV 跟拍）· `10.png`（内环指路牌 + 信号灯）· `11.png`（滨海大道护栏 + 箭头 + 路名牌） |
+| 调试中修掉的问题 | ① 地面箭头方向：`rotateX(-π/2)` 后贴图上方指向 -z，yaw 需按 -z/+z/+x/-x 分别取 0/π/-π/2/π/2，且内侧车道才是左转道（右侧通行）；② AI 车流被 `fastworld` 静态合批烘进静态块（children 0）→ 保护清单加 `m.traffic.cars[*].grp` 后车模恢复独立组并真正行驶；③ `map.js` 补丁 tail 注释重复一次已清理 |
+| 版本号 | 升 4.56：`server.js` / `package.json` / `package-lock.json` / `start.js` / `public/index.html` / `electron/main.js` / `electron/preload.js` |
