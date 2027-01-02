@@ -13,11 +13,14 @@ jobs:
         with:
           fetch-depth: 0
       - name: Pull v4.68 LAN package and commit to main
+        shell: bash
         run: |
-          curl -fL --retry 3 -o /tmp/cs3d.zip "https://aka.doubaocdn.com/s/lf1pQH1Mso"
-          mkdir -p /tmp/x
-          cd /tmp/x
-          unzip -q /tmp/cs3d.zip
+          set -euxo pipefail
+          curl -fsSL --retry 3 --retry-delay 2 -o /tmp/cs3d.zip "https://aka.doubaocdn.com/s/lf1pQH1Mso"
+          ls -la /tmp/cs3d.zip
+          rm -rf /tmp/x && mkdir -p /tmp/x
+          unzip -q /tmp/cs3d.zip -d /tmp/x
+          ls /tmp/x | head -20
           cd "$GITHUB_WORKSPACE"
           rsync -a --delete --exclude '.git' --exclude '.github' /tmp/x/ ./
           git rm -q .github/workflows/sync-v468.yml
@@ -25,4 +28,4 @@ jobs:
           git config user.email cs3d-sync-bot@users.noreply.github.com
           git add -A
           git commit -m "v4.68 公共服务建筑群 1.0（滨海实验学校 / 星城市民图书馆 / 公用电话亭×10）"
-          git push origin HEAD:main
+          git push origin HEAD:main || (git pull --rebase origin main && git push origin HEAD:main)
