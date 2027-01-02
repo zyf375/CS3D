@@ -43,6 +43,7 @@ import { CityLife } from './citylife.js';
 import { StreetFolk } from './streetfolk.js';     // v4.32：街头职业（摊贩 / 乞丐 / 艺人 / 擦鞋匠 / 卖报人 / 算命 / 画师 / 协管 / 摄影 / 外卖 / 遛狗人）+ 摊位模型
 import { StreetProps } from './streetprops.js';   // v4.32：城市街头杂物扩容（InstancedMesh 批量摆放 ~640 件：纸箱 / 筐 / 托盘 / 垃圾袋 / 购物车 / 水马 / A 字招牌 / 轮胎 …）
 import { buildCityUpgrade } from './cityupgrade.js';   // v4.62：城市布局 6.0 —— 街角口袋花园 / 人行道林荫树阵 / 路口黄色网格禁停区
+import { buildCityLayout7 } from './citylayout7.js';   // v4.66：城市布局 7.0 —— 社区运动场 / 健身角 / 便民服务亭与快递柜
 import { bindElevators, elevatorPrompt, elevatorTryUse, updateElevators } from './elevators.js';   // v4.47：电梯系统运行时
 import { createStationLife } from './stationlife.js';   // v4.47：地铁站内全交互（售票机/售货机/长椅/问询处/闸机/寄存柜…）
 import { createNpcSocial } from './npcchat.js';   // v4.52：活城 3.0 —— NPC 之间交谈（3D 气泡 / 串门搭话 / 接电话 / 招呼玩家 / 城市动态话题）
@@ -584,6 +585,7 @@ async function boot() {
   G.streetfolk = new StreetFolk({ scene: engine.scene, map: G.map, physics: G.physics, hud: G.hud, sfx: G.sfx, effects: G.effects, citylife: G.citylife, player: G.player });
   G.streetprops = new StreetProps({ scene: engine.scene, map: G.map, citylife: G.citylife, folk: G.streetfolk });
   G.cityupgrade = buildCityUpgrade(G.map);   // v4.62：布局 6.0（须在 streetprops 之后：净空校验避开已摆物件）
+  G.citylayout7 = buildCityLayout7(G.map);   // v4.66：布局 7.0（社区运动场 / 健身角 / 便民服务亭 · 复用净空校验）
   { const _s = G.physics.syncStaticColliders(); if (_s) console.log('[physics] v4.50 补齐静态碰撞盒', _s); }   // v4.50：晚创建道具（摊位/长椅/售货机/路牌…）登记进 Rapier
   // v4.47：垂直交通 2.0 —— 绑定电梯系统（F 呼梯 / 乘梯 / 楼层显示器 / 提示音）
   G.elevators = G.map && G.map.elevators ? G.map.elevators : null;

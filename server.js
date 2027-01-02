@@ -12,6 +12,7 @@
  *  - v4.22：CPU 极速渲染 —— engine.js detectGPU() 自动识别软件渲染并默认切到 cpu 画质档；新建 public/js/cpufast.js（Standard/Phong → Lambert 降级、点光限流 3 盏、扫描跳过不可见子树）；新建 public/js/fastworld.js（静态合批按 40m 格子烘成顶点色大网格 + 大地图三角按格拆块 + 角色远近 LOD 替身（远景单网格、原模型移出场景图）+ 动态刚体道具融成单网格 + 可破坏墙件碎后重烘 + 小物件组/可破坏件/上层楼体距离与视锥剔除）；main.js 主循环在 cpu 档对重逻辑分频（2/3 帧一次，累加 dt）；culling.js cpu 档关闭自适应分辨率**
  *  - v4.23：毒品 / 戒断系统 + 掺毒假药 + CT 补偿 —— status.js 新增 high_coke / high_meth / high_heroin / withdraw / nausea 与 DRUGS 表；items.js 新增可卡因 / 冰毒 / 海洛因 / 纳洛酮 / 掺毒止痛药（按阵营显示：T 识破 ⚠，CT 伪装成普通止痛药），T 产业楼室内加黑帮补给柜；player.js 毒瘾窗口 / 戒断到期（恶心 · 眩晕 · 掉血）· 复吸缓解 · CT 制式火力（伤害 +15% / 射速 +10% / 备弹 +40%）；copbuddy.js CT 城内警力支援（按 J 呼叫巡警跟班，最多 4 名）
  *  - v4.35：换弹动作与人物动作大升级 —— 第一人称新增 reloadanim.js（双臂持枪 + 按枪型分阶段换弹：步枪/狙击/冲锋枪/手枪抽匣→取新匣→推入→拍匣底→拉栓/套筒；霰弹逐发装填 + 泵动；RPG 装火箭弹；M79 折管装 40mm 榴弹；双持手枪下压交替；弹匣为真独立模型并从枪身弹出掉落；切枪旋转、冲刺倾枪、横移侧倾、蹲姿内收、落地缓冲）· 第三人称人物动作 2.0（remote.js _animateChar：基于位移速度的步态步频/摆腿/髋部起伏/躯干反向扭转/冲刺腾空摆臂，冲刺前倾、蹲姿、腾空/落地缓冲、换弹（flags bit5 左手摸匣→装匣→拉栓 + 枪身倾斜下压）、瞄准（bit6 双臂收拢）、开枪后坐 onShot()、转向侧倾、待机呼吸、头部随俯仰；server.js flags 掩码 0x3f→0x7f）
+ *  - v4.66：行业楼群 2.0 + 城市布局 7.0 + 机场 2.0 —— ① T 组织产业 8 → 14 个行业（indbuilding.js / terror.js 新增 6 种专属产业楼：赤铁拆解场 scrap / 熔炉铸造厂 foundry / 金龙地下赌场 casino / 无影黑诊所 clinic / 黑讯中继站 relay / 青藤温室种植场 grow，各自专属屋顶造型 + 室内陈设 + 碰撞 + 掉落，全岛 14 处据点自动选址，机场用地不再落点）；② 城市布局 7.0（citylayout7.js，main.js 在布局 6.0 后调用）—— 复用净空校验在建成区缝隙里按尺寸降级选址：4 座社区篮球半场（15×9m 场地 + 场线 + 双篮架 + 三面围网 + 长椅灯柱）、6 处社区健身角（橡胶垫 + 漫步机 / 单杠 / 太极揉推轮 / 拉伸架）、7 座便民服务亭 + 快递柜（临街），全部登记碰撞盒与雷达矩形；③ 机场 2.0（expansion.js 临空经济区）—— 跑道边灯 / 中线灯 / 阈值绿红灯 / 滑行道蓝色引导灯 / PAPI 四灯 / 风向袋 / 4 根停机坪高杆灯（全部合并几何）、第二架静态客机（142,-326）、可进入「机场消防站 ARFF（184..232,-336..-314）」+ 2 辆消防车 + 消防员 NPC + 搜刮点、航站楼 T1 新增安检通道 ×2 / 门式安检机 / 免税货架 / 候机咖啡吧与更多搜刮点 NPC、航站楼前广场新增出租车候客区招牌 / 长椅 / 行道树 / 静态出租车
  *  - v4.65：阵地战 2.0「夺旗战场」—— 双方阵地中心各有阵地旗（home 旗杆 / taken 携带 / dropped 掉落 / exposed 旗杆暴露）：敌方阵地旗 3.4m 内按 F 读条夺旗（敌方指挥所存活 4.0s 护盾 / 被毁或落旗 1.5s）、携旗移速 ×0.88、携旗者阵亡掉旗 15s 无人拾取自归位（己方靠近 1.2s 归位）、携旗回到己方指挥所 8m 内自动交付 +1 分并奖励 $150、先夺 3 分（或打光对方命数）获胜；拆毁指挥所不再直接判负，改为移除该队旗杆护盾（exposed）；新增 ws 消息 flag（take/return）与广播 flag（take/drop/return/exposed/score/reset），welcome/round/trench 载荷带 flags/flagScore/flagNeed，tickTrenchFlags 每 tick 权威推进
  *  - v4.64：玩家搭建系统 3.0 —— 阵型预设（T 循环：单件 / 一字墙×3 / L 转角×3 / 弧形阵×5，多件预览幽灵 + 多件逐件校验 + 按件计材料 + 施工时长随件数增长）、滚轮 / 点击面板 / 快捷键选蓝图并 localStorage 记忆、自建掩体随单人存档保存与恢复（save.js snapshot/restore + build.exportBuilds/restoreBuilds）
  *  - v4.63：阵地工事 2.0 —— 掩体 / 工事 smart 吸附布局（0.5m 网格 + 邻近掩体端到端/并排自动对齐 + 贴地占地轮廓线）、F 拆除（掩体全额返还材料 / 己方阵地工事服务端返还 50% 资金）、受损分级外观（≤67% 倾斜压暗、≤34% 明显歪斜+裂纹+烟尘）、Esc 取消施工
@@ -106,7 +107,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { LanDiscovery, lanIPs, lanInfos, lanBroadcasts } = require('./lan-discovery');
 
-const VERSION = '4.65';
+const VERSION = '4.66';
 const PORT = parseInt(process.env.PORT || '8090', 10);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const TICK_MS = 50;               // 20Hz 逻辑帧

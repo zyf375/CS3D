@@ -18,7 +18,7 @@ import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js'
 import { LEGACY_SHOP } from './shop_theme.js';   // v4.1：南湾各店独立招牌/内饰主题
 
 export function buildExpansion(m, H) {
-  const { g, T, rnd, matS, box, cyl, cone, ball, plane, pad, road, block, EB, L, N, tree, rock, bench, lamp, crate, tank } = H;
+  const { g, T, rnd, matS, box, cyl, cone, ball, plane, pad, road, block, EB, L, N, tree, rock, bench, lamp, crate, tank, fireTruck } = H;
   const st = { eb: 0, loot: 0, npc: 0, vehicles: 0, staticCars: 0, lots: 0, walkPaths: 0, roadNodes: 0, landmarks: 0 };
   const WP = (m._expWalkPaths = []);   // v2.7：新城区行人路线先暂存（旧的 districts 稍后会整体重置 m.walkPaths，届时再并入）
   const lootBefore = m.lootSpots.length, npcBefore = m.npcSpots.length, vehBefore = m.vehicleSpawns.length, carBefore = m.staticCars.length;
@@ -361,6 +361,45 @@ export function buildExpansion(m, H) {
     pad(-100, -385, 300, -381, 0x3d4147, { y: 0.018 });
     pad(-96, -334, -14, -311, 0x9c9c98, { y: 0.014 });          // 航站楼前落客广场
 
+    /* ── v4.66 机场 2.0：助航灯光 / PAPI / 风向袋 / 停机坪高杆灯 / 第二架客机 / 机场消防站 ── */
+    {
+      // 合并几何的助航灯光（避免逐灯 draw call）
+      const _mg = (geos, mat) => { if (!geos.length) return null; const mg = BufferGeometryUtils.mergeGeometries(geos, false); if (!mg) return null; const me = new THREE.Mesh(mg, mat); g.add(me); for (const x of geos) x.dispose(); return me; };
+      const _bx = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+      const _cy = (r, h, x, y, z, seg = 8) => new THREE.CylinderGeometry(r, r, h, seg).translate(x, y, z);
+      const edgeW = [], thrG = [], thrR = [], clsW = [], taxB = [], papiW = [], papiR = [];
+      // 跑道边灯（两侧 · 每 22m 一盏 · 抬高的白色灯座）+ 跑道上沿边线
+      for (let x = -330; x <= 330; x += 22) { edgeW.push(_bx(0.46, 0.18, 0.46, x, 0.24, -384.6)); edgeW.push(_cy(0.1, 0.32, x, 0.16, -384.6, 6)); edgeW.push(_bx(0.46, 0.18, 0.46, x, 0.24, -411.4)); edgeW.push(_cy(0.1, 0.32, x, 0.16, -411.4, 6)); }
+      // 跑道中线灯（每 26m · 白/青交替）+ 端头阈值灯（绿进红出）
+      for (let x = -318; x <= 318; x += 26) clsW.push(_bx(0.5, 0.05, 0.16, x, 0.055, -398));
+      for (let z = -409; z <= -387; z += 3.6) { thrG.push(_bx(0.5, 0.2, 0.5, -333.5, 0.2, z)); thrR.push(_bx(0.5, 0.2, 0.5, 333.5, 0.2, z)); }
+      // 滑行道中线引导灯（蓝色 · z=-383 沿 x）
+      for (let x = -98; x <= 298; x += 12) taxB.push(_bx(0.24, 0.08, 0.6, x, 0.07, -383));
+      // PAPI（4 灯：2 红 2 白，跑道东端左侧）
+      for (let i = 0; i < 4; i++) { (i < 2 ? papiR : papiW).push(_bx(0.55, 0.35, 0.5, 318 - i * 2.2, 0.5, -381.2)); edgeW.push(_bx(0.16, 0.7, 0.16, 318 - i * 2.2, 0.3, -381.2)); }
+      _mg(edgeW, new THREE.MeshBasicMaterial({ color: 0xfff3c4, toneMapped: false }));
+      _mg(thrG, new THREE.MeshBasicMaterial({ color: 0x4dff88, toneMapped: false }));
+      _mg(thrR, new THREE.MeshBasicMaterial({ color: 0xff3b4d, toneMapped: false }));
+      _mg(clsW, new THREE.MeshBasicMaterial({ color: 0xdff4ff, toneMapped: false }));
+      _mg(taxB, new THREE.MeshBasicMaterial({ color: 0x3a7bff, toneMapped: false }));
+      _mg(papiW, new THREE.MeshBasicMaterial({ color: 0xfff6d8, toneMapped: false }));
+      _mg(papiR, new THREE.MeshBasicMaterial({ color: 0xff3d3d, toneMapped: false }));
+      // 风向袋（x=-310 · z=-380 附近）
+      cyl(-308, -380.2, 0.07, 0.09, 4.4, 2.2, matS(0xcfd6de, { metal: 0.5, rough: 0.5 }), 8);
+      cone(-306.2, -380.2, 0.34, 1.5, matS(0xff8a2a, { rough: 0.7 }), 10);   // 风向袋（锥形）
+      // 停机坪高杆灯 ×4（16m 杆 + 灯盘）
+      for (const [mx, mz] of [[-98, -381], [-10, -381], [100, -381], [232, -381]]) {
+        cyl(mx, mz, 0.16, 0.22, 15.5, 7.75, matS(0x8a929c, { metal: 0.6, rough: 0.45 }), 8);
+        box(mx, 15.6, mz, 2.6, 0.22, 0.34, matS(0x5a626c, { metal: 0.6, rough: 0.5 }));
+        for (const dx of [-0.8, 0, 0.8]) box(mx + dx, 15.35, mz, 0.5, 0.14, 0.4, matS(0xfff6d8, { emissive: 0xffe9a8, ei: 2.2 }));
+        m.addBox(mx - 0.24, 0, mz - 0.24, mx + 0.24, 15.6, mz + 0.24, 'metal');
+      }
+      // 航站楼北侧机坪滑行引导线（黄色）
+      box(-55, 0.03, -381.8, 84, 0.04, 0.26, matS(0xe8c23a, { rough: 0.8 }));
+      // 第二架客机（停机坪静态展示 · 停靠机库东侧机位，机头朝南）
+      airliner(142, -326, Math.PI); st.landmarks++;
+    }
+
     // ① 航站楼 T1（可进入 · 值机大厅）
     EB({
       x0: -96, z0: -379, x1: -14, z1: -334, h: 18, name: '航站楼 T1', sub: 'TERMINAL 1 · 国际航空港', accent: '#3ee6ff', facade: 0xa9b6c4, doorSide: 'south', doorPos: -55, floorColor: 0x4a525c,
@@ -371,6 +410,12 @@ export function buildExpansion(m, H) {
         P('desk', -90, -343, { rot: 0, color: 0x2c343e }), P('desk', -20, -343, { rot: 0, color: 0x2c343e }),
         P('plant', -91.5, -336.5), P('plant', -18.5, -336.5), P('plant', -55, -375.5),
         P('box', -24, -372, { w: 1.6, h: 1.4, d: 1.6, color: 0x8a6a4a }), P('box', -86, -372, { w: 1.4, h: 1.2, d: 1.4, color: 0x9aa2ac }),
+        /* v4.66：安检通道 ×2 + 门式安检机 + 免税货架 + 候机咖啡吧 */
+        P('counter', -75, -347, { w: 5.0, d: 1.0, color: 0x2f3b47, top: 0x7fc8de }), P('counter', -35, -347, { w: 5.0, d: 1.0, color: 0x2f3b47, top: 0x7fc8de }),
+        P('box', -66, -347, { w: 1.1, h: 2.15, d: 0.45, color: 0x3a4652 }), P('box', -44, -347, { w: 1.1, h: 2.15, d: 0.45, color: 0x3a4652 }),
+        P('shelf', -70, -369.4, { w: 6.0, d: 0.9, h: 2.3, rot: 0 }), P('shelf', -40, -369.4, { w: 5.0, d: 0.9, h: 2.3, rot: 0 }),
+        P('counter', -70, -340, { w: 4.0, d: 0.8, color: 0x3c2f28, top: 0xc9a25a }), P('sofa', -64, -338.5, { w: 2.2, rot: Math.PI, color: 0x4a5a6a }), P('sofa', -76, -338.5, { w: 2.2, rot: Math.PI, color: 0x4a5a6a }),
+        P('plant', -55, -344), P('plant', -55, -359),
       ],
       roof: { props: [P('ac', -80, -370, { w: 2.4, d: 2.0 }), P('ac', -30, -370, { w: 2.4, d: 2.0 }), P('tank', -55, -345)], antenna: [-18, -374] },
     });
@@ -379,7 +424,9 @@ export function buildExpansion(m, H) {
     LQ('ap_file1', 'filecab', -94.6, -373.0, 0); LQ('ap_file2', 'filecab', -15.4, -341.0, 0);
     LQ('ap_trash1', 'trash', -21.0, -337.2, 0.3); LQ('ap_trash2', 'trash', -89.0, -335.6, 0.4);
     LQ('ap_med1', 'medcab', -60.4, -377.4, 0); LQ('ap_tool1', 'toolbox', -48.0, -377.4, 0); LQ('ap_mil1', 'military', -27.0, -377.2, 0.2);
+    LQ('ap_drawer6', 'drawer', -75, -348.4, 0); LQ('ap_drawer7', 'drawer', -35, -348.4, 0); LQ('ap_file3', 'filecab', -92.4, -345.6, 0); LQ('ap_trash3', 'trash', -52.0, -336.6, 0.3); LQ('ap_mil2', 'military', -17.4, -362.0, -0.2);
     NQ(-80, -354.4, Math.PI, 'stand', 'staff'); NQ(-56, -354.4, Math.PI); NQ(-32, -354.4, Math.PI); NQ(-62, -364, 0.6); NQ(-38, -362, -0.6); NQ(-48, -340, Math.PI, 'stand', 'staff');
+    NQ(-75, -349, Math.PI); NQ(-35, -349, Math.PI); NQ(-70, -338.4, 0); NQ(-16, -370, 0.8);
 
     // ② 空管塔台
     controlTower(22, -360); st.landmarks++;
@@ -453,10 +500,33 @@ export function buildExpansion(m, H) {
     sign('国际航空港', '#3ee6ff', 10, 1.6, 'NEON CITY INTERNATIONAL AIRPORT · 临空经济区', -55, 8.0, -311.2, 0);
     bench(-88, -318, 0); bench(-22, -318, 0); bench(-82, -325, 0); bench(-28, -325, 0);
     tree(-92, -314, 1.0); tree(-18, -314, 1.0); tree(-70, -313.5, 0.9); tree(-40, -313.5, 0.9);
+    tree(-84, -313.8, 0.9); tree(-58, -313.6, 0.85); tree(-28, -313.8, 0.9); bench(-46, -322, 0); bench(-66, -322, 0);
+    sign('出租车候客区', '#ffd166', 4.2, 1.0, 'TAXI RANK · 请有序排队', -112, 3.4, -314.2, 0);
     LQ('app_trash1', 'trash', -98, -316, 0.4); LQ('app_tool1', 'toolbox', -40, -330, 0.2); LQ('app_mil1', 'military', 104, -338, -0.3); LQ('app_trash2', 'trash', 96, -352, 0.2);
     crate(98, -336, 1.4, 1.2, 0x6a7480); crate(102, -334, 1.2, 1.0, 0x8a7a4a);
     crate(-190, -340, 1.5, 1.3, 0x6a7480); crate(-195, -344, 1.2, 1.0, 0x8a7a4a);
     NQ(-70, -326, Math.PI); NQ(-40, -326, Math.PI); NQ(100, -338, 0); NQ(232, -344, -Math.PI / 2); NQ(-160, -330, 0.6);
+
+    // ⑭ v4.66：机场消防站（ARFF · 可进入 + 2 辆消防车 + 消防员 NPC）
+    EB({
+      x0: 184, z0: -336, x1: 232, z1: -314, h: 10, name: '机场消防站', sub: 'ARFF STATION 01 · 消防救援', accent: '#ff4d3a', facade: 0xb23c2e, doorSide: 'south', doorPos: 208, floorColor: 0x4a3f3c,
+      props: [
+        P('counter', 200, -330.6, { w: 6.0, d: 1.0, color: 0x3a2b28, top: 0xd94a2e }),
+        P('shelf', 186.4, -326, { w: 0.95, d: 8, h: 2.6, rot: 0 }), P('shelf', 229.6, -326, { w: 0.95, d: 8, h: 2.6, rot: 0 }),
+        P('box', 216, -333, { w: 1.4, h: 1.9, d: 1.4, color: 0x8a2f24 }), P('box', 222, -333, { w: 1.4, h: 1.9, d: 1.4, color: 0x8a2f24 }),
+        P('box', 226, -320, { w: 1.6, h: 1.2, d: 1.1, color: 0xc9a227 }), P('box', 198, -321, { w: 2.4, h: 1.0, d: 1.0, color: 0x9aa2ac }),
+        P('desk', 210, -321, { rot: 0, color: 0x3a322e }), P('sofa', 218, -318.6, { w: 2.4, rot: Math.PI, color: 0x7a2a22 }), P('plant', 186, -316), P('plant', 230, -316),
+      ],
+      roof: { props: [P('ac', 196, -328, { w: 2.4, d: 1.8 }), P('tank', 224, -326), P('ac', 216, -322, { w: 2.0, d: 1.6 })], antenna: [228, -332] },
+    });
+    LQ('arff_tool1', 'toolbox', 186.4, -318, 0); LQ('arff_tool2', 'toolbox', 229.4, -332.6, 0); LQ('arff_med1', 'medcab', 188.6, -334.2, 0);
+    LQ('arff_mil1', 'military', 230.2, -320.0, 0); LQ('arff_safe1', 'safe', 208.6, -331.8, 0); LQ('arff_file1', 'filecab', 204.0, -334.2, 0); LQ('arff_trash1', 'trash', 204, -315.2, 0.3);
+    sign('机场消防站', '#ff4d3a', 8, 1.2, 'ARFF STATION 01 · 消防救援', 208, 5.0, -313.2, 0);
+    NQ(208, -332.6, Math.PI, 'stand', 'staff'); NQ(204, -323, 0.4); NQ(220, -322, -0.5);
+    fireTruck(199, -310.6, Math.PI / 2); fireTruck(217, -310.6, Math.PI / 2);
+    // 消防站前警示桩 + 泡沫罐
+    for (const bx of [192, 226]) cyl(bx, -311, 0.3, 0.3, 0.9, 0.57, matS(0xc42a22, { rough: 0.6, metal: 0.2 }), 12);
+    crate(230, -311.5, 1.3, 1.0, 0x9a2f24); crate(178, -344, 1.5, 1.2, 0x8a7a4a);
 
     // ⑪ 空地
     addLot({ x0: -232, z0: -380, x1: -200, z1: -350, name: '空港西空地', region: RG });
@@ -470,6 +540,7 @@ export function buildExpansion(m, H) {
     m.staticCars.push(
       { kind: 'taxi', x: -125, z: -320, yaw: Math.PI / 2, color: 0xf2c94c }, { kind: 'suv', x: -160, z: -336, yaw: Math.PI / 2, color: 0x4a5a6a },
       { kind: 'van', x: 95, z: -350, yaw: Math.PI, color: 0xd8dbe2 }, { kind: 'pickup', x: 128, z: -344, yaw: 0, color: 0x8a7a4a },
+      { kind: 'taxi', x: -112, z: -320, yaw: Math.PI / 2, color: 0xf2c94c }, { kind: 'van', x: 118, z: -346, yaw: 0.2, color: 0xcfd6dd }, { kind: 'suv', x: 166, z: -338, yaw: Math.PI, color: 0x3a4a5a },
     );
 
     // ⑬ 行人路线

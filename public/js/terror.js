@@ -1,6 +1,7 @@
 // ═══════════════════════════════════════════════════════════
 // v4.14：T 组织产业网络 + 支援系统（恐怖分子在城市里的「强烈产业」）
 //   · 8 处产业据点分布全岛（兵工厂 / 制药实验室 / 走私码头 / 地下钱庄 / 暗网网吧 / 改装车行 / 私兵营 / 伪造工坊）
+//   · v4.66：新增 6 个行业（拆解场 / 铸造厂 / 赌场 / 黑诊所 / 中继站 / 温室种植场）→ 全岛 14 处产业据点
 //     每处 = 一栋可进入的产业楼房（v4.21：8 种专属建筑造型/屋顶/室内陈设/碰撞）+ 霓虹招牌 + T 旗帜 + 核心终端 + 2 名武装守卫（T 阵营『铁血守卫』）
 //   · 产业经济：每处持续产出「产业资金 $」与「支援点 ⚡」（支援点上限 200）；累计支援点升组织等级（街头帮派→地下辛迪加→武装集团→黑金帝国，产出 ×1.00/1.15/1.30/1.50）
 //   · 玩家立功（击杀警察 / 市民 / 帮援军或炮火击毙警察）→ 支援点 + 产业资金；被通缉期间支援点产出 +25%
@@ -30,6 +31,13 @@ export const IND_TEMPLATES = [
   { id: 'garage',  name: '黑市改装车行',   en: 'UNDERGROUND TUNER SHOP',     icon: '🏍',  color: '#ff5ad8', funds: 80,  sup: 3.0, desc: '偷来的车在这里改色、改牌、改命' },
   { id: 'camp',    name: '铁血私兵营',     en: 'IRONBLOOD MERC CAMP',        icon: '🎖',  color: '#ff4d4d', funds: 55,  sup: 6.0, desc: '雇佣兵训练营 —— 支援呼叫的兵源' },
   { id: 'forge',   name: '幽灵伪造工坊',   en: 'GHOST FORGERY WORKS',        icon: '🪪',  color: '#9dd0ff', funds: 100, sup: 2.4, desc: '假证件、伪钞与门禁卡的源头' },
+  /* v4.66：新增 6 个行业 —— 产业据点 8 → 14 处 */
+  { id: 'scrap',   name: '赤铁拆解场',     en: 'REDIRON SCRAPYARD',          icon: '♻',  color: '#ff9a4a', funds: 75,  sup: 2.8, desc: '报废车壳与废钢在这里压块回炉，也是赃车销账的终点' },
+  { id: 'foundry', name: '熔炉铸造厂',     en: 'DARKFOUNDRY IRONWORKS',      icon: '🔥', color: '#ffb03a', funds: 110, sup: 3.4, desc: '私铸弹壳、枪机与钢锭的地下铸造线' },
+  { id: 'casino',  name: '金龙地下赌场',   en: 'GOLDEN DRAGON CASINO',       icon: '🎲', color: '#38f5a0', funds: 170, sup: 2.2, desc: '高利贷与洗码的地下赌桌 —— 黑金的现金奶牛' },
+  { id: 'clinic',  name: '无影黑诊所',     en: 'NO-SHADOW BACKROOM CLINIC',  icon: '🩺', color: '#e8fbff', funds: 65,  sup: 4.6, desc: '不开发票的黑手术室：取弹片、缝枪伤、配管制药' },
+  { id: 'relay',   name: '黑讯中继站',     en: 'BLACKWAVE RELAY STATION',    icon: '📡', color: '#9a7bff', funds: 90,  sup: 5.4, desc: '洗钱转账与加密调度都走这台通信中继塔' },
+  { id: 'grow',    name: '青藤温室种植场', en: 'VINE GROW HOUSE',            icon: '🌿', color: '#7dff7a', funds: 85,  sup: 3.6, desc: '玻璃棚里种出来的高纯度原料，昼夜补光不断茬' },
 ];
 
 /* 组织等级：累计支援点 → 产出倍率 */
@@ -131,7 +139,7 @@ export class TerrorIndustry {
     });
     this._updateTier(true);
     this._renderHud();
-    if (this.hud && this.hud.notify) this.hud.notify('☠ T 组织产业网络已上线：8 处产业据点在全岛运转 · 按 K 查看产业 / 呼叫支援', 'info');
+    if (this.hud && this.hud.notify) this.hud.notify(`☠ T 组织产业网络已上线：${IND_TEMPLATES.length} 处产业据点在全岛运转 · 按 K 查看产业 / 呼叫支援`, 'info');
   }
 
   stop() {
@@ -168,6 +176,8 @@ export class TerrorIndustry {
     const map = this.map, CL = 9.2;
     if (map.inIsland && !map.inIsland(x, z, 22)) return false;
     if (map._indoorAt && map._indoorAt(x, z)) return false;
+    if (z < -305 && z > -416 && Math.abs(x) < 345) return false;   // v4.66：临空经济区（机场）用地不设 T 产业据点
+    if (Math.abs(x) > 402 || Math.abs(z) > 402) return false;       // v4.66：不越过三环高速（±420）
     for (const b of (map._blds || [])) { if (x > b[0] - CL && x < b[2] + CL && z > b[1] - CL && z < b[3] + CL) return false; }
     for (const r of (map.radarRects || [])) { if (typeof r.x0 === 'number' && x > r.x0 - CL && x < r.x1 + CL && z > r.z0 - CL && z < r.z1 + CL) return false; }
     if (this._segs) for (const s of this._segs) { if (segDist2(x, z, s[0], s[1], s[2], s[3]) < 11.5 * 11.5) return false; }
@@ -254,10 +264,11 @@ export class TerrorIndustry {
       const G = (typeof window !== 'undefined') ? window.G : null;
       const it = G && G.items;
       if (it && it.addSpot) {
-        const TB = { arms: ['drug_meth'], chem: ['drug_coke', 'drug_heroin'], bank: ['taint_pill'], intel: ['drug_coke'], garage: ['drug_meth'], camp: ['drug_meth'], forge: ['taint_pill'], smuggle: ['taint_pill', 'drug_coke'] };
+        const TB = { arms: ['drug_meth'], chem: ['drug_coke', 'drug_heroin'], bank: ['taint_pill'], intel: ['drug_coke'], garage: ['drug_meth'], camp: ['drug_meth'], forge: ['taint_pill'], smuggle: ['taint_pill', 'drug_coke'], scrap: ['taint_pill', 'drug_meth'], foundry: ['drug_meth'], casino: ['taint_pill', 'drug_coke'], clinic: ['drug_coke', 'drug_heroin'], relay: ['taint_pill'], grow: ['drug_meth', 'drug_coke'] };
         const extra = TB[ind.kind] || ['taint_pill'];
         const items = [{ id: 'taint_pill', n: 2 }].concat(extra.map((id) => ({ id, n: 1 })));
-        if (ind.kind === 'arms' || ind.kind === 'camp') items.push({ id: 'ammo_556', n: 30 });
+        if (ind.kind === 'arms' || ind.kind === 'camp' || ind.kind === 'foundry' || ind.kind === 'scrap') items.push({ id: 'ammo_556', n: 30 });
+        if (ind.kind === 'clinic') items.push({ id: 'medkit', n: 1 });
         const [lx, lz] = this._loc(ind.x, ind.z, ind.yaw, -3.4, -3.3);   // 室内左后角（避开核心终端与前台）
         it.addSpot({ id: 'tind_' + ind.kind, kind: 'medcab', name: `T ${ind.name} · 黑帮补给柜`, x: lx, y: ind.y + 0.18, z: lz, yaw: ind.yaw + 0.5, region: 'sewer', preset: true, items });
       }
@@ -919,7 +930,7 @@ export class TerrorIndustry {
     E.funds.textContent = `💰 产业资金 $${Math.floor(this.funds).toLocaleString('en-US')}`;
     E.sup.textContent = `⚡ 支援点 ${Math.floor(this.support)} / ${this.supportMax}`;
     E.desc.textContent = allied
-      ? `T 组织在全岛经营 8 处产业：兵工厂、药厂、走私码头、地下钱庄、暗网网吧、改装车行、私兵营、伪造工坊。产业每分钟产出「产业资金」与「支援点」，被通缉时支援点产出 +25%。击杀警察（+6⚡/$120）和市民（+2⚡/$40）、或让援军 / 守卫 / 炮火击毙警察（+3⚡/$90）都能立功。按 K 关闭后继续行动。`
+      ? `T 组织在全岛经营 ${IND_TEMPLATES.length} 处产业：兵工厂、药厂、走私码头、地下钱庄、暗网网吧、改装车行、私兵营、伪造工坊、拆解场、铸造厂、赌场、黑诊所、中继站、温室种植场。产业每分钟产出「产业资金」与「支援点」，被通缉时支援点产出 +25%。击杀警察（+6⚡/$120）和市民（+2⚡/$40）、或让援军 / 守卫 / 炮火击毙警察（+3⚡/$90）都能立功。按 K 关闭后继续行动。`
       : `你现在是 CT 阵营：这些产业属于 T 组织（敌对）。靠近据点守卫会被攻击；走到据点正前方的核心终端按 F 破坏（150 HP/次），打瘫后该产业停产停支援，需经组织抢修 5 分钟（300 秒）才会恢复运转。`;
     E.grid.innerHTML = this.industries.map((ind) => {
       const hpPct = Math.max(0, Math.min(100, ind.hp / ind.hpMax * 100));

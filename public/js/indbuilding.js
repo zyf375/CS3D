@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════
 // v4.21：T 组织 8 处产业据点 → 真正的产业楼房（可进入 · 有碰撞 · 室内陈设 · 屋顶造型）
+// v4.66：产业扩充到 14 个行业（新增 6 种专属建筑：拆解场 / 铸造厂 / 赌场 / 黑诊所 / 中继站 / 温室种植场）
 //   buildIndustryBuilding(ctx) → refs { signMats, beacons, rings, coreMats, core, coreL }
 //   ctx: { ind, mat, signTex, bannerMat, solid, col }
 //   局部坐标：正面（大门）= +Z；占地 13m(x) × 10m(z)；一层通顶 + 屋顶专属造型；核心终端在室内后墙正中
@@ -42,6 +43,7 @@ const MD = {
   marble:    { c: 0xcfd3d8, r: 0.22, m: 0.15 },
   chemical:  { c: 3, r: 0.3, m: 0.0, t: 1, o: 0.6, e: 0x1b9a5c, ei: 0.8, cc: 0x3ee08a },
   tire:      { c: 0x141518, r: 0.96, m: 0.0 },
+  soil:      { c: 0x3d2b1d, r: 1.0,  m: 0.0 },
 };
 
 /* ───────────── 几何合并套件 ───────────── */
@@ -729,6 +731,288 @@ KINDS.forge = (k, ctx, refs, N) => {
   for (let i = 0; i < 12; i++) k.box(['paper', 'blue', 'red', 'green'][i % 4], 0.3, 0.4, 0.04, -3.6 + (i % 5) * 0.4, FY + 2.35 - Math.floor(i / 5) * 0.52, -(D / 2 - T - 0.12));
   table(k, 4.9, FY, 2.2, 1.3, 1.6, 0.9, 'woodD'); k.box('steelD', 0.6, 0.42, 0.5, 4.9, FY + 1.14, 2.2);
   lamp(k, -2.4, H - 0.12, -1.4, 1.3, 0.3, 'b:ffe2b0'); lamp(k, 2.4, H - 0.12, 0.8, 1.3, 0.3, 'b:ffe2b0'); lamp(k, 0, H - 0.12, 2.4, 1.5, 0.3, 'b:ffe2b0');
+};
+
+
+/* ═══════════════ v4.66 新增 6 个行业（产业楼 8 → 14 种） ═══════════════ */
+
+/* 9. 赤铁拆解场 —— 废钢拆解棚 + 屋顶磁力吊臂 + 压块废车堆 */
+KINDS.scrap = (k, ctx, refs, N) => {
+  const H = 5.0, solid = ctx.solid;
+  baseGround(k, solid, 'ring', N);
+  shell(k, solid, { H, wall: 'corr', doorW: 4.0, doorH: 3.4, colMat: 'metal' });
+  k.box('steelD', 4.2, 0.5, 0.08, 0, FY + 3.6, D / 2 + 0.2);
+  for (let i = 0; i < 5; i++) k.box('steelL', 4.2, 0.04, 0.1, 0, FY + 3.38 + i * 0.1, D / 2 + 0.2);
+  k.box('concreteD', W + 0.16, 0.95, D + 0.16, 0, 0.58, 0);
+  k.box('orange', W + 0.2, 0.12, 0.08, 0, 1.08, D / 2 + 0.1);
+  for (const sx of [-1, 1]) for (const z of [-2.6, 2.6]) win(k, sx * (W / 2 + 0.03), H - 1.3, z, 1.7, 0.85, 'x');
+  win(k, 0, H - 1.2, -(D / 2 + 0.03), 3.2, 0.9, 'z');
+  gableRoofX(k, 'corr', H + 0.3, 1.5, 0.5);
+  // 屋顶磁力吊臂
+  k.cyl('steelD', 0.28, 0.34, 3.8, 12, -4.6, H + 0.3 + 1.9, -2.9);
+  k.box('yellow', 0.28, 0.28, 6.0, -4.6, H + 0.3 + 3.7, 0.2);
+  k.pipe('steelD', -4.6, H + 0.3 + 3.6, 3.1, -4.6, H + 0.3 + 2.1, 3.1, 0.04);
+  k.cyl('steelD', 0.95, 0.95, 0.34, 16, -4.6, H + 0.3 + 1.95, 3.1);
+  k.box('corrR', 1.9, 1.3, 1.5, -4.6, H + 0.3 + 1.0, 3.1, 0.25);
+  acUnit(k, 2.8, H + 0.3, 2.6, Math.PI);
+  facadeSign(k, refs, refs.matF, refs.matB, H - 0.95, 6.6);
+  roofBillboard(k, refs.matF, N, H + 0.3, 1.9, -1.0);
+  // 室外：压块废铁堆 + 废胎 + 氧气瓶
+  for (const [bx, bz, w, h, d, ry, m] of [[-7.0, 6.4, 1.8, 1.4, 1.4, 0.2, 'corrR'], [-6.9, 6.5, 1.5, 1.2, 1.2, -0.3, 'steel'], [6.8, 6.0, 1.6, 1.3, 1.6, 0.15, 'steelB'], [6.9, 6.1, 1.3, 1.1, 1.2, 0.5, 'corr'], [-7.6, 5.4, 1.2, 1.0, 1.2, 0.6, 'steelD']]) {
+    k.box(m, w, h, d, bx, 0.10 + h / 2 + (bz === 6.5 || bz === 6.1 ? 0 : 0), bz, ry);
+    k.box('steelD', w + 0.05, 0.08, d + 0.05, bx, 0.10 + h, bz, ry);
+  }
+  for (let i = 0; i < 3; i++) tire(k, 7.9, 0.16 + i * 0.28, 5.2, Math.PI / 2, 0.34);
+  for (const [bx, bz] of [[5.4, 7.0], [5.9, 7.3]]) barrel(k, bx, 0.10, bz, 'blue', 1.0, 0.26);
+  banners(k, refs, ctx.bannerMat, [-2.6, 2.6], 8.0, 4.2);
+  beacons(k, refs, N, H + 1.8);
+  // 室内：切割台 + 型钢堆 + 打包机
+  table(k, -4.7, FY, -0.6, 1.6, 3.4, 0.92, 'steel');
+  k.box('b:ffb347', 0.08, 0.1, 0.9, -4.4, FY + 1.0, -0.8, 0.35);
+  for (let i = 0; i < 4; i++) k.box(i % 2 ? 'steelB' : 'corrR', 0.32, 0.32, 3.2, -5.4 + (i % 2) * 0.42, FY + 0.3 + Math.floor(i / 2) * 0.34, -1.6, 0.02 * i);
+  k.box('steelD', 1.8, 1.9, 2.2, 5.2, FY + 0.95, -2.2); k.box('yellow', 1.84, 0.2, 2.24, 5.2, FY + 1.7, -2.2);
+  k.box('glassD', 0.06, 0.7, 0.9, 4.28, FY + 1.25, -2.2, Math.PI / 2);
+  k.box('steelD', 0.5, 0.5, 0.5, 4.9, FY + 1.1, -3.2, 0.4);
+  shelf(k, 5.6, FY, 1.9, 0.7, 2.1, 2.4, 4, 'steel', Math.PI / 2);
+  for (let i = 0; i < 6; i++) k.box(i % 2 ? 'orange' : 'steelL', 0.3, 0.22, 0.3, 5.6, FY + 0.42 + (i >> 1) * 0.52, 1.2 + (i % 2) * 0.7);
+  crate(k, -3.4, FY, 3.4, 1.0, 0.8, 0.9, 'steelB', 0.15); crate(k, 3.2, FY, 3.5, 0.9, 0.7, 0.9, 'wood', -0.2);
+  lamp(k, -2.2, H - 0.12, -1.2, 1.6, 0.3, 'b:ffd9a8'); lamp(k, 2.2, H - 0.12, -1.2, 1.6, 0.3, 'b:ffd9a8'); lamp(k, 0, H - 0.12, 2.4, 1.5, 0.3, 'b:ffd9a8');
+};
+
+/* 10. 熔炉铸造厂 —— 砖砌厂房 + 高炉烟囱 + 铁水包 */
+KINDS.foundry = (k, ctx, refs, N) => {
+  const H = 6.2, solid = ctx.solid;
+  baseGround(k, solid, 'ring', N);
+  shell(k, solid, { H, wall: 'brick', doorW: 3.4, doorH: 3.4, colMat: 'brick' });
+  k.box('steelD', 3.6, 0.5, 0.08, 0, FY + 3.62, D / 2 + 0.2);
+  k.box('concreteD', W + 0.18, 1.1, D + 0.18, 0, 0.66, 0);
+  k.box('brickD', W + 0.22, 0.2, 0.1, 0, 1.26, D / 2 + 0.1);
+  for (const sx of [-1, 1]) { for (const z of [-2.4, 0]) win(k, sx * (W / 2 + 0.03), 3.9, z, 1.9, 1.3, 'x', 'steelD'); win(k, sx * (W / 2 + 0.03), 5.4, -1.2, 2.2, 0.5, 'x', 'steelD', 'glassD'); }
+  win(k, -3.8, 4.1, -(D / 2 + 0.03), 2.6, 1.0, 'z', 'steelD');
+  // 平顶 + 女儿墙 + 高烟囱 ×2
+  parapet(k, 'brickD', H + 0.3, 0.8);
+  k.box('orange', W + 0.44, 0.08, 0.3, 0, H + 1.13, D / 2 + 0.04);
+  for (const [cx, cz, ch, r] of [[4.6, -3.2, 6.4, 0.72], [-4.9, -3.6, 4.2, 0.55]]) {
+    k.cyl('brickD', r * 0.72, r, ch, 16, cx, H + 0.3 + ch / 2, cz);
+    k.cyl('steelD', r * 0.86, r * 0.86, 0.26, 16, cx, H + 0.3 + ch * 0.72, cz);
+    k.cyl('steelD', r * 0.8, r * 0.8, 0.3, 16, cx, H + 0.3 + ch + 0.12, cz);
+    k.cyl('b:ff8a3c', r * 0.52, r * 0.52, 0.06, 16, cx, H + 0.3 + ch + 0.28, cz);
+  }
+  acUnit(k, 0.6, H + 0.3, 1.6, 0);
+  facadeSign(k, refs, refs.matF, refs.matB, H - 1.0, 6.8);
+  roofBillboard(k, refs.matF, N, H + 0.3, 2.0, 2.0);
+  // 室外：矿渣堆 + 铁锭托盘 + 氧气瓶
+  k.box('concreteD', 3.4, 0.7, 2.4, -6.4, 0.45, 6.6, 0.1);
+  k.box('steelD', 2.6, 0.5, 1.8, -6.4, 0.95, 6.6, 0.1);
+  for (let i = 0; i < 5; i++) k.box('steelL', 0.9, 0.24, 0.42, 6.2 + (i % 2) * 0.9, 0.24 + (i >> 1) * 0.26, 6.3, 0.05 * i);
+  for (const [bx, bz] of [[5.0, 7.2], [5.5, 7.5], [6.0, 7.1]]) barrel(k, bx, 0.10, bz, 'steelB', 1.1, 0.24);
+  banners(k, refs, ctx.bannerMat, [-2.8, 2.8], 8.0, 4.4);
+  beacons(k, refs, N, H + 1.1);
+  // 室内：高炉（左后）+ 出铁口辉光 + 铁水包 + 砂模线 + 钢锭
+  k.box('brickD', 2.6, 4.6, 2.4, -4.7, FY + 2.3, -2.6);
+  k.box('b:ff7a2a', 0.1, 1.1, 1.0, -3.36, FY + 1.5, -2.2);
+  k.box('b:ffb347', 0.08, 0.5, 0.6, -3.34, FY + 1.2, -2.2);
+  k.box('steelD', 2.8, 0.4, 2.6, -4.7, FY + 4.55, -2.6);
+  k.pipe('steelD', -3.3, FY + 1.4, -2.2, -2.0, FY + 1.1, -1.6, 0.16);
+  k.cyl('steelD', 0.72, 0.58, 1.5, 14, -1.5, FY + 0.95, -1.4); k.cyl('b:ff8a3c', 0.6, 0.6, 0.1, 14, -1.5, FY + 1.72, -1.4);
+  k.pipe('steelD', -5.6, FY + 4.6, -2.6, -5.6, H - FY - 0.2, -2.6, 0.24);
+  for (let i = 0; i < 3; i++) { k.box('concreteD', 1.5, 0.42, 1.2, 2.8 + (i % 2) * 1.7, FY + 0.21, -2.8 + (i >> 1) * 1.5); k.box(i % 2 ? 'orange' : 'b:ff9a3c', 1.1, 0.16, 0.9, 2.8 + (i % 2) * 1.7, FY + 0.48, -2.8 + (i >> 1) * 1.5); }
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) k.box('steelL', 0.6, 0.22, 0.34, 4.6 + c * 0.64, FY + 0.25 + r * 0.24, 2.2);
+  table(k, 2.6, FY, 1.6, 1.4, 2.4, 0.9, 'steel'); k.box('b:ffd27a', 0.5, 0.1, 0.4, 2.6, FY + 0.96, 1.6);
+  lamp(k, -2.4, H - 0.12, -0.8, 1.6, 0.3, 'b:ffd0a0'); lamp(k, 2.4, H - 0.12, -0.8, 1.6, 0.3, 'b:ffd0a0'); lamp(k, 0, H - 0.12, 2.4, 1.6, 0.3, 'b:ffd0a0');
+};
+
+/* 11. 金龙地下赌场 —— 霓虹门廊 + 金柱 + 轮盘 / 牌桌 / 老虎机 */
+KINDS.casino = (k, ctx, refs, N) => {
+  const H = 5.8, solid = ctx.solid;
+  baseGround(k, solid, 'ring', N);
+  k.box('marble', W - T * 2, 0.03, D - T * 2, 0, FY + 0.005, 0);
+  shell(k, solid, { H, wall: 'concreteD', doorW: 3.2, doorH: 3.2, colMat: 'concrete' });
+  glassDoors(k, 3.2, 3.2, 0.66);
+  // 金色门廊（4 根金柱 + 雨棚 + 灯泡带）
+  for (const sx of [-2.2, -1.1, 1.1, 2.2]) k.cyl('gold', 0.2, 0.22, 3.9, 12, sx, 0.1 + 1.95, D / 2 + 1.1);
+  k.box('gold', 6.2, 0.28, 2.2, 0, 4.15, D / 2 + 0.9);
+  k.box(N, 6.0, 0.1, 0.12, 0, 4.36, D / 2 + 2.02);
+  for (let i = 0; i < 9; i++) k.box('b:ffd166', 0.16, 0.16, 0.16, -2.6 + i * 0.65, 4.02, D / 2 + 2.02);
+  k.box('gold', W + 0.2, 0.24, D + 0.2, 0, 1.08, 0);
+  k.box('concreteL', W + 0.16, 0.9, D + 0.16, 0, 0.58, 0);
+  // 正面霓虹灯带 + 侧窗（深色玻璃）
+  for (const sx of [-1, 1]) { k.box(N, 0.14, 3.4, 0.12, sx * (W / 2 + 0.05), 2.8, D / 2 + 0.05); win(k, sx * (W / 2 + 0.03), 2.6, -1.8, 2.0, 1.4, 'x', 'gold', 'glassD'); win(k, sx * (W / 2 + 0.03), 2.6, 1.8, 2.0, 1.4, 'x', 'gold', 'glassD'); }
+  k.box(N, W + 0.1, 0.12, 0.12, 0, H - 0.3, D / 2 + 0.08);
+  parapet(k, 'concreteD', H + 0.3, 0.85, 0.3);
+  k.box('gold', W + 0.3, 0.1, 0.32, 0, H + 1.15, D / 2 + 0.04);
+  k.box('gold', W + 0.3, 0.1, 0.32, 0, H + 1.15, -(D / 2 + 0.04));
+  // 屋顶金龙招牌（金色龙脊 + 发光眼）
+  k.cyl('gold', 0.5, 0.5, 3.0, 14, -3.6, H + 1.9, -1.6); k.box('gold', 2.2, 0.5, 0.7, -2.6, H + 3.1, -1.6); k.box('b:ff3d5a', 0.16, 0.16, 0.2, -3.9, H + 3.15, -1.25);
+  acUnit(k, 3.2, H + 0.3, 2.4, Math.PI);
+  facadeSign(k, refs, refs.matF, refs.matB, H - 0.75, 7.2);
+  roofBillboard(k, refs.matF, N, H + 0.3, 2.1, -1.4);
+  // 室外：红地毯 + 灯柱 + 筹码堆
+  k.box('red', 2.6, 0.04, 3.0, 0, 0.14, 7.0);
+  for (const sx of [-3.3, 3.3]) { k.cyl('gold', 0.12, 0.15, 3.2, 10, sx, 0.1 + 1.6, 7.4); k.sph('b:ffd166', 0.24, sx, 3.5, 7.4); }
+  for (const [bx, bz] of [[-7.2, 6.4], [-7.6, 5.8]]) barrel(k, bx, 0.10, bz, 'red', 0.85, 0.3);
+  banners(k, refs, ctx.bannerMat, [-2.9, 2.9], 8.2, 4.6);
+  beacons(k, refs, N, H + 1.0);
+  // 室内：轮盘桌（中左）+ 3 张牌桌 + 两侧老虎机 + 吧台
+  const tbl = (x, z, len, c, top) => { k.box(c, 1.2, 0.9, len, x, FY + 0.45, z); k.box(top, 1.4, 0.08, len + 0.2, x, FY + 0.94, z); };
+  tbl(-4.6, -0.4, 2.6, 'gold', 'green');
+  k.cyl('gold', 0.55, 0.55, 0.1, 18, -4.6, FY + 1.03, -0.4); k.cyl('red', 0.4, 0.4, 0.04, 16, -4.6, FY + 1.1, -0.4);
+  tbl(3.6, -1.6, 2.2, 'gold', 'green'); tbl(3.9, 1.2, 2.2, 'gold', 'red'); tbl(-1.9, 1.8, 2.0, 'woodD', 'green');
+  for (let i = 0; i < 5; i++) for (const s of [-1, 1]) {
+    k.box('steelD', 0.62, 0.62, 0.5, s * 5.9, FY + 0.75, -3.2 + i * 1.35);
+    k.box(i % 2 ? 'b:ffd166' : 'b:ff5ad8', 0.44, 0.24, 0.04, s * 5.6, FY + 0.9, -3.2 + i * 1.35, s * -Math.PI / 2);
+  }
+  k.box('woodD', 6.0, 1.05, 0.85, 0, FY + 0.52, -3.9); k.box('marble', 6.1, 0.08, 0.95, 0, FY + 1.06, -3.9);
+  for (let i = 0; i < 6; i++) k.cyl(['green', 'gold', 'red', 'blue'][i % 4], 0.07, 0.07, 0.26, 8, -2.4 + i * 0.95, FY + 1.23, -3.86);
+  for (let i = 0; i < 4; i++) chair(k, -1.6 + (i % 2) * 0.7, FY, 0.9 + Math.floor(i / 2) * 0.9, i < 2 ? 0 : Math.PI, 'red');
+  lamp(k, -2.6, H - 0.12, -1.2, 1.6, 0.32, 'b:ffe2a0'); lamp(k, 2.6, H - 0.12, -1.2, 1.6, 0.32, 'b:ffe2a0'); lamp(k, 0, H - 0.12, 2.0, 1.8, 0.32, 'b:ff9ad8');
+};
+
+/* 12. 无影黑诊所 —— 白瓷砖门廊 + 十字灯牌 + 手术室 / 病房 */
+KINDS.clinic = (k, ctx, refs, N) => {
+  const H = 5.2, solid = ctx.solid;
+  baseGround(k, solid, 'ring', N);
+  k.box('marble', W - T * 2, 0.03, D - T * 2, 0, FY + 0.005, 0);
+  shell(k, solid, { H, wall: 'white', doorW: 2.8, doorH: 3.0, colMat: 'concrete' });
+  glassDoors(k, 2.8, 3.0, 0.66);
+  k.box('green', W + 0.16, 0.85, D + 0.16, 0, 0.55, 0);
+  k.box(N, W + 0.2, 0.12, 0.1, 0, 1.0, D / 2 + 0.12);
+  // 门头十字灯牌 + 雨棚
+  k.box('white', 2.2, 0.12, 1.5, 0, FY + 3.35, D / 2 + 0.8, 0, 0.18);
+  k.box(N, 0.42, 0.42, 0.1, 2.6, FY + 3.72, D / 2 + 0.2); k.box(N, 0.42, 0.42, 0.1, 2.6, FY + 4.12, D / 2 + 0.2); k.box(N, 0.42, 0.42, 0.1, 2.2, FY + 3.92, D / 2 + 0.2); k.box(N, 0.42, 0.42, 0.1, 3.0, FY + 3.92, D / 2 + 0.2);
+  for (const sx of [-1, 1]) { win(k, sx * (W / 2 + 0.03), 2.6, -2.2, 2.0, 1.5, 'x', 'steelL'); win(k, sx * (W / 2 + 0.03), 2.6, 1.4, 2.0, 1.5, 'x', 'steelL'); }
+  win(k, 0, 2.9, -(D / 2 + 0.03), 3.8, 1.4, 'z', 'steelL');
+  parapet(k, 'white', H + 0.3, 0.8);
+  k.box(N, W + 0.44, 0.09, 0.3, 0, H + 1.14, D / 2 + 0.04);
+  k.cyl('white', 1.0, 1.0, 1.7, 16, -4.2, H + 0.3 + 0.85, -2.4); k.cyl('steelL', 1.04, 1.04, 0.14, 16, -4.2, H + 0.3 + 1.75, -2.4);
+  acUnit(k, 3.6, H + 0.3, -2.4, 0); k.box('glass', 2.6, 0.18, 1.6, 1.2, H + 0.4, 1.4); k.box('steelL', 2.8, 0.12, 1.8, 1.2, H + 0.42, 1.4);
+  facadeSign(k, refs, refs.matF, refs.matB, H - 0.85, 6.4);
+  roofBillboard(k, refs.matF, N, H + 0.3, 2.0, -1.6);
+  // 室外：医疗废物桶 + 消毒水 + 病床推车
+  for (const [bx, bz, m] of [[-6.6, 6.3, 'yellow'], [-7.1, 6.0, 'yellow'], [-6.2, 5.8, 'red']]) barrel(k, bx, 0.10, bz, m, 0.92, 0.3);
+  crate(k, 6.4, 0.10, 6.6, 0.9, 0.75, 0.8, 'white', 0.12); crate(k, 6.5, 0.86, 6.6, 0.7, 0.5, 0.7, 'white', -0.2);
+  k.box('steelL', 0.8, 0.08, 1.9, 7.0, 0.72, 5.4); for (const sx of [-0.3, 0.3]) for (const sz of [-0.8, 0.8]) k.cyl('steelD', 0.05, 0.05, 0.62, 8, 7.0 + sx, 0.4, 5.4 + sz);
+  banners(k, refs, ctx.bannerMat, [-2.8, 2.8], 8.0, 4.2);
+  beacons(k, refs, N, H + 1.1);
+  // 室内：手术台 + 无影灯 + 病床 ×2 + 药柜 + X 光屏 + 办公桌
+  const clean = (x, y, z, w, d, h, c) => k.box(c, w, h, d, x, y + h / 2, z);
+  clean(-4.8, FY, -1.0, 1.0, 2.4, 0.1, 'steelL'); for (const sz of [-1.0, 1.0]) k.cyl('steel', 0.08, 0.08, 0.88, 10, -4.8, FY + 0.44, -1.0 + sz);
+  k.cyl('steelL', 0.55, 0.55, 0.06, 16, -4.8, FY + 2.45, -1.0); k.cyl('b:e6fff8', 0.42, 0.42, 0.05, 14, -4.8, FY + 2.41, -1.0);
+  k.pipe('steelL', -4.8, FY + 2.48, -1.0, -4.8, H - FY - 0.15, -1.0, 0.07);
+  k.box('steelL', 0.9, 0.12, 2.0, -4.8, FY + 2.5, -1.0, 0, 0);
+  k.box('white', 1.0, 2.4, 1.8, 5.2, FY + 1.2, -2.6); k.box('glassD', 0.06, 0.9, 1.2, 4.68, FY + 1.6, -2.6, Math.PI / 2); k.box('b:9df2ff', 0.04, 0.04, 1.4, 4.64, FY + 2.15, -2.6, Math.PI / 2);
+  shelf(k, 5.7, FY, 1.9, 0.75, 2.2, 2.6, 4, 'white', Math.PI / 2);
+  for (let i = 0; i < 8; i++) k.box(['green', 'red', 'blue', 'paper'][i % 4], 0.28, 0.24, 0.3, 5.7, FY + 0.4 + (i % 4) * 0.52, 1.1 + (i >> 2) * 1.1);
+  for (const [bx, bz] of [[2.4, -3.4], [3.4, 1.6]]) { k.box('white', 1.0, 0.22, 2.0, bx, FY + 0.5, bz); k.box('steelL', 0.94, 0.56, 1.92, bx, FY + 0.28, bz); k.box('paper', 0.7, 0.12, 0.35, bx, FY + 0.68, bz - 0.68); }
+  // 帘布隔断
+  for (const [fx, fz] of [[1.7, -1.0], [4.0, -1.0]]) k.cyl('steelL', 0.04, 0.04, 2.7, 8, fx, FY + 1.35, fz);
+  k.box('b:bfe6ff', 0.06, 2.1, 2.0, 2.85, FY + 1.5, -1.0);
+  table(k, 2.2, FY, 2.8, 1.4, 0.8, 0.9, 'white'); monitor(k, 2.2, FY + 1.2, 2.6, 0, 'b:8ff0ff', 0.7, 0.42); chair(k, 2.2, FY, 3.4, Math.PI, 'steelD');
+  lamp(k, -2.4, H - 0.12, -1.4, 1.6, 0.3, 'b:e6fff8'); lamp(k, 2.4, H - 0.12, -1.4, 1.6, 0.3, 'b:e6fff8'); lamp(k, 0, H - 0.12, 2.4, 1.8, 0.3, 'b:e6fff8');
+};
+
+/* 13. 黑讯中继站 —— 无窗机房 + 格构通信塔 + 卫星锅 */
+KINDS.relay = (k, ctx, refs, N) => {
+  const H = 4.6, solid = ctx.solid;
+  baseGround(k, solid, 'ring', N);
+  shell(k, solid, { H, wall: 'concreteD', doorW: 2.8, doorH: 3.0, colMat: 'concrete' });
+  k.box('steelD', 3.0, 0.4, 0.08, 0, FY + 3.22, D / 2 + 0.2);
+  k.box('concreteL', W + 0.14, 0.8, D + 0.14, 0, 0.52, 0);
+  k.box(N, W + 0.2, 0.12, 0.1, 0, 0.95, D / 2 + 0.1);
+  // 高窗（窄条防爆窗）
+  for (const sx of [-1, 1]) { win(k, sx * (W / 2 + 0.03), 3.4, -1.6, 1.8, 0.4, 'x', 'steelD', 'glassD'); win(k, sx * (W / 2 + 0.03), 3.4, 1.8, 1.8, 0.4, 'x', 'steelD', 'glassD'); }
+  win(k, 0, 3.3, -(D / 2 + 0.03), 3.4, 0.45, 'z', 'steelD', 'glassD');
+  parapet(k, 'concreteD', H + 0.3, 0.75);
+  k.box(N, W + 0.44, 0.08, 0.3, 0, H + 1.08, D / 2 + 0.04);
+  // 屋顶：格构通信塔（4 立柱 + 横撑 + 红灯）+ 卫星锅 ×2 + 空调
+  const ty0 = H + 0.3;
+  for (const [px, pz] of [[-4.4, -3.0], [-3.4, -3.0], [-4.4, -1.8], [-3.4, -1.8]]) k.cyl('steelD', 0.07, 0.09, 9.0, 8, px, ty0 + 4.5, pz);
+  for (let i = 0; i < 7; i++) {
+    const yy = ty0 + 0.7 + i * 1.25, w2 = 1.1 - i * 0.06;
+    k.box('steelL', w2, 0.06, 0.06, -3.9, yy, -3.0); k.box('steelL', w2, 0.06, 0.06, -3.9, yy, -1.8);
+    k.box('steelL', 0.06, 0.06, 1.2, -4.4, yy + 0.1, -2.4); k.box('steelL', 0.06, 0.06, 1.2, -3.4, yy + 0.1, -2.4);
+  }
+  k.box(N, 0.5, 0.18, 0.18, -3.9, ty0 + 6.4, -2.4); k.box(N, 0.5, 0.18, 0.18, -3.9, ty0 + 5.0, -2.4);
+  k.sph('b:ff3d5a', 0.24, -3.9, ty0 + 9.2, -2.4);
+  for (const [dx, dz, ry] of [[3.6, -2.6, 0.6], [3.2, 0.4, -0.5]]) {
+    k.cyl('steelD', 0.12, 0.16, 1.6, 8, dx, ty0 + 0.8, dz);
+    const dish = new THREE.Mesh(new THREE.SphereGeometry(1.0, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.36), k.m('white'));
+    dish.material.side = THREE.DoubleSide; dish.position.set(dx, ty0 + 2.0, dz); dish.rotation.set(0.9, ry, 0); k.raw(dish);
+  }
+  acUnit(k, 0.4, ty0, 2.2, Math.PI);
+  facadeSign(k, refs, refs.matF, refs.matB, H - 0.8, 5.8);
+  roofBillboard(k, refs.matF, N, ty0, 1.8, 2.0);
+  // 室外：柴油发电机 + 电缆 + 卫星小锅 + 油桶
+  k.box('steelB', 1.8, 1.2, 1.0, -6.2, 0.7, 6.4); k.box('steelD', 1.86, 0.14, 1.06, -6.2, 1.36, 6.4); k.box('steelD', 0.2, 0.9, 0.08, -6.2, 0.7, 6.92);
+  k.box('yellow', 1.9, 0.1, 0.1, -6.2, 0.2, 6.96);
+  k.pipe('steelD', -5.6, 0.5, 6.4, -5.6, 0.5, 4.9, 0.08);
+  for (const [bx, bz] of [[6.4, 6.6], [6.9, 6.2], [7.3, 6.8]]) barrel(k, bx, 0.10, bz, 'steelB', 0.95, 0.3);
+  for (const [fx, fz] of [[-8.0, 4.6], [-8.0, 0.0], [-8.0, -4.6]]) { k.cyl('steelD', 0.07, 0.09, 2.6, 8, fx, 0.1 + 1.3, fz); k.box(N, 0.16, 0.12, 0.16, fx, 2.78, fz); }
+  banners(k, refs, ctx.bannerMat, [-2.8, 2.8], 8.0, 4.2);
+  beacons(k, refs, N, ty0 + 0.8);
+  // 室内：服务器机柜 ×4 + 监控墙 + UPS 电池柜 + 线槽
+  for (const sx of [-1, 1]) for (const z of [-2.6, -0.9, 0.8, 2.4]) serverRack(k, sx * 5.3, FY, z, sx < 0 ? Math.PI / 2 : -Math.PI / 2, sx < 0 ? 'b:9a7bff' : 'b:7be7ff');
+  k.box('steelD', 4.4, 1.6, 0.14, 0, FY + 1.35, -(D / 2 - T - 0.1));
+  for (let i = 0; i < 5; i++) monitor(k, -1.7 + i * 0.85, FY + 1.45, -(D / 2 - T - 0.2), 0, i % 2 ? 'b:9a7bff' : 'b:7be7ff', 0.7, 0.42);
+  table(k, 0, FY, -2.6, 2.6, 0.8, 0.88, 'steelD'); k.box('b:7be7ff', 0.6, 0.05, 0.3, -0.6, FY + 0.93, -2.6); k.box('steelD', 0.5, 0.1, 0.34, 0.6, FY + 0.95, -2.6);
+  k.box('steelB', 1.2, 2.0, 0.8, 4.9, FY + 1.0, 3.9); k.box('b:ff5a3c', 0.12, 0.12, 0.06, 4.3, FY + 1.8, 3.9);
+  k.box('steelD', W - 1.2, 0.12, 0.3, 0, H - 0.5, -1.4); k.box('steelD', W - 1.2, 0.12, 0.3, 0, H - 0.5, 1.4);
+  k.box(N, 0.06, 0.06, D - 2.4, -2.6, H - 0.7, 0); k.box(N, 0.06, 0.06, D - 2.4, 2.6, H - 0.7, 0);
+  lamp(k, -2.2, H - 0.12, 0, 1.2, 0.3, 'b:c8c0ff'); lamp(k, 2.2, H - 0.12, 0, 1.2, 0.3, 'b:c8c0ff'); lamp(k, 0, H - 0.12, 2.4, 1.4, 0.3, 'b:c8c0ff');
+};
+
+/* 14. 青藤温室种植场 —— 玻璃温室棚 + 培养架 + 补光灯 */
+KINDS.grow = (k, ctx, refs, N) => {
+  const H = 4.2, solid = ctx.solid;
+  baseGround(k, solid, 'ring', N);
+  shell(k, solid, { H, wall: 'white', doorW: 2.8, doorH: 2.9, colMat: 'metal' });
+  glassDoors(k, 2.8, 2.9, 0.7);
+  k.box('concreteL', W + 0.14, 0.7, D + 0.14, 0, 0.5, 0);
+  k.box(N, W + 0.18, 0.1, 0.1, 0, 0.9, D / 2 + 0.1);
+  // 白色钢架玻璃墙（上半透明玻璃带 + 竖框）
+  for (const sx of [-1, 1]) {
+    for (let i = 0; i < 4; i++) k.box('steelL', 0.14, H, 0.14, sx * (W / 2 - 0.05), H / 2, -3.3 + i * 2.2);
+    k.box('glass', 0.06, 1.5, 8.6, sx * (W / 2 + 0.02), 3.1, 0);
+  }
+  for (const z of [-(D / 2 + 0.03)]) k.box('glass', 8.6, 1.3, 0.06, 0, 3.1, z);
+  for (let i = 0; i < 5; i++) k.box('steelL', 0.14, H, 0.14, -5.2 + i * 2.6, H / 2, -(D / 2 - 0.05));
+  // 双坡玻璃屋顶 + 白色屋脊 + 通风天窗
+  gableRoofZ(k, 'glass', H + 0.3, 1.7, 0.4);
+  k.box('steelL', 0.22, 0.2, D + 0.8, 0, H + 2.04, 0);
+  for (const sx of [-1, 1]) for (let i = 0; i < 4; i++) k.box('white', 0.16, 0.16, 1.9, sx * 3.4, H + 1.25, -3.4 + i * 2.2, 0, 0, sx * -0.79);
+  k.box('glassD', 1.6, 0.4, 1.2, 3.2, H + 0.65, 2.6, 0, 0.62);
+  k.box('glassD', 1.6, 0.4, 1.2, -3.2, H + 0.65, -2.6, 0, -0.62);
+  facadeSign(k, refs, refs.matF, refs.matB, H - 0.7, 6.0, 0.24);
+  roofBillboard(k, refs.matF, N, H + 0.3, 1.7, -2.2);
+  // 室外：雨水收集桶 + 丙烷罐 + 育苗箱
+  for (const [bx, bz, m] of [[-6.4, 6.2, 'blue'], [-6.9, 6.5, 'blue'], [6.3, 6.4, 'green']]) barrel(k, bx, 0.10, bz, m, 0.95, 0.32);
+  k.cyl('white', 0.34, 0.34, 1.4, 14, 7.2, 0.85, 5.6); k.sph('white', 0.34, 7.2, 1.56, 5.6, 1, 0.6, 1);
+  crate(k, 5.6, 0.10, 6.7, 1.2, 0.5, 0.8, 'wood', 0.2); k.box('green', 1.0, 0.16, 0.6, 5.6, 0.68, 6.7, 0.2);
+  banners(k, refs, ctx.bannerMat, [-2.7, 2.7], 8.0, 4.0);
+  beacons(k, refs, N, H + 1.9);
+  // 室内：三列培养架（绿植 + 补光条）+ 中央走道 + 育苗台 + 水肥箱
+  for (const sx of [-1, 1]) for (const z of [-2.6, 0.0, 2.6]) {
+    k.box('steelL', 1.5, 0.1, 2.2, sx * 4.7, FY + 0.06, z);
+    for (const lv of [0, 1, 2]) {
+      const yy = FY + 0.42 + lv * 0.78;
+      k.box('steelL', 1.5, 0.06, 2.2, sx * 4.7, yy, z);
+      for (let i = 0; i < 3; i++) {
+        const px = sx * 4.7, pz = z - 0.68 + i * 0.68;
+        k.box('soil', 0.9, 0.12, 0.5, px, yy + 0.1, pz);
+        k.box('green', 0.72, 0.26, 0.36, px, yy + 0.28, pz, (i + lv) * 0.3);
+        k.box('b:d6ff9e', 1.0, 0.05, 0.08, px, yy + 0.66, pz);
+      }
+      k.box('steelL', 0.08, 0.78, 0.08, sx * 4.7 - 0.68, yy + 0.39, z - 1.0); k.box('steelL', 0.08, 0.78, 0.08, sx * 4.7 + 0.68, yy + 0.39, z - 1.0);
+      k.box('steelL', 0.08, 0.78, 0.08, sx * 4.7 - 0.68, yy + 0.39, z + 1.0); k.box('steelL', 0.08, 0.78, 0.08, sx * 4.7 + 0.68, yy + 0.39, z + 1.0);
+    }
+    solid(sx * 4.7 - 0.8, -3.7, sx * 4.7 + 0.8, 3.7, FY, FY + 2.3, 'metal');
+  }
+  table(k, 0, FY, 3.6, 2.6, 1.0, 0.86, 'white');
+  for (let i = 0; i < 4; i++) { k.box('soil', 0.5, 0.16, 0.5, -0.9 + i * 0.6, FY + 0.96, 3.6); k.box('green', 0.34, 0.24, 0.34, -0.9 + i * 0.6, FY + 1.14, 3.6, i * 0.4); }
+  k.cyl('blue', 0.5, 0.5, 1.1, 14, -2.6, FY + 0.55, -3.5); k.pipe('steelL', -2.6, FY + 1.1, -3.5, -4.2, FY + 2.5, -3.4, 0.06);
+  k.box('steelD', 1.2, 1.3, 0.7, 2.8, FY + 0.65, -3.6); k.box('b:9dffc8', 0.5, 0.14, 0.04, 2.8, FY + 1.1, -3.24);
+  monitor(k, 2.8, FY + 1.45, -3.24, 0, 'b:9dffc8', 0.6, 0.36);
+  lamp(k, 0, H - 0.1, -1.2, 1.8, 0.3, 'b:e8ffd8'); lamp(k, 0, H - 0.1, 1.6, 1.8, 0.3, 'b:e8ffd8');
 };
 
 /* ═══════════════════════ 核心终端（室内后墙正中 · CT 突袭目标） ═══════════════════════ */
